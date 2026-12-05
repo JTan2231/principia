@@ -109,11 +109,22 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
         if (params.threadId !== undefined) validateThread({ threadId: params.threadId });
         if (params.model !== undefined) text(params.model, "model", 256);
         if (params.effort !== undefined) text(params.effort, "reasoning effort", 64);
+        if (params.permissions !== undefined && params.permissions !== "read-only" &&
+            params.permissions !== "ask" && params.permissions !== "full-access") {
+          throw new Error("Select a permissions mode.");
+        }
         if (params.type !== undefined && params.type !== "chat" && params.type !== "ashtray") {
           throw new Error("Select a chat type.");
         }
         text(params.text, "message", 65_536);
         return codex().send(params);
+      },
+      respondToApproval: (params) => {
+        text(params.id, "approval ID", 128);
+        if (params.decision !== "accept" && params.decision !== "decline") {
+          throw new Error("Select an approval decision.");
+        }
+        return codex().respondToApproval(params);
       },
       retryAshtraySave: (params) => {
         validateThread(params);

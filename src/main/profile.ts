@@ -9,7 +9,7 @@ allow_login_shell = false
 web_search = "disabled"
 
 [features]
-shell_tool = false
+shell_tool = true
 shell_snapshot = false
 apps = false
 plugins = false

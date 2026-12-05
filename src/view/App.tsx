@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import type {
-  AppBridge, AppState, ChatPage, ChatSummary, ChatTurn, ChatType, Generation, ModelOption, Page,
+  AppBridge, AppState, ChatPage, ChatSummary, ChatTurn, ChatType, Generation, ModelOption, Page, PermissionMode,
 } from "../shared/rpc";
 import AshtrayDraftView from "./AshtrayDraftView";
 
@@ -39,6 +39,7 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
 }
 
 type SelectedChat = { id: string; archived: boolean; summary?: ChatSummary };
+type ChatOptions = { model?: string; effort?: string; permissions?: PermissionMode };
 type Confirmation =
   | { type: "logout" }
   | { type: "rename" | "delete"; chat: SelectedChat }
@@ -47,6 +48,12 @@ type Confirmation =
 
 const initialState: AppState = {
   connection: "connecting", account: "unknown", generation: null, error: null,
+};
+const approvalTitle = {
+  command: "Allow this command?",
+  file: "Allow these file changes?",
+  network: "Allow network access?",
+  terminal: "Send this input to the terminal?",
 };
 
 const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
@@ -58,6 +65,12 @@ function displayName(chat?: ChatSummary) {
 
 function messageFor(error: unknown) {
   return error instanceof Error && error.message ? error.message : "An unexpected error occurred.";
+}
+
+function effortLabel(effort: string) {
+  if (effort === "xhigh") return "Extra high";
+  const words = effort.replace(/[-_]/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 type Feed<T> = { key: string | null; pages: T[]; busy: boolean; error: string | null };
@@ -163,12 +176,13 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const [selected, setSelected] = useState<SelectedChat | null>(null);
   const [newChatType, setNewChatType] = useState<ChatType>("chat");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
-  const [draftModels, setDraftModels] = useState(new Map<string, string>());
+  const [chatOptions, setChatOptions] = useState(new Map<string, ChatOptions>());
   const [modelCatalog, setModelCatalog] = useState<ModelOption[] | "loading" | "failed">("loading");
   const [modelRetry, setModelRetry] = useState(0);
   const [sendingDraft, setSendingDraft] = useState(false);
   const [draftOutcome, setDraftOutcome] = useState<{ previousId: string | null; text: string } | null>(null);
   const [stopping, setStopping] = useState(false);
+  const [answeringApproval, setAnsweringApproval] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -229,7 +243,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   }, [bridge, modelRetry, ready, signedIn]);
 
   useEffect(() => {
-    if (app.account === "signedOut") setDraftModels(new Map());
+    if (app.account === "signedOut") setChatOptions(new Map());
   }, [app.account]);
 
   useEffect(() => {
@@ -279,23 +293,32 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const draft = drafts[draftKey] ?? "";
   const models = Array.isArray(modelCatalog) ? modelCatalog : [];
   const currentModel = activeChat?.model ?? (selectedId ? "" : models.find(model => model.isDefault)?.model ?? "");
-  const pendingModel = draftModels.get(draftKey);
+  const options = chatOptions.get(draftKey);
+  const pendingModel = options?.model;
   const modelOverride = pendingModel !== currentModel ? models.find(model => model.model === pendingModel) : undefined;
   const modelValue = modelOverride?.model ?? currentModel;
+  const selectedModel = models.find(model => model.model === modelValue);
+  const efforts = selectedModel?.supportedReasoningEfforts ?? [];
+  const savedEffort = modelOverride ? undefined : activeChat?.reasoningEffort;
+  const effortValue = [options?.effort, savedEffort, selectedModel?.defaultReasoningEffort]
+    .find(effort => effort && efforts.includes(effort)) ?? "";
+  const permissionValue = options?.permissions ?? "read-only";
+  const approval = generation?.approvals?.[0];
 
-  const setDraftModel = useCallback((key: string, model?: string) => {
-    setDraftModels(previous => {
-      if (previous.get(key) === model) return previous;
+  const setOptions = useCallback((key: string, value?: ChatOptions) => {
+    setChatOptions(previous => {
       const next = new Map(previous);
-      if (model) next.set(key, model);
+      if (value?.model || value?.effort || value?.permissions) next.set(key, value);
       else next.delete(key);
       return next;
     });
   }, []);
 
   useEffect(() => {
-    if (selectedId && pendingModel === currentModel) setDraftModel(selectedId);
-  }, [currentModel, pendingModel, selectedId, setDraftModel]);
+    if (selectedId && pendingModel && pendingModel === currentModel) {
+      setOptions(selectedId, { ...options, model: undefined });
+    }
+  }, [currentModel, options, pendingModel, selectedId, setOptions]);
 
   useEffect(() => {
     const el = composer.current;
@@ -332,10 +355,10 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     const threadId = unsentOutcome?.threadId;
     if (!threadId || !draftOutcome || currentSelection.current !== null || archived) return;
     setDrafts(previous => ({ ...previous, "": "", [threadId]: draftOutcome.text }));
-    setDraftModel(threadId, pendingModel);
-    setDraftModel("");
+    setOptions(threadId, options);
+    setOptions("");
     selectChat({ id: threadId, archived: false });
-  }, [archived, draftOutcome, pendingModel, selectChat, setDraftModel, unsentOutcome]);
+  }, [archived, draftOutcome, options, selectChat, setOptions, unsentOutcome]);
 
   function newChat(type: ChatType = "chat") {
     setNewChatType(type);
@@ -393,13 +416,15 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         const result = await bridge.send({
           threadId: fromId, text,
           ...(!fromId && newChatType === "ashtray" ? { type: newChatType } : {}),
-          ...(modelOverride ? { model: modelOverride.model, effort: modelOverride.defaultReasoningEffort } : {}),
+          model: modelOverride?.model,
+          effort: effortValue || undefined,
+          permissions: permissionValue,
         });
         const key = fromId ?? "";
         setDrafts(previous => previous[key] === text ? { ...previous, [key]: "" } : previous);
         if (!fromId) {
-          setDraftModel(result.threadId, modelOverride?.model);
-          setDraftModel("");
+          setOptions(result.threadId, options);
+          setOptions("");
         }
         if (currentSelection.current === (fromId ?? null) && result.threadId !== fromId) {
           selectChat({ id: result.threadId, archived: false });
@@ -453,18 +478,22 @@ export default function App({ bridge }: { bridge: AppBridge }) {
           await bridge.deleteChat({ threadId: choice.chat.id });
           if (currentSelection.current === choice.chat.id) selectChat(null);
           setDraft(choice.chat.id, "");
-          setDraftModel(choice.chat.id);
+          setOptions(choice.chat.id);
           break;
         case "revert":
           await bridge.revertChat({ threadId: choice.chat.id, beforeTurnId: choice.turnId });
           break;
         case "branch": {
+          const branchOptions = selectedModel && (modelOverride || options?.effort)
+            ? { model: selectedModel.model, effort: effortValue || undefined }
+            : undefined;
           const result = await bridge.branchChat({ threadId: choice.chat.id, beforeTurnId: choice.turnId });
           selectChat({ id: result.threadId, archived: false });
           setDraft(result.threadId, dialogValue);
+          setOptions(result.threadId, branchOptions);
           closeConfirmation();
           try {
-            await bridge.send({ threadId: result.threadId, text: dialogValue });
+            await bridge.send({ threadId: result.threadId, text: dialogValue, ...branchOptions });
             setDrafts(previous => previous[result.threadId] === dialogValue
               ? { ...previous, [result.threadId]: "" } : previous);
           } catch (error) {
@@ -527,6 +556,18 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     void chat.load(chatCursor);
   }
 
+  async function respondToApproval(id: string, decision: "accept" | "decline") {
+    setAnsweringApproval(id);
+    setActionError(null);
+    try {
+      await bridge.respondToApproval({ id, decision });
+    } catch (error) {
+      setActionError(messageFor(error));
+    } finally {
+      setAnsweringApproval(current => current === id ? null : current);
+    }
+  }
+
   const statusText = app.connection === "connecting" ? "Connecting" : !online ? "Reconnect" :
     app.account === "signedIn" ? "Connected" : signingIn ? "Cancel sign-in" : "Sign in with ChatGPT";
   const dialogTitle = confirmation ? {
@@ -547,6 +588,10 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const destructive = confirmation?.type === "delete" || confirmation?.type === "revert";
   const blockingNotice = actionError ?? app.error;
   const savedChat = Boolean(activeChat);
+  const approvalChat = generation?.threadId !== selectedId && generation?.threadId
+    ? chats.find(chat => chat.id === generation.threadId)
+    : undefined;
+  const approvalBusy = answeringApproval === approval?.id || generation?.phase === "stopping" || stopping;
 
   return <div className="app-shell">
     {sidebarOpen && <button className="sidebar-scrim" aria-label="Close history" onClick={() => setSidebarOpen(false)} />}
@@ -657,6 +702,22 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         </button>}
       </div>}
 
+      {approval && <section className="approval-request" aria-label="Codex approval request" key={approval.id}>
+        <h2 role="status">{approvalTitle[approval.kind]}</h2>
+        {generation?.threadId !== selectedId && !live && <p>
+          {approvalChat ? displayName(approvalChat) : "Another chat"} is waiting for approval.
+        </p>}
+        {approval.reason && <p>{approval.reason}</p>}
+        <pre>{approval.detail}</pre>
+        {approval.cwd && <p>Working directory <code>{approval.cwd}</code></p>}
+        <div className="approval-actions">
+          <button type="button" className="secondary-button" disabled={approvalBusy}
+            onClick={() => void respondToApproval(approval.id, "decline")}>Decline</button>
+          <button type="button" className="primary-button" disabled={approvalBusy}
+            onClick={() => void respondToApproval(approval.id, "accept")}>Approve once</button>
+        </div>
+      </section>}
+
       {ashtrayDraft && <AshtrayDraftView key={selectedId} draft={ashtrayDraft} />}
       {!ashtrayDraft && <div className={`chat-stage${isNewChat || isArchiveLanding ? " start-stage" : ""}`}>
         {isNewChat && <section className="welcome" aria-labelledby="welcome-title">
@@ -738,8 +799,8 @@ export default function App({ bridge }: { bridge: AppBridge }) {
                 onClick={() => {
                   setDraft("", drafts[selectedId] ?? live.messages.find(item => item.kind === "user")?.text ?? "");
                   setDraft(selectedId, "");
-                  setDraftModel("", pendingModel);
-                  setDraftModel(selectedId);
+                  setOptions("", options);
+                  setOptions(selectedId);
                   newChat(isAshtray ? "ashtray" : "chat");
                 }}>Move draft to a new chat</button>}
             </div>}
@@ -785,26 +846,50 @@ export default function App({ bridge }: { bridge: AppBridge }) {
                 placeholder={!online ? "Codex is offline" : isAshtray ? "Describe the changes you want to draft" : "Message Codex"}
                 disabled={!canCompose || (isAshtray && generating)} maxLength={65_536} />
               <div className="composer-controls">
-                {isNewChat && <select className="model-picker" aria-label="Chat type" value={newChatType}
-                  disabled={busy || sendingDraft} onChange={event => {
-                    setNewChatType(event.target.value === "ashtray" ? "ashtray" : "chat");
-                  }}>
-                  <option value="chat">Chat</option>
-                  <option value="ashtray">Ashtray draft</option>
-                </select>}
-                {canCompose && (modelCatalog === "failed"
-                  ? <button type="button" className="text-button model-retry" disabled={busy || generating}
-                    onClick={() => setModelRetry(value => value + 1)}>Retry loading models</button>
-                  : <select className="model-picker" aria-label="Model" value={modelValue}
-                    disabled={busy || generating || !models.length} onChange={event => {
-                      const model = event.target.value;
-                      setDraftModel(draftKey, model === currentModel ? undefined : model);
+                <div className="composer-options">
+                  {isNewChat && <select className="composer-picker" aria-label="Chat type" value={newChatType}
+                    disabled={busy || sendingDraft} onChange={event => {
+                      setNewChatType(event.target.value === "ashtray" ? "ashtray" : "chat");
                     }}>
-                    {!models.some(model => model.model === currentModel) && <option value={currentModel}>
-                      {currentModel || (modelCatalog === "loading" ? "Loading models…" : selectedId ? "Chat model" : "Codex default")}
-                    </option>}
-                    {models.map(model => <option key={model.model} value={model.model}>{model.displayName}</option>)}
-                  </select>)}
+                    <option value="chat">Chat</option>
+                    <option value="ashtray">Ashtray draft</option>
+                  </select>}
+                  {canCompose && <>
+                    {modelCatalog === "failed"
+                      ? <button type="button" className="text-button" disabled={busy || generating}
+                        onClick={() => setModelRetry(value => value + 1)}>Retry loading models</button>
+                      : <select className="composer-picker" aria-label="Model" value={modelValue}
+                        disabled={busy || generating || !models.length} onChange={event => {
+                          const model = event.target.value;
+                          setOptions(draftKey, {
+                            ...options,
+                            model: model === currentModel ? undefined : model,
+                            effort: models.find(option => option.model === model)?.defaultReasoningEffort,
+                          });
+                        }}>
+                        {!models.some(model => model.model === currentModel) && <option value={currentModel}>
+                          {currentModel || (modelCatalog === "loading" ? "Loading models…" : selectedId ? "Chat model" : "Codex default")}
+                        </option>}
+                        {models.map(model => <option key={model.model} value={model.model}>{model.displayName}</option>)}
+                      </select>}
+                    <select className="composer-picker" aria-label="Reasoning effort" title="Reasoning effort" value={effortValue}
+                      disabled={busy || generating || !efforts.length} onChange={event => {
+                        setOptions(draftKey, { ...options, effort: event.target.value });
+                      }}>
+                      {!effortValue && <option value="">Reasoning effort</option>}
+                      {efforts.map(effort => <option key={effort} value={effort}>{effortLabel(effort)}</option>)}
+                    </select>
+                    <select className="composer-picker" aria-label="Permissions" title="Permissions" value={permissionValue}
+                      disabled={busy || generating} onChange={event => {
+                        const permissions = event.target.value as PermissionMode;
+                        setOptions(draftKey, { ...options, permissions: permissions === "read-only" ? undefined : permissions });
+                      }}>
+                      <option value="read-only">Read-only</option>
+                      <option value="ask">Ask for Approval</option>
+                      <option value="full-access">Full Access</option>
+                    </select>
+                  </>}
+                </div>
                 <span className="keyboard-hint"><kbd>Shift</kbd><span>+</span><kbd>Enter</kbd> for a new line</span>
                 {generating && live && !saving
                   ? <button type="button" className="send-button" aria-label="Stop response" title="Stop response"

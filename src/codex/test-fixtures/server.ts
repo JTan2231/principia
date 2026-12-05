@@ -11,6 +11,7 @@ type Thread = {
   updatedAt: number;
   historyMode: string;
   model: string;
+  reasoningEffort?: string | null;
   archived: boolean;
   turns: Turn[];
   status: { type: "idle" | "active" };
@@ -35,6 +36,13 @@ const newThread = (model = "test-default"): Thread => ({
 });
 let initialized = false;
 let verifyClientResponses = new Set<number>();
+const approvalDecisions = new Map([[9, "accept"], [10, "decline"]]);
+const expectedEfforts = new Map([
+  ["start with selected effort", "ultra"],
+  ["adjust effort", "max"],
+  ["switch model", "medium"],
+]);
+let finishReviewedTurn: (() => void) | undefined;
 let pendingLogin: string | null = null;
 
 function finishLogin(loginId: string, error: string | null) {
@@ -71,6 +79,15 @@ lines.on("line", (line) => {
   if (typeof id === "number" && verifyClientResponses.has(id)) {
     if (id === 7 ? result?.decision !== "decline" : error?.code !== -32601) process.exit(8);
     verifyClientResponses.delete(id);
+    return;
+  }
+  if (typeof id === "number" && finishReviewedTurn && approvalDecisions.has(id)) {
+    if (result?.decision !== approvalDecisions.get(id)) process.exit(8);
+    approvalDecisions.delete(id);
+    if (approvalDecisions.size === 0) {
+      finishReviewedTurn();
+      finishReviewedTurn = undefined;
+    }
     return;
   }
   if (method === "initialize") {
@@ -117,11 +134,14 @@ lines.on("line", (line) => {
       break;
     case "model/list": {
       const models = [
-        { id: "default-entry", model: "test-default", displayName: "Test Default", isDefault: true, defaultReasoningEffort: "medium", hidden: false },
-        { id: "other-entry", model: "test-other", displayName: "Test Other", isDefault: false, defaultReasoningEffort: "high", hidden: false },
+        { id: "default-entry", model: "test-default", displayName: "Test Default", isDefault: true, defaultReasoningEffort: "medium",
+          supportedReasoningEfforts: ["medium", "high"].map(reasoningEffort => ({ reasoningEffort, description: "" })), hidden: false },
+        { id: "other-entry", model: "test-other", displayName: "Test Other", isDefault: false, defaultReasoningEffort: "high",
+          supportedReasoningEfforts: ["high", "max", "ultra"].map(reasoningEffort => ({ reasoningEffort, description: "" })), hidden: false },
       ];
       if (params.includeHidden) {
-        models.push({ id: "hidden-entry", model: "test-hidden", displayName: "Test Hidden", isDefault: false, defaultReasoningEffort: "low", hidden: true });
+        models.push({ id: "hidden-entry", model: "test-hidden", displayName: "Test Hidden", isDefault: false, defaultReasoningEffort: "low",
+          supportedReasoningEfforts: [{ reasoningEffort: "low", description: "" }], hidden: true });
       }
       const index = Number(params.cursor ?? 0);
       reply({ data: models.slice(index, index + 1), nextCursor: index + 1 < models.length ? String(index + 1) : null });
@@ -180,9 +200,20 @@ lines.on("line", (line) => {
       break;
     case "turn/start": {
       const text: string = params.input[0].text;
-      const expectedEffort = text === "switch model" ? "medium" : undefined;
-      if (params.effort !== expectedEffort) {
+      if (params.effort !== expectedEfforts.get(text)) {
         write({ id, error: { code: -32602, message: "Unexpected reasoning effort in turn/start" } });
+        break;
+      }
+      const review = text === "review changes";
+      const sandbox = params.sandboxPolicy;
+      const sandboxMatches = text === "use full access"
+        ? sandbox?.type === "dangerFullAccess"
+        : review
+          ? sandbox?.type === "workspaceWrite" && sandbox.writableRoots.includes(codexHome) && sandbox.networkAccess === false
+          : sandbox?.type === "readOnly" && sandbox.networkAccess === false;
+      if (!sandboxMatches || params.approvalPolicy !== (review ? "on-request" : "never") ||
+          (review && params.approvalsReviewer !== "user")) {
+        write({ id, error: { code: -32602, message: "Unexpected permissions in turn/start" } });
         break;
       }
       const drafting = text === "ashtray fixture" || text === "ashtray disconnect after save";
@@ -192,6 +223,7 @@ lines.on("line", (line) => {
         break;
       }
       thread.model = params.model ?? thread.model;
+      thread.reasoningEffort = params.effort ?? thread.reasoningEffort;
       const user: Item = { id: crypto.randomUUID(), type: "userMessage", clientId: params.clientUserMessageId, content: params.input };
       const assistant: Item = drafting ? {
         id: crypto.randomUUID(), type: "agentMessage", phase: "final_answer",
@@ -211,6 +243,29 @@ lines.on("line", (line) => {
       notify("item/completed", { threadId, turnId: turn.id, item: user });
       if (text === "keep running") {
         thread.status.type = "active";
+        reply({ turn });
+        break;
+      }
+      if (review) {
+        thread.status.type = "active";
+        finishReviewedTurn = () => {
+          thread.status.type = "idle";
+          turn.status = "completed";
+          turn.items.push(assistant);
+          save();
+          notify("turn/completed", { threadId, turn });
+        };
+        write({ id: 9, method: "item/commandExecution/requestApproval", params: {
+          kind: "command", threadId, turnId: turn.id, itemId: "command-item",
+          command: "pwd", cwd: codexHome, reason: "Run the command", startedAtMs: Date.now(), environmentId: null,
+        } });
+        notify("item/started", { threadId, turnId: turn.id, item: {
+          id: "file-item", type: "fileChange", status: "inProgress",
+          changes: [{ path: "note.txt", kind: { type: "add" }, diff: "Hello" }],
+        } });
+        write({ id: 10, method: "item/fileChange/requestApproval", params: {
+          threadId, turnId: turn.id, itemId: "file-item", reason: "Write the file", startedAtMs: Date.now(),
+        } });
         reply({ turn });
         break;
       }

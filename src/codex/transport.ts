@@ -45,7 +45,13 @@ type Methods = {
   "model/list": [
     { cursor?: string; limit: number; includeHidden: boolean },
     {
-      data: { model: string; displayName: string; isDefault: boolean; defaultReasoningEffort: string }[];
+      data: {
+        model: string;
+        displayName: string;
+        isDefault: boolean;
+        defaultReasoningEffort: string;
+        supportedReasoningEfforts: { reasoningEffort: string }[];
+      }[];
       nextCursor: string | null;
     },
   ];
@@ -83,6 +89,7 @@ export type IncomingMessage =
   | { type: "notification"; method: string; params: unknown }
   | {
       type: "request";
+      id: RequestId;
       method: string;
       params: unknown;
       respond: (response: { result: unknown } | { error: RpcError }) => void;
@@ -270,6 +277,7 @@ export class CodexTransport {
       let replied = false;
       this.onMessage({
         type: "request",
+        id,
         method,
         params,
         respond: (response) => {

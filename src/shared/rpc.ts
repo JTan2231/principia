@@ -3,6 +3,15 @@ import type { AshtrayDraft } from "./ashtray";
 export type TurnStatus = "inProgress" | "completed" | "interrupted" | "failed";
 
 export type ChatType = "chat" | "ashtray";
+export type PermissionMode = "read-only" | "ask" | "full-access";
+
+export type ApprovalRequest = {
+  id: string;
+  kind: "command" | "file" | "network" | "terminal";
+  detail: string;
+  cwd?: string;
+  reason?: string;
+};
 
 export type AshtrayChat = {
   draft: AshtrayDraft | null;
@@ -18,6 +27,7 @@ export type ChatSummary = {
   updatedAt: number;
   historyMode: "legacy" | "paginated";
   model: string | null;
+  reasoningEffort: string | null;
   type?: ChatType;
 };
 
@@ -26,6 +36,7 @@ export type ModelOption = {
   displayName: string;
   isDefault: boolean;
   defaultReasoningEffort: string;
+  supportedReasoningEfforts: string[];
 };
 
 export type Message = {
@@ -51,6 +62,7 @@ export type Generation = {
   phase: "sending" | "running" | "stopping" | "saving" | "completed" | "interrupted" | "failed" | "unknown";
   messages: Message[];
   error: string | null;
+  approvals?: ApprovalRequest[];
   ashtray?: AshtrayChat;
 };
 
@@ -74,7 +86,15 @@ export type AppRequests = {
   listModels: Request<undefined, ModelOption[]>;
   listChats: Request<{ archived: boolean; cursor?: string }, Page<ChatSummary>>;
   readChat: Request<{ threadId: string; cursor?: string }, ChatPage>;
-  send: Request<{ threadId?: string; text: string; model?: string; effort?: string; type?: ChatType }, { threadId: string }>;
+  send: Request<{
+    threadId?: string;
+    text: string;
+    model?: string;
+    effort?: string;
+    permissions?: PermissionMode;
+    type?: ChatType;
+  }, { threadId: string }>;
+  respondToApproval: Request<{ id: string; decision: "accept" | "decline" }, void>;
   retryAshtraySave: Request<{ threadId: string }, void>;
   stop: Request<undefined, void>;
   renameChat: Request<{ threadId: string; name: string }, void>;

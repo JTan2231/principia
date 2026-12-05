@@ -94,23 +94,51 @@ test("requires ChatGPT sign-in when Codex reports a saved API key", async () => 
   }, { initialAccount: "apiKey" });
 });
 
-test("lists model choices and changes the model for new and existing chats", async () => {
+test("lists reasoning efforts and applies selections to new and existing chats", async () => {
   await withService(async (service, _events, finishSignIn) => {
     await signIn(service, finishSignIn);
     expect(await service.listModels()).toEqual([
-      { model: "test-default", displayName: "Test Default", isDefault: true, defaultReasoningEffort: "medium" },
-      { model: "test-other", displayName: "Test Other", isDefault: false, defaultReasoningEffort: "high" },
+      { model: "test-default", displayName: "Test Default", isDefault: true,
+        defaultReasoningEffort: "medium", supportedReasoningEfforts: ["medium", "high"] },
+      { model: "test-other", displayName: "Test Other", isDefault: false,
+        defaultReasoningEffort: "high", supportedReasoningEfforts: ["high", "max", "ultra"] },
     ]);
 
-    const { threadId } = await service.send({ model: "test-other", effort: "high", text: "keep running" });
-    expect((await service.readChat({ threadId })).chat.model).toBe("test-other");
-    await service.stop();
-    await waitForPhase(service, "interrupted");
-
-    await service.send({ threadId, text: "keep model" });
-    expect((await service.readChat({ threadId })).chat.model).toBe("test-other");
+    const { threadId } = await service.send({ model: "test-other", effort: "ultra", text: "start with selected effort" });
+    expect((await service.readChat({ threadId })).chat).toMatchObject({ model: "test-other", reasoningEffort: "ultra" });
+    await service.send({ threadId, effort: "max", text: "adjust effort" });
+    expect((await service.readChat({ threadId })).chat).toMatchObject({ model: "test-other", reasoningEffort: "max" });
     await service.send({ threadId, model: "test-default", effort: "medium", text: "switch model" });
-    expect((await service.readChat({ threadId })).chat.model).toBe("test-default");
+    expect((await service.readChat({ threadId })).chat).toMatchObject({ model: "test-default", reasoningEffort: "medium" });
+  });
+});
+
+test("applies the selected permissions for each turn", async () => {
+  await withService(async (service, _events, finishSignIn) => {
+    await signIn(service, finishSignIn);
+    const { threadId } = await service.send({ permissions: "full-access", text: "use full access" });
+    await waitForPhase(service, "completed");
+    await service.send({ threadId, text: "return to read only" });
+    await waitForPhase(service, "completed");
+  });
+});
+
+test("passes command and file approval decisions back to Codex", async () => {
+  await withService(async (service, _events, finishSignIn) => {
+    await signIn(service, finishSignIn);
+    await service.send({ permissions: "ask", text: "review changes" });
+    const generation = (await service.getState()).generation;
+    expect(generation?.phase).toBe("running");
+    expect(generation?.approvals).toMatchObject([
+      { kind: "command", detail: "pwd", reason: "Run the command" },
+      { kind: "file", detail: "note.txt\nHello", reason: "Write the file" },
+    ]);
+    const [command, file] = generation!.approvals!;
+    await service.respondToApproval({ id: command!.id, decision: "accept" });
+    expect((await service.getState()).generation?.approvals).toEqual([file]);
+    await service.respondToApproval({ id: file!.id, decision: "decline" });
+    await waitForPhase(service, "completed");
+    expect((await service.getState()).generation?.approvals ?? []).toEqual([]);
   });
 });
 

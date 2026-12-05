@@ -3,6 +3,7 @@ import type {
   AppEventListener,
   AppRequests,
   AppState,
+  ApprovalRequest,
   AshtrayChat,
   ChatSummary,
   ChatTurn,
@@ -24,6 +25,7 @@ import type { Thread } from "./generated/v2/Thread";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
 import type { Turn } from "./generated/v2/Turn";
 import type { TurnStartedNotification } from "./generated/v2/TurnStartedNotification";
+import type { SandboxPolicy } from "./generated/v2/SandboxPolicy";
 import { CodexConnectionError, CodexTransport, isObject, type IncomingMessage } from "./transport";
 
 type Options = {
@@ -40,11 +42,15 @@ type Options = {
 };
 type Params<Method extends keyof AppRequests> = AppRequests[Method]["params"];
 type AgentMessage = Extract<ThreadItem, { type: "agentMessage" }>;
+type ServerRequest = Extract<IncomingMessage, { type: "request" }>;
+type ApprovalItem = Extract<ThreadItem, { type: "commandExecution" | "fileChange" }>;
 type Submission = {
   clientId: string;
   interruptSent: boolean;
   completedItems: Set<string>;
   draftItems?: Map<string, AgentMessage>;
+  approvalItems?: Map<string, ApprovalItem>;
+  approvals?: Map<string, { request: ApprovalRequest; message: ServerRequest }>;
 };
 
 const PAGE_SIZE = 25;
@@ -64,6 +70,7 @@ function summarize(thread: Thread, ashtray = false): ChatSummary {
     updatedAt: thread.updatedAt,
     historyMode: thread.historyMode,
     model: thread.model ?? null,
+    reasoningEffort: thread.reasoningEffort ?? null,
     ...(ashtray ? { type: "ashtray" } : {}),
   };
 }
@@ -137,12 +144,15 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     this.transport = new CodexTransport(options, (message) => this.onMessage(message), (error) => {
       this.fresh.clear();
       this.loginId = null;
+      this.submission?.approvalItems?.clear();
+      this.submission?.approvals?.clear();
       const generation = this.state.generation;
       this.update({
         connection: "offline",
         account: "unknown",
         generation: generation && inProgress(generation) && generation.phase !== "saving"
-          ? { ...generation, phase: "unknown", error: "Delivery is uncertain. Reconnect to check saved history." }
+          ? { ...generation, phase: "unknown", approvals: undefined,
+              error: "Delivery is uncertain. Reconnect to check saved history." }
           : generation,
         error: error.message,
       });
@@ -204,8 +214,11 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
       const { data, nextCursor } = await this.transport.request("model/list", {
         cursor, limit: PAGE_SIZE, includeHidden: false,
       });
-      for (const { model, displayName, isDefault, defaultReasoningEffort } of data) {
-        models.push({ model, displayName, isDefault, defaultReasoningEffort });
+      for (const { model, displayName, isDefault, defaultReasoningEffort, supportedReasoningEfforts } of data) {
+        models.push({
+          model, displayName, isDefault, defaultReasoningEffort,
+          supportedReasoningEfforts: (supportedReasoningEfforts ?? []).map(option => option.reasoningEffort),
+        });
       }
       if (!nextCursor) break;
       if (visited.has(nextCursor)) throw new Error("Codex repeated a model catalog cursor.");
@@ -261,7 +274,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     };
   }
 
-  async send({ threadId, text, model, effort, type }: Params<"send">) {
+  async send({ threadId, text, model, effort, permissions = "read-only", type }: Params<"send">) {
     return this.mutate(async () => {
       if (this.state.account !== "signedIn") throw new Error("Sign in before sending a message.");
       if (!text.trim()) throw new Error("Enter a message.");
@@ -281,9 +294,19 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
       if (threadId && this.draftSaves.has(threadId)) throw new Error("Wait for the Ashtray draft to save.");
       const clientId = crypto.randomUUID();
       const ashtray: AshtrayChat | undefined = drafting ? { draft: null, clientId } : undefined;
+      const ask = permissions === "ask";
+      const sandboxPolicy: SandboxPolicy = permissions === "full-access" ? { type: "dangerFullAccess" }
+        : ask ? {
+          type: "workspaceWrite",
+          writableRoots: [this.options.cwd],
+          networkAccess: false,
+          excludeTmpdirEnvVar: false,
+          excludeSlashTmp: false,
+        } : { type: "readOnly", networkAccess: false };
       this.submission = {
         clientId, interruptSent: false, completedItems: new Set(),
         ...(drafting ? { draftItems: new Map() } : {}),
+        ...(ask ? { approvalItems: new Map(), approvals: new Map() } : {}),
       };
       this.update({ generation: {
         threadId: threadId ?? null,
@@ -311,7 +334,10 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
         const { turn } = await this.transport.request("turn/start", {
           threadId,
           model: turnModel,
-          effort: turnModel ? effort : undefined,
+          effort,
+          sandboxPolicy,
+          approvalPolicy: ask ? "on-request" : "never",
+          approvalsReviewer: ask ? "user" : undefined,
           clientUserMessageId: clientId,
           input: [{ type: "text", text, text_elements: [] }],
           outputSchema: drafting ? ashtrayOutputSchema : undefined,
@@ -323,6 +349,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
           const phase = error instanceof CodexConnectionError ? "unknown" : "failed";
           this.patchGeneration({
             phase,
+            approvals: undefined,
             error: phase === "unknown"
               ? "Delivery is uncertain. Reconnect to check saved history."
               : this.errorMessage(error),
@@ -332,6 +359,18 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
         throw error;
       }
     });
+  }
+
+  async respondToApproval({ id, decision }: Params<"respondToApproval">): Promise<void> {
+    const approvals = this.submission?.approvals;
+    const phase = this.state.generation?.phase;
+    const pending = approvals?.get(id);
+    if (!approvals || !pending || (phase !== "sending" && phase !== "running")) {
+      throw new Error("This approval request is no longer pending.");
+    }
+    pending.message.respond({ result: { decision } });
+    approvals.delete(id);
+    this.updateApprovals();
   }
 
   async stop(): Promise<void> {
@@ -604,7 +643,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
 
   private onMessage(message: IncomingMessage) {
     if (message.type === "request") {
-      this.rejectServerRequest(message);
+      if (!this.requestApproval(message)) this.rejectServerRequest(message);
       return;
     }
     const { method, params } = message;
@@ -618,12 +657,23 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
       void this.refreshAccount().catch(() => {});
     } else if (method === "thread/closed" && typeof params.threadId === "string") {
       this.fresh.delete(params.threadId);
+    } else if (method === "serverRequest/resolved" && params.threadId === this.state.generation?.threadId) {
+      for (const [id, pending] of this.submission?.approvals ?? []) {
+        if (pending.message.id !== params.requestId) continue;
+        this.submission?.approvals?.delete(id);
+        this.updateApprovals();
+        break;
+      }
     } else if (method === "turn/started" || method === "turn/completed") {
       const { threadId, turn } = params as TurnStartedNotification;
       void this.handleTurn(threadId, turn);
     } else if (method === "item/started" || method === "item/completed") {
       const { threadId, turnId, item } = params as ItemStartedNotification | ItemCompletedNotification;
       if (!this.matchesGeneration(threadId, turnId) || !this.submission) return;
+      if (this.submission.approvalItems && (item.type === "commandExecution" || item.type === "fileChange")) {
+        if (method === "item/started") this.submission.approvalItems.set(item.id, item);
+        else this.submission.approvalItems.delete(item.id);
+      }
       if (this.submission.draftItems && item.type === "agentMessage") {
         if (method === "item/completed") this.submission.draftItems.set(item.id, item);
         return;
@@ -675,7 +725,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     }
     if (terminal) this.submission = null;
     if (turn.status === "completed" && generation.ashtray && submission.draftItems) {
-      this.patchGeneration({ turnId: turn.id, phase: "saving", messages, error: null });
+      this.patchGeneration({ turnId: turn.id, phase: "saving", messages, error: null, approvals: undefined });
       // Notifications can omit turn items. Completed item events carry the
       // full text, while a recovered turn can supply it from saved history.
       const output = finalDraftText(submission.draftItems.values());
@@ -687,7 +737,10 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     const phase = turn.status === "inProgress"
       ? generation.phase === "stopping" ? "stopping" : "running"
       : turn.status;
-    this.patchGeneration({ turnId: turn.id, phase, messages, error: turn.error?.message ?? null });
+    this.patchGeneration({
+      turnId: turn.id, phase, messages, error: turn.error?.message ?? null,
+      ...(terminal ? { approvals: undefined } : {}),
+    });
     if (terminal) this.historyChanged(threadId);
     if (phase === "stopping") void this.interrupt().catch(() => {});
   }
@@ -727,7 +780,52 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     return Boolean(this.submission && generation?.threadId === threadId && (!generation.turnId || generation.turnId === turnId));
   }
 
-  private rejectServerRequest(message: Extract<IncomingMessage, { type: "request" }>) {
+  private requestApproval(message: ServerRequest): boolean {
+    const { method, params } = message;
+    const submission = this.submission;
+    const phase = this.state.generation?.phase;
+    if (!submission?.approvals || (phase !== "sending" && phase !== "running") ||
+        !isObject(params) || typeof params.threadId !== "string" || typeof params.turnId !== "string" ||
+        !this.matchesGeneration(params.threadId, params.turnId)) return false;
+
+    const item = typeof params.itemId === "string" ? submission.approvalItems?.get(params.itemId) : undefined;
+    const id = crypto.randomUUID();
+    const reason = typeof params.reason === "string" ? params.reason : undefined;
+    let request: ApprovalRequest;
+    if (method === "item/commandExecution/requestApproval") {
+      if (Array.isArray(params.availableDecisions) && !params.availableDecisions.includes("accept")) return false;
+      const network = params.networkApprovalContext;
+      if (isObject(network) && typeof network.host === "string") {
+        const detail = typeof network.protocol === "string" ? `${network.host} (${network.protocol})` : network.host;
+        request = { id, kind: "network", detail, reason };
+      } else {
+        const terminal = params.kind === "writeStdin";
+        const detail = typeof params.command === "string" ? params.command
+          : !terminal && item?.type === "commandExecution" ? item.command : undefined;
+        if (!detail?.trim()) return false;
+        const cwd = typeof params.cwd === "string" ? params.cwd : item?.type === "commandExecution" ? item.cwd : undefined;
+        request = { id, kind: terminal ? "terminal" : "command", detail, cwd, reason };
+      }
+    } else if (method === "item/fileChange/requestApproval" && item?.type === "fileChange" && item.changes.length) {
+      const detail = item.changes.map(({ path, kind, diff }) => {
+        const target = kind.type === "update" && kind.move_path ? `${path} → ${kind.move_path}` : path;
+        return `${target}\n${diff}`;
+      }).join("\n\n");
+      request = { id, kind: "file", detail, reason };
+    } else {
+      return false;
+    }
+    submission.approvals.set(id, { request, message });
+    this.updateApprovals();
+    return true;
+  }
+
+  private updateApprovals() {
+    const approvals = this.submission?.approvals;
+    this.patchGeneration({ approvals: approvals?.size ? [...approvals.values()].map(value => value.request) : undefined });
+  }
+
+  private rejectServerRequest(message: ServerRequest) {
     switch (message.method) {
       case "item/commandExecution/requestApproval":
         message.respond({ result: { decision: "decline" } satisfies CommandExecutionRequestApprovalResponse });
