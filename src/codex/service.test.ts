@@ -131,7 +131,7 @@ test("passes command and file approval decisions back to Codex", async () => {
     expect(generation?.phase).toBe("running");
     expect(generation?.approvals).toMatchObject([
       { kind: "command", detail: "pwd", reason: "Run the command" },
-      { kind: "file", detail: "note.txt\nHello", reason: "Write the file" },
+      { kind: "file", detail: "note.txt\nHello", reason: "Write the file", delegated: true },
     ]);
     const [command, file] = generation!.approvals!;
     await service.respondToApproval({ id: command!.id, decision: "accept" });

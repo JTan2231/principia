@@ -11,6 +11,7 @@ export type ApprovalRequest = {
   detail: string;
   cwd?: string;
   reason?: string;
+  delegated?: boolean;
 };
 
 export type AshtrayChat = {

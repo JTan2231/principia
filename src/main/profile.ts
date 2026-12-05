@@ -26,7 +26,7 @@ remote_plugin = false
 request_permissions_tool = false
 
 [agents]
-enabled = false
+enabled = true
 `;
 
 export async function prepareProfile(dataDirectory: string) {

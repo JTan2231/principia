@@ -248,6 +248,7 @@ lines.on("line", (line) => {
       }
       if (review) {
         thread.status.type = "active";
+        const childId = crypto.randomUUID();
         finishReviewedTurn = () => {
           thread.status.type = "idle";
           turn.status = "completed";
@@ -259,12 +260,13 @@ lines.on("line", (line) => {
           kind: "command", threadId, turnId: turn.id, itemId: "command-item",
           command: "pwd", cwd: codexHome, reason: "Run the command", startedAtMs: Date.now(), environmentId: null,
         } });
-        notify("item/started", { threadId, turnId: turn.id, item: {
+        notify("turn/started", { threadId: childId, turn: { ...turn, id: "child-turn", rootTurnId: turn.id } });
+        notify("item/started", { threadId: childId, turnId: "child-turn", item: {
           id: "file-item", type: "fileChange", status: "inProgress",
           changes: [{ path: "note.txt", kind: { type: "add" }, diff: "Hello" }],
         } });
         write({ id: 10, method: "item/fileChange/requestApproval", params: {
-          threadId, turnId: turn.id, itemId: "file-item", reason: "Write the file", startedAtMs: Date.now(),
+          threadId: childId, turnId: "child-turn", itemId: "file-item", reason: "Write the file", startedAtMs: Date.now(),
         } });
         reply({ turn });
         break;

@@ -48,9 +48,10 @@ type Submission = {
   clientId: string;
   interruptSent: boolean;
   completedItems: Set<string>;
+  delegatedTurns: Map<string, string>;
   draftItems?: Map<string, AgentMessage>;
   approvalItems?: Map<string, ApprovalItem>;
-  approvals?: Map<string, { request: ApprovalRequest; message: ServerRequest }>;
+  approvals?: Map<string, { request: ApprovalRequest; message: ServerRequest; threadId: string; turnId: string }>;
 };
 
 const PAGE_SIZE = 25;
@@ -304,7 +305,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
           excludeSlashTmp: false,
         } : { type: "readOnly", networkAccess: false };
       this.submission = {
-        clientId, interruptSent: false, completedItems: new Set(),
+        clientId, interruptSent: false, completedItems: new Set(), delegatedTurns: new Map(),
         ...(drafting ? { draftItems: new Map() } : {}),
         ...(ask ? { approvalItems: new Map(), approvals: new Map() } : {}),
       };
@@ -631,7 +632,10 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     if (!generation?.threadId || !generation.turnId || !submission || submission.interruptSent) return;
     submission.interruptSent = true;
     try {
-      await this.transport.request("turn/interrupt", { threadId: generation.threadId, turnId: generation.turnId });
+      await Promise.all([
+        this.transport.request("turn/interrupt", { threadId: generation.threadId, turnId: generation.turnId }),
+        ...[...submission.delegatedTurns].map(([threadId, turnId]) => this.interruptDelegate(threadId, turnId)),
+      ]);
     } catch (error) {
       if (this.submission === submission && this.state.generation?.phase === "stopping") {
         submission.interruptSent = false;
@@ -639,6 +643,11 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
       }
       throw error;
     }
+  }
+
+  private async interruptDelegate(threadId: string, turnId: string) {
+    // Delegated turns can finish while the interrupt is in flight.
+    await this.transport.request("turn/interrupt", { threadId, turnId }).catch(() => {});
   }
 
   private onMessage(message: IncomingMessage) {
@@ -657,7 +666,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
       void this.refreshAccount().catch(() => {});
     } else if (method === "thread/closed" && typeof params.threadId === "string") {
       this.fresh.delete(params.threadId);
-    } else if (method === "serverRequest/resolved" && params.threadId === this.state.generation?.threadId) {
+    } else if (method === "serverRequest/resolved") {
       for (const [id, pending] of this.submission?.approvals ?? []) {
         if (pending.message.id !== params.requestId) continue;
         this.submission?.approvals?.delete(id);
@@ -669,11 +678,15 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
       void this.handleTurn(threadId, turn);
     } else if (method === "item/started" || method === "item/completed") {
       const { threadId, turnId, item } = params as ItemStartedNotification | ItemCompletedNotification;
-      if (!this.matchesGeneration(threadId, turnId) || !this.submission) return;
-      if (this.submission.approvalItems && (item.type === "commandExecution" || item.type === "fileChange")) {
-        if (method === "item/started") this.submission.approvalItems.set(item.id, item);
-        else this.submission.approvalItems.delete(item.id);
+      const approvalItems = this.submission?.approvalItems;
+      if (approvalItems && (this.matchesGeneration(threadId, turnId) ||
+          this.submission?.delegatedTurns.get(threadId) === turnId) &&
+          (item.type === "commandExecution" || item.type === "fileChange")) {
+        const key = `${threadId}/${turnId}/${item.id}`;
+        if (method === "item/started") approvalItems.set(key, item);
+        else approvalItems.delete(key);
       }
+      if (!this.matchesGeneration(threadId, turnId) || !this.submission) return;
       if (this.submission.draftItems && item.type === "agentMessage") {
         if (method === "item/completed") this.submission.draftItems.set(item.id, item);
         return;
@@ -710,6 +723,24 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     const terminal = turn.status !== "inProgress";
     if (terminal) this.fresh.delete(threadId);
     if (!generation || !submission || !this.matchesGeneration(threadId, turn.id)) {
+      if (submission && generation?.turnId && turn.rootTurnId === generation.turnId &&
+          threadId !== generation.threadId) {
+        if (!terminal) {
+          submission.delegatedTurns.set(threadId, turn.id);
+          if (generation.phase === "stopping") void this.interruptDelegate(threadId, turn.id);
+        } else {
+          if (submission.delegatedTurns.get(threadId) === turn.id) submission.delegatedTurns.delete(threadId);
+          let cleared = false;
+          for (const [id, approval] of submission.approvals ?? []) {
+            if (approval.threadId === threadId && approval.turnId === turn.id) {
+              submission.approvals?.delete(id);
+              cleared = true;
+            }
+          }
+          if (cleared) this.updateApprovals();
+        }
+        return;
+      }
       if (terminal) this.historyChanged(threadId);
       return;
     }
@@ -723,7 +754,12 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
       const message = displayMessage(item);
       if (message) messages = upsert(messages, message);
     }
-    if (terminal) this.submission = null;
+    if (terminal) {
+      this.submission = null;
+      for (const { request, message } of submission.approvals?.values() ?? []) {
+        if (request.delegated) this.rejectServerRequest(message);
+      }
+    }
     if (turn.status === "completed" && generation.ashtray && submission.draftItems) {
       this.patchGeneration({ turnId: turn.id, phase: "saving", messages, error: null, approvals: undefined });
       // Notifications can omit turn items. Completed item events carry the
@@ -783,12 +819,15 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
   private requestApproval(message: ServerRequest): boolean {
     const { method, params } = message;
     const submission = this.submission;
-    const phase = this.state.generation?.phase;
-    if (!submission?.approvals || (phase !== "sending" && phase !== "running") ||
-        !isObject(params) || typeof params.threadId !== "string" || typeof params.turnId !== "string" ||
-        !this.matchesGeneration(params.threadId, params.turnId)) return false;
+    const generation = this.state.generation;
+    const rootId = generation?.threadId;
+    if (!submission?.approvals || !rootId || (generation.phase !== "sending" && generation.phase !== "running") ||
+        !isObject(params) || typeof params.threadId !== "string" || typeof params.turnId !== "string") return false;
+    const delegated = params.threadId !== rootId && submission.delegatedTurns.get(params.threadId) === params.turnId;
+    if (!delegated && !this.matchesGeneration(params.threadId, params.turnId)) return false;
 
-    const item = typeof params.itemId === "string" ? submission.approvalItems?.get(params.itemId) : undefined;
+    const item = typeof params.itemId === "string"
+      ? submission.approvalItems?.get(`${params.threadId}/${params.turnId}/${params.itemId}`) : undefined;
     const id = crypto.randomUUID();
     const reason = typeof params.reason === "string" ? params.reason : undefined;
     let request: ApprovalRequest;
@@ -815,7 +854,8 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     } else {
       return false;
     }
-    submission.approvals.set(id, { request, message });
+    if (delegated) request.delegated = true;
+    submission.approvals.set(id, { request, message, threadId: params.threadId, turnId: params.turnId });
     this.updateApprovals();
     return true;
   }

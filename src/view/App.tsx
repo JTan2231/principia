@@ -707,6 +707,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         {generation?.threadId !== selectedId && !live && <p>
           {approvalChat ? displayName(approvalChat) : "Another chat"} is waiting for approval.
         </p>}
+        {approval.delegated && <p>Requested by a delegated agent.</p>}
         {approval.reason && <p>{approval.reason}</p>}
         <pre>{approval.detail}</pre>
         {approval.cwd && <p>Working directory <code>{approval.cwd}</code></p>}
