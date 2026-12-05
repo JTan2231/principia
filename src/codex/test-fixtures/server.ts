@@ -1,0 +1,164 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+
+type Item = { id: string; type: string; content?: object[]; text?: string; clientId?: string };
+type Turn = { id: string; items: Item[]; status: string; error: null };
+type Thread = {
+  id: string;
+  name: string | null;
+  preview: string;
+  updatedAt: number;
+  historyMode: string;
+  archived: boolean;
+  turns: Turn[];
+  status: { type: "idle" | "active" };
+};
+type Stored = { signedIn: boolean; threads: Record<string, Thread> };
+
+const codexHome = process.env.CODEX_HOME!;
+const path = join(codexHome, "fake-server.json");
+let state: Stored = { signedIn: false, threads: {} };
+try {
+  state = JSON.parse(readFileSync(path, "utf8")) as Stored;
+} catch (error) {
+  if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+}
+const save = () => writeFileSync(path, JSON.stringify(state));
+const write = (message: object) => process.stdout.write(`${JSON.stringify(message)}\n`);
+const notify = (method: string, params: object) => write({ method, params });
+const newThread = (): Thread => ({
+  id: crypto.randomUUID(), name: null, preview: "", updatedAt: Date.now() / 1_000,
+  historyMode: "paginated", archived: false, turns: [], status: { type: "idle" },
+});
+let initialized = false;
+let verifyClientResponses = new Set<number>();
+
+const lines = createInterface({ input: process.stdin });
+lines.on("line", (line) => {
+  const { id, method, params, result, error } = JSON.parse(line);
+  const reply = (result: object) => write({ id, result });
+  const thread = state.threads[params?.threadId];
+  if (typeof id === "number" && verifyClientResponses.has(id)) {
+    if (id === 7 ? result?.decision !== "decline" : error?.code !== -32601) process.exit(8);
+    verifyClientResponses.delete(id);
+    return;
+  }
+  if (method === "initialize") {
+    if (params.capabilities.experimentalApi || process.env.OPENAI_API_KEY || process.env.CODEX_API_KEY) process.exit(3);
+    reply({ codexHome, userAgent: "test", platformFamily: "unix", platformOs: "macos" });
+    return;
+  }
+  if (method === "initialized") {
+    initialized = true;
+    return;
+  }
+  if (!initialized) process.exit(2);
+
+  switch (method) {
+    case "account/read":
+      reply({ account: state.signedIn ? { type: "apiKey" } : null, requiresOpenaiAuth: true });
+      break;
+    case "account/login/start":
+    case "account/logout":
+      state.signedIn = method === "account/login/start";
+      save();
+      reply(state.signedIn ? { type: "apiKey" } : {});
+      notify("account/updated", {});
+      break;
+    case "thread/list":
+      if (!params.sourceKinds.includes("vscode") || params.modelProviders.length !== 0) process.exit(6);
+      reply({ data: Object.values(state.threads).filter((item) => item.archived === params.archived && item.turns.length), nextCursor: null });
+      break;
+    case "thread/start": {
+      if (params.sandbox !== "read-only" || params.approvalPolicy !== "never") process.exit(7);
+      const fresh = newThread();
+      state.threads[fresh.id] = fresh;
+      notify("thread/started", { thread: fresh });
+      reply({ thread: fresh });
+      break;
+    }
+    case "thread/read":
+    case "thread/resume":
+      reply({ thread });
+      break;
+    case "thread/turns/list": {
+      const cursor = Number(params.cursor ?? 0);
+      const sorted = [...thread.turns].reverse();
+      reply({ data: sorted.slice(cursor, cursor + 2), nextCursor: cursor + 2 < sorted.length ? String(cursor + 2) : null });
+      break;
+    }
+    case "thread/name/set":
+      thread.name = params.name;
+      notify("thread/name/updated", { threadId: thread.id, threadName: params.name });
+      reply({});
+      break;
+    case "thread/archive":
+    case "thread/unarchive":
+      thread.archived = method === "thread/archive";
+      reply(thread.archived ? {} : { thread });
+      break;
+    case "thread/fork": {
+      const cutoff = thread.turns.findIndex((turn) => turn.id === params.lastTurnId);
+      const fork = { ...newThread(), turns: thread.turns.slice(0, cutoff + 1) };
+      state.threads[fork.id] = fork;
+      reply({ thread: fork });
+      break;
+    }
+    case "thread/revert":
+      thread.turns = thread.turns.slice(0, thread.turns.findIndex((turn) => turn.id === params.beforeTurnId));
+      reply({ thread });
+      break;
+    case "thread/delete":
+      delete state.threads[thread.id];
+      reply({});
+      break;
+    case "turn/start": {
+      const text: string = params.input[0].text;
+      const user: Item = { id: crypto.randomUUID(), type: "userMessage", clientId: params.clientUserMessageId, content: params.input };
+      const assistant: Item = { id: crypto.randomUUID(), type: "agentMessage", text: "Final 🟢" };
+      const turn: Turn = { id: crypto.randomUUID(), items: [user], status: "inProgress", error: null };
+      const { id: threadId } = thread;
+      thread.turns.push(turn);
+      if (!thread.preview) thread.preview = text;
+      if (text === "disconnect after save") {
+        turn.items.push(assistant);
+        turn.status = "completed";
+        save();
+        process.exit(4);
+      }
+      notify("turn/started", { threadId, turn: { ...turn, items: [] } });
+      notify("item/completed", { threadId, turnId: turn.id, item: user });
+      if (text === "keep running") {
+        thread.status.type = "active";
+        reply({ turn });
+        break;
+      }
+      verifyClientResponses = new Set([7, 8]);
+      write({ id: 7, method: "item/commandExecution/requestApproval", params: {} });
+      write({ id: 8, method: "unknown/request", params: {} });
+      const delta = Buffer.from(`${JSON.stringify({ method: "item/agentMessage/delta", params: {
+        threadId, turnId: turn.id, itemId: assistant.id, delta: "Streaming 🟢",
+      } })}\n`);
+      process.stdout.write(delta.subarray(0, delta.length - 5));
+      process.stdout.write(delta.subarray(delta.length - 5));
+      notify("item/completed", { threadId, turnId: turn.id, item: assistant });
+      notify("item/agentMessage/delta", { threadId, turnId: turn.id, itemId: assistant.id, delta: "Late" });
+      turn.items.push(assistant);
+      turn.status = "completed";
+      notify("turn/completed", { threadId, turn });
+      reply({ turn: { ...turn, items: [], status: "inProgress" } });
+      break;
+    }
+    case "turn/interrupt": {
+      const turn = thread.turns.find((turn) => turn.id === params.turnId)!;
+      turn.status = "interrupted";
+      thread.status.type = "idle";
+      reply({});
+      notify("turn/completed", { threadId: thread.id, turn });
+      break;
+    }
+    default:
+      write({ id, error: { code: -32601, message: "Unknown fake server method" } });
+  }
+});

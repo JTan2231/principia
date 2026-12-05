@@ -1,0 +1,7 @@
+/node_modules/
+/.hutch/
+/.cottontail-tmp/
+/.local/
+/build/
+/artifacts/
+.DS_Store

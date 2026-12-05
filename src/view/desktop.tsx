@@ -1,0 +1,40 @@
+import { Electroview } from "electrobun/view";
+import { createRoot } from "react-dom/client";
+import type { AppBridge, AppEventListener, DesktopRPC } from "../shared/rpc";
+import App from "./App";
+
+const listeners = new Set<AppEventListener>();
+const rpc = Electroview.defineRPC<DesktopRPC>({
+  maxRequestTime: 60_000,
+  handlers: {
+    messages: {
+      appEvent: (event) => {
+        for (const listener of listeners) listener(event);
+      },
+    },
+  },
+});
+new Electroview({ rpc });
+
+const bridge: AppBridge = {
+  getState: () => rpc.request.getState(),
+  reconnect: () => rpc.request.reconnect(),
+  login: (params) => rpc.request.login(params),
+  logout: () => rpc.request.logout(),
+  listChats: (params) => rpc.request.listChats(params),
+  readChat: (params) => rpc.request.readChat(params),
+  send: (params) => rpc.request.send(params),
+  stop: () => rpc.request.stop(),
+  renameChat: (params) => rpc.request.renameChat(params),
+  archiveChat: (params) => rpc.request.archiveChat(params),
+  restoreChat: (params) => rpc.request.restoreChat(params),
+  deleteChat: (params) => rpc.request.deleteChat(params),
+  branchChat: (params) => rpc.request.branchChat(params),
+  revertChat: (params) => rpc.request.revertChat(params),
+  subscribe(listener) {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  },
+};
+
+createRoot(document.getElementById("root")!).render(<App bridge={bridge} />);

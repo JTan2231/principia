@@ -1,0 +1,75 @@
+export type TurnStatus = "inProgress" | "completed" | "interrupted" | "failed";
+
+export type ChatSummary = {
+  id: string;
+  name: string | null;
+  preview: string;
+  updatedAt: number;
+  historyMode: "legacy" | "paginated";
+};
+
+export type Message = {
+  id: string;
+  kind: "user" | "assistant";
+  text: string;
+  clientId?: string;
+};
+
+export type ChatTurn = {
+  id: string;
+  status: TurnStatus;
+  messages: Message[];
+};
+
+export type Page<T> = { data: T[]; nextCursor: string | null };
+
+export type ChatPage = Page<ChatTurn> & { chat: ChatSummary };
+
+export type Generation = {
+  threadId: string | null;
+  turnId: string | null;
+  phase: "sending" | "running" | "stopping" | "completed" | "interrupted" | "failed" | "unknown";
+  messages: Message[];
+  error: string | null;
+};
+
+export type AppState = {
+  connection: "connecting" | "ready" | "offline";
+  account: "unknown" | "signedOut" | "signedIn";
+  generation: Generation | null;
+  error: string | null;
+};
+
+export type AppEvent = { type: "state"; state: AppState } | { type: "historyChanged"; threadId?: string };
+
+type Request<Params, Response> = { params: Params; response: Response };
+
+export type AppRequests = {
+  getState: Request<undefined, AppState>;
+  reconnect: Request<undefined, AppState>;
+  login: Request<{ apiKey: string }, AppState>;
+  logout: Request<undefined, AppState>;
+  listChats: Request<{ archived: boolean; cursor?: string }, Page<ChatSummary>>;
+  readChat: Request<{ threadId: string; cursor?: string }, ChatPage>;
+  send: Request<{ threadId?: string; text: string }, { threadId: string }>;
+  stop: Request<undefined, void>;
+  renameChat: Request<{ threadId: string; name: string }, void>;
+  archiveChat: Request<{ threadId: string }, void>;
+  restoreChat: Request<{ threadId: string }, void>;
+  deleteChat: Request<{ threadId: string }, void>;
+  branchChat: Request<{ threadId: string; beforeTurnId: string }, { threadId: string }>;
+  revertChat: Request<{ threadId: string; beforeTurnId: string }, void>;
+};
+
+export type AppEventListener = (event: AppEvent) => void;
+
+export type AppBridge = {
+  [Method in keyof AppRequests]: (
+    ...args: AppRequests[Method]["params"] extends undefined ? [] : [AppRequests[Method]["params"]]
+  ) => Promise<AppRequests[Method]["response"]>;
+} & { subscribe(listener: AppEventListener): () => void };
+
+export type DesktopRPC = {
+  bun: { requests: AppRequests; messages: Record<never, never> };
+  webview: { requests: Record<never, never>; messages: { appEvent: AppEvent } };
+};

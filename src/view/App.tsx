@@ -1,0 +1,765 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { FormEvent, KeyboardEvent, ReactNode } from "react";
+import type {
+  AppBridge, AppState, ChatPage, ChatSummary, ChatTurn, Generation, Page,
+} from "../shared/rpc";
+
+type IconName = "brand" | "plus" | "message" | "archive" | "chevron" | "more" |
+  "edit" | "trash" | "restore" | "arrow-up" | "stop" | "branch" | "revert" |
+  "regenerate" | "sidebar" | "close" | "key" | "alert";
+
+const iconPaths: Record<IconName, ReactNode> = {
+  brand: <><path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4m0-13.4L5.3 18.7"/><circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none"/></>,
+  plus: <path d="M12 5v14M5 12h14"/>,
+  message: <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.5-3A7.5 7.5 0 0 1 12.5 4h.5a7 7 0 0 1 7 7z"/>,
+  archive: <><rect x="4" y="4" width="16" height="4" rx="1"/><path d="M5.5 8v11h13V8M10 12h4"/></>,
+  chevron: <path d="m9 6 6 6-6 6"/>,
+  more: <><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></>,
+  edit: <><path d="m14.5 5.5 4 4M5 19l4.5-1 10-10a2.8 2.8 0 0 0-4-4l-10 10L5 19Z"/></>,
+  trash: <><path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/></>,
+  restore: <><path d="M6 9h12v11H6zM4 5h16v4H4zM9 14h6m-3-2v4"/></>,
+  "arrow-up": <path d="M12 19V5m-6 6 6-6 6 6"/>,
+  stop: <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>,
+  branch: <><circle cx="7" cy="5" r="2"/><circle cx="7" cy="19" r="2"/><circle cx="17" cy="6" r="2"/><path d="M7 7v10m10-9c0 4-4 6-10 6"/></>,
+  revert: <><path d="M8 5 3 10l5 5M3 10h11a6 6 0 0 1 6 6v3"/></>,
+  regenerate: <path d="M20 10a8 8 0 1 0-.9 6.2M20 4v6h-6"/>,
+  sidebar: <><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M10 5v14"/></>,
+  close: <path d="m6 6 12 12M18 6 6 18"/>,
+  key: <><circle cx="8" cy="9" r="4"/><path d="m11 12 8 8m-4-4 2-2m1 5 2-2"/></>,
+  alert: <><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5M12 16h.01"/></>,
+};
+
+function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+    {iconPaths[name]}
+  </svg>;
+}
+
+type SelectedChat = { id: string; archived: boolean; summary?: ChatSummary };
+type Confirmation =
+  | { type: "login" | "logout" }
+  | { type: "rename" | "delete"; chat: SelectedChat }
+  | { type: "branch"; chat: SelectedChat; turnId: string; regenerate?: boolean }
+  | { type: "revert"; chat: SelectedChat; turnId: string };
+
+const initialState: AppState = {
+  connection: "connecting", account: "unknown", generation: null, error: null,
+};
+
+const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+function displayName(chat?: ChatSummary) {
+  return chat?.name?.trim() || chat?.preview?.trim() || "Untitled chat";
+}
+
+function messageFor(error: unknown) {
+  return error instanceof Error && error.message ? error.message : "An unexpected error occurred.";
+}
+
+type Feed<T> = { key: string | null; pages: T[]; busy: boolean; error: string | null };
+
+function useFeed<T>(key: string | null, ready: boolean, revision: number, read: (cursor?: string) => Promise<T>) {
+  const serial = useRef(0);
+  const [feed, setFeed] = useState<Feed<T>>({ key: null, pages: [], busy: false, error: null });
+
+  const load = useCallback(async (cursor?: string) => {
+    if (key === null || !ready) return;
+    const request = ++serial.current;
+    setFeed(previous => ({
+      key, pages: previous.key === key ? previous.pages : [], busy: true, error: null,
+    }));
+    try {
+      const page = await read(cursor);
+      if (request !== serial.current) return;
+      setFeed(previous => ({
+        key, pages: cursor ? [...previous.pages, page] : [page], busy: false, error: null,
+      }));
+    } catch (error) {
+      if (request !== serial.current) return;
+      setFeed(previous => ({ ...previous, busy: false, error: messageFor(error) }));
+    }
+  }, [key, ready, read]);
+
+  useEffect(() => {
+    void load();
+    return () => { serial.current++; };
+  }, [load, revision]);
+
+  const current = feed.key === key ? feed : { pages: [], busy: key !== null, error: null };
+  return { ...current, busy: ready && current.busy, load };
+}
+
+function generationStatus(phase: Generation["phase"]): ChatTurn["status"] {
+  switch (phase) {
+    case "completed":
+    case "interrupted":
+    case "failed":
+      return phase;
+    case "unknown":
+      return "failed";
+    default:
+      return "inProgress";
+  }
+}
+
+function generationId(generation: Generation | null) {
+  const userMessage = generation?.messages.find(message => message.kind === "user");
+  return userMessage?.clientId ?? userMessage?.id ?? generation?.turnId ?? null;
+}
+
+function mergeTurns(pages: ChatPage[], generation: Generation | null): ChatTurn[] {
+  const turns = new Map<string, ChatTurn>();
+  for (const page of [...pages].reverse()) {
+    for (const turn of page.data) turns.set(turn.id, turn);
+  }
+
+  if (generation && (generation.turnId || generation.messages.length)) {
+    const id = generation.turnId ?? "starting";
+    const status = generationStatus(generation.phase);
+    const existing = turns.get(id);
+    if (!existing || existing.status === "inProgress") {
+      const messages = new Map(existing?.messages.map(message => [message.clientId ?? message.id, message]));
+      for (const message of generation.messages) messages.set(message.clientId ?? message.id, message);
+      turns.set(id, { id, messages: [...messages.values()], status });
+    }
+  }
+
+  return [...turns.values()];
+}
+
+function AppDialog({ title, children, onCancel, busy }: {
+  title: string;
+  children: ReactNode;
+  onCancel: () => void;
+  busy: boolean;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  return <dialog className="confirm-dialog" ref={dialog} aria-labelledby="dialog-title"
+    onCancel={event => {
+      event.preventDefault();
+      if (!busy) onCancel();
+    }}>
+    <div className="dialog-header">
+      <h2 id="dialog-title">{title}</h2>
+      <button type="button" className="icon-button" aria-label="Close dialog" disabled={busy} onClick={onCancel}>
+        <Icon name="close" />
+      </button>
+    </div>
+    {children}
+  </dialog>;
+}
+
+export default function App({ bridge }: { bridge: AppBridge }) {
+  const [app, setApp] = useState<AppState>(initialState);
+  const [revision, setRevision] = useState(0);
+  const [archived, setArchived] = useState(false);
+  const [selected, setSelected] = useState<SelectedChat | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [sendingDraft, setSendingDraft] = useState(false);
+  const [draftOutcome, setDraftOutcome] = useState<{ previousId: string | null; text: string } | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [dialogError, setDialogError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [dialogValue, setDialogValue] = useState("");
+  const [showMenu, setShowMenu] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [following, setFollowing] = useState(true);
+  const actions = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const transcript = useRef<HTMLDivElement>(null);
+  const scrollToBottom = useRef(true);
+  const earlierPosition = useRef<{ top: number; height: number } | null>(null);
+  const actionInFlight = useRef(false);
+  const currentSelection = useRef<string | null>(null);
+  const previousGenerationId = useRef<string | null>(null);
+  const ready = app.connection === "ready";
+  const online = app.connection !== "offline";
+  const generation = app.generation;
+  const generating = generation !== null && ["sending", "running", "stopping"].includes(generation.phase);
+
+  useEffect(() => {
+    let active = true;
+    let receivedState = false;
+    const unsubscribe = bridge.subscribe(event => {
+      if (!active) return;
+      if (event.type === "state") {
+        receivedState = true;
+        setApp(event.state);
+      } else {
+        setRevision(value => value + 1);
+      }
+    });
+    void bridge.getState().then(state => {
+      if (active && !receivedState) setApp(state);
+    }, error => {
+      if (active && !receivedState) setApp({ ...initialState, connection: "offline", error: messageFor(error) });
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [bridge]);
+
+  useEffect(() => {
+    if (!showMenu) return;
+    function onPointerDown(event: PointerEvent) {
+      if (!actions.current?.contains(event.target as Node)) setShowMenu(false);
+    }
+    function onEscape(event: globalThis.KeyboardEvent) {
+      if (event.key === "Escape") setShowMenu(false);
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onEscape);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onEscape);
+    };
+  }, [showMenu]);
+
+  const readHistory = useCallback((cursor?: string) => bridge.listChats({ archived, cursor }), [archived, bridge]);
+  const selectedId = selected?.id;
+  const readChat = useCallback((cursor?: string) => bridge.readChat({
+    threadId: selectedId!, cursor,
+  }), [bridge, selectedId]);
+  const history = useFeed<Page<ChatSummary>>(archived ? "archived" : "current", ready, revision, readHistory);
+  const chat = useFeed<ChatPage>(selectedId ?? null, ready, revision, readChat);
+  const chats = [...new Map(history.pages.flatMap(page => page.data).map(item => [item.id, item])).values()];
+  const activeChat = chat.pages[0]?.chat ?? selected?.summary;
+  const chatTitle = selected ? displayName(activeChat) : archived ? "Archived chats" : "New chat";
+  const unsentOutcome = draftOutcome && generationId(generation) !== draftOutcome.previousId &&
+    (generation?.phase === "unknown" || generation?.phase === "failed") ? generation : null;
+  const sendingGeneration = sendingDraft && generationId(generation) !== previousGenerationId.current ? generation : null;
+  const live = selectedId ? generation?.threadId === selectedId ? generation : null :
+    archived ? null : sendingGeneration ?? unsentOutcome;
+  const turns = mergeTurns(chat.pages, live);
+  const historyCursor = history.pages.at(-1)?.nextCursor;
+  const chatCursor = chat.pages.at(-1)?.nextCursor;
+  const isArchiveLanding = archived && !selected;
+  const isNewChat = !selected && !sendingDraft && !unsentOutcome && !isArchiveLanding;
+  const isTranscript = !isNewChat && !isArchiveLanding;
+  const canCompose = ready && app.account === "signedIn" && !selected?.archived && !isArchiveLanding;
+  const unreachableChat = live?.phase === "unknown" && Boolean(selectedId && chat.error);
+  const draftKey = selectedId ?? "";
+  const draft = drafts[draftKey] ?? "";
+
+  useEffect(() => {
+    const el = composer.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 176)}px`;
+  }, [draft, selectedId, canCompose]);
+
+  useEffect(() => {
+    const el = transcript.current;
+    if (!el) return;
+    const earlier = earlierPosition.current;
+    if (earlier && !chat.busy) {
+      el.scrollTop = earlier.top + el.scrollHeight - earlier.height;
+      earlierPosition.current = null;
+    } else if (!earlier && scrollToBottom.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [chat.busy, chat.pages, live, selectedId, sendingDraft]);
+
+  const selectChat = useCallback((next: SelectedChat | null) => {
+    currentSelection.current = next?.id ?? null;
+    scrollToBottom.current = true;
+    earlierPosition.current = null;
+    setFollowing(true);
+    setSelected(next);
+    setDraftOutcome(null);
+    setShowMenu(false);
+    setSidebarOpen(false);
+    setActionError(null);
+  }, []);
+
+  useEffect(() => {
+    const threadId = unsentOutcome?.threadId;
+    if (!threadId || !draftOutcome || currentSelection.current !== null || archived) return;
+    setDrafts(previous => ({ ...previous, "": "", [threadId]: draftOutcome.text }));
+    selectChat({ id: threadId, archived: false });
+  }, [archived, draftOutcome, selectChat, unsentOutcome]);
+
+  function newChat() {
+    setArchived(false);
+    selectChat(null);
+    requestAnimationFrame(() => composer.current?.focus());
+  }
+
+  function changeHistory(value: boolean) {
+    if (archived === value) return;
+    setArchived(value);
+    selectChat(null);
+  }
+
+  function setDraft(key: string, text: string) {
+    setDrafts(previous => ({ ...previous, [key]: text }));
+  }
+
+  function refresh() {
+    setRevision(value => value + 1);
+  }
+
+  async function run(task: () => Promise<void>, inDialog = false) {
+    if (actionInFlight.current) return;
+    actionInFlight.current = true;
+    setBusy(true);
+    (inDialog ? setDialogError : setActionError)(null);
+    try {
+      await task();
+    } catch (error) {
+      (inDialog ? setDialogError : setActionError)(messageFor(error));
+    } finally {
+      actionInFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  function submitMessage(event?: FormEvent) {
+    event?.preventDefault();
+    const text = draft;
+    if (!text.trim() || !canCompose || generating || busy || unreachableChat) return;
+    const from = selected;
+    void run(async () => {
+      const fromId = from?.id;
+      const previousId = generationId(generation);
+      if (!fromId) {
+        previousGenerationId.current = previousId;
+        setDraftOutcome(null);
+        setSendingDraft(true);
+      }
+      setShowMenu(false);
+      scrollToBottom.current = true;
+      setFollowing(true);
+      try {
+        const result = await bridge.send({ threadId: fromId, text });
+        const key = fromId ?? "";
+        setDrafts(previous => previous[key] === text ? { ...previous, [key]: "" } : previous);
+        if (currentSelection.current === (fromId ?? null) && result.threadId !== fromId) {
+          selectChat({ id: result.threadId, archived: false });
+        }
+        refresh();
+      } catch (error) {
+        if (!fromId && currentSelection.current === null) setDraftOutcome({ previousId, text });
+        throw error;
+      } finally {
+        setSendingDraft(false);
+      }
+    });
+  }
+
+  function composerKey(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      submitMessage();
+    }
+  }
+
+  function openConfirmation(next: Confirmation, value = "") {
+    setShowMenu(false);
+    setDialogError(null);
+    setDialogValue(value);
+    setConfirmation(next);
+  }
+
+  function closeConfirmation() {
+    setDialogValue("");
+    setDialogError(null);
+    setConfirmation(null);
+  }
+
+  function submitConfirmation(event: FormEvent) {
+    event.preventDefault();
+    if (!confirmation || busy) return;
+    const choice = confirmation;
+    const value = dialogValue.trim();
+    if (["login", "rename", "branch"].includes(choice.type) && !value) return;
+
+    void run(async () => {
+      switch (choice.type) {
+        case "login":
+          setDialogValue("");
+          setApp(await bridge.login({ apiKey: value }));
+          break;
+        case "logout":
+          setApp(await bridge.logout());
+          break;
+        case "rename":
+          await bridge.renameChat({ threadId: choice.chat.id, name: value });
+          break;
+        case "delete":
+          await bridge.deleteChat({ threadId: choice.chat.id });
+          if (currentSelection.current === choice.chat.id) selectChat(null);
+          setDraft(choice.chat.id, "");
+          break;
+        case "revert":
+          await bridge.revertChat({ threadId: choice.chat.id, beforeTurnId: choice.turnId });
+          break;
+        case "branch": {
+          const result = await bridge.branchChat({ threadId: choice.chat.id, beforeTurnId: choice.turnId });
+          selectChat({ id: result.threadId, archived: false });
+          setDraft(result.threadId, dialogValue);
+          closeConfirmation();
+          try {
+            await bridge.send({ threadId: result.threadId, text: dialogValue });
+            setDrafts(previous => previous[result.threadId] === dialogValue
+              ? { ...previous, [result.threadId]: "" } : previous);
+          } catch (error) {
+            setActionError(messageFor(error));
+          }
+          refresh();
+          return;
+        }
+      }
+      closeConfirmation();
+      refresh();
+    }, true);
+  }
+
+  function toggleArchive() {
+    if (!selected || !ready || busy || generating) return;
+    const target = selected;
+    setShowMenu(false);
+    void run(async () => {
+      if (target.archived) await bridge.restoreChat({ threadId: target.id });
+      else await bridge.archiveChat({ threadId: target.id });
+      if (currentSelection.current === target.id) {
+        setArchived(!target.archived);
+        selectChat({ ...target, archived: !target.archived });
+      }
+      refresh();
+    });
+  }
+
+  function accountAction() {
+    if (app.connection === "offline") {
+      void run(async () => {
+        setApp(await bridge.reconnect());
+        refresh();
+      });
+      return;
+    }
+    openConfirmation({ type: app.account === "signedIn" ? "logout" : "login" });
+  }
+
+  async function stopResponse() {
+    if (stopping) return;
+    setStopping(true);
+    setActionError(null);
+    try {
+      await bridge.stop();
+    } catch (error) {
+      setActionError(messageFor(error));
+    } finally {
+      setStopping(false);
+    }
+  }
+
+  function loadOlder() {
+    const el = transcript.current;
+    if (!chatCursor || chat.busy || !el) return;
+    earlierPosition.current = { height: el.scrollHeight, top: el.scrollTop };
+    void chat.load(chatCursor);
+  }
+
+  const statusText = app.connection === "connecting" ? "Connecting" : !online ? "Reconnect" :
+    app.account === "signedIn" ? "Connected" : "Sign in";
+  const dialogTitle = confirmation ? {
+    login: "Sign in to Codex",
+    logout: "Sign out of Codex?",
+    rename: "Rename chat",
+    delete: "Permanently delete chat?",
+    revert: "Remove turns?",
+    branch: confirmation.type === "branch" && confirmation.regenerate ? "Regenerate in a new chat" : "Edit in a new chat",
+  }[confirmation.type] : "";
+  const actionLabel = confirmation ? {
+    login: "Sign in",
+    logout: "Sign out",
+    rename: "Save name",
+    delete: "Delete chat",
+    revert: "Remove turns",
+    branch: confirmation.type === "branch" && confirmation.regenerate ? "Regenerate" : "Send in new chat",
+  }[confirmation.type] : "";
+  const textRequired = confirmation && ["login", "rename", "branch"].includes(confirmation.type);
+  const destructive = confirmation?.type === "delete" || confirmation?.type === "revert";
+  const blockingNotice = actionError ?? app.error;
+  const savedChat = Boolean(activeChat);
+
+  return <div className="app-shell">
+    {sidebarOpen && <button className="sidebar-scrim" aria-label="Close history" onClick={() => setSidebarOpen(false)} />}
+    <aside className={`sidebar${sidebarOpen ? " sidebar-open" : ""}`} aria-label="Chat history">
+      <div className="sidebar-header">
+        <div className="brand">
+          <span className="brand-mark"><Icon name="brand" size={20} /></span>
+          <span>Principia</span>
+        </div>
+        <button className="new-chat-button" type="button" onClick={newChat}>
+          <Icon name="plus" size={19} />
+          <span>New chat</span>
+        </button>
+      </div>
+
+      <div className="history-heading">
+        <h2>History</h2>
+        <div className="history-modes" aria-label="History filter">
+          <button type="button" aria-pressed={!archived} onClick={() => changeHistory(false)}>Recent</button>
+          <button type="button" aria-pressed={archived} onClick={() => changeHistory(true)}>Archived</button>
+        </div>
+      </div>
+
+      <div className="history-list" aria-busy={history.busy}>
+        {chats.length > 0 && <ul>
+          {chats.map(item => {
+            const title = displayName(item);
+            const date = item.updatedAt > 0 ? new Date(item.updatedAt * 1000) : null;
+            const validDate = date && Number.isFinite(date.getTime()) ? date : null;
+            return <li key={item.id}>
+              <button type="button" aria-current={item.id === selectedId ? "true" : undefined}
+                className="chat-link" title={title}
+                onClick={() => selectChat({ id: item.id, archived, summary: item })}>
+                <Icon name={archived ? "archive" : "message"} size={17} />
+                <span className="chat-link-title">{title}</span>
+                {validDate && <time dateTime={validDate.toISOString()} title={fullDate.format(validDate)}>
+                  {shortDate.format(validDate)}
+                </time>}
+              </button>
+            </li>;
+          })}
+        </ul>}
+        {history.busy && !chats.length && <p className="sidebar-note" role="status">Loading chats…</p>}
+        {ready && !history.busy && !history.error && !chats.length &&
+          <p className="sidebar-note">{archived ? "No archived chats" : "No saved chats"}</p>}
+        {history.error && <div className="sidebar-note" role="alert">
+          <p>{history.error}</p>
+          <button type="button" className="text-button" onClick={() => void history.load()}>Retry</button>
+        </div>}
+        {historyCursor && <button className="load-history text-button" type="button" disabled={history.busy || !ready}
+          onClick={() => void history.load(historyCursor)}>{history.busy ? "Loading…" : "Load more chats"}</button>}
+      </div>
+
+      <div className="sidebar-footer">
+        <button className="account-button" type="button" onClick={accountAction}
+          aria-label={app.account === "signedIn" && online ? "Codex account" : statusText}
+          disabled={app.connection === "connecting" || busy || (ready && generating)}>
+          <span className="account-icon"><Icon name="key" size={17} /></span>
+          <span className="account-label"><strong>Codex</strong>
+            <span><i className={`status-dot ${ready && app.account === "signedIn" ? "connected" : ""}`} />{statusText}</span>
+          </span>
+          <Icon name="chevron" size={15} />
+        </button>
+      </div>
+    </aside>
+
+    <main className="workspace">
+      <header className="workspace-header">
+        <button type="button" className="icon-button sidebar-toggle" aria-label="Show history"
+          aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(value => !value)}>
+          <Icon name="sidebar" />
+        </button>
+        <div className="workspace-heading">
+          {selected && <Icon name={selected.archived ? "archive" : "message"} size={17} />}
+          <span title={chatTitle}>{chatTitle}</span>
+          {selected?.archived && <small>Archived</small>}
+        </div>
+        {generating && !live && <button type="button" className="global-stop text-button"
+          disabled={generation?.phase === "stopping" || stopping} onClick={() => void stopResponse()}>
+          <Icon name="stop" size={16} />{generation?.phase === "stopping" ? "Stopping…" : "Stop response"}
+        </button>}
+        {selected && savedChat && <div className="chat-actions" ref={actions}>
+          <button type="button" className="icon-button" aria-label="Chat actions" aria-expanded={showMenu}
+            onClick={() => setShowMenu(value => !value)} disabled={!ready || busy || generating}>
+            <Icon name="more" />
+          </button>
+          {showMenu && <div className="popover" role="group" aria-label="Chat actions">
+            {!selected.archived && <button type="button"
+              onClick={() => openConfirmation({ type: "rename", chat: selected }, activeChat?.name ?? displayName(activeChat))}>
+              <Icon name="edit" size={16} />Rename chat
+            </button>}
+            <button type="button" onClick={toggleArchive}>
+              <Icon name={selected.archived ? "restore" : "archive"} size={16} />
+              {selected.archived ? "Restore chat" : "Archive chat"}
+            </button>
+            <button type="button" className="destructive-action" onClick={() => openConfirmation({ type: "delete", chat: selected })}>
+              <Icon name="trash" size={16} />Delete chat
+            </button>
+          </div>}
+        </div>}
+      </header>
+
+      {blockingNotice && <div className="workspace-notice" role="alert">
+        <Icon name="alert" size={18} />
+        <span>{blockingNotice}</span>
+        {actionError && <button type="button" className="icon-button" aria-label="Dismiss error" onClick={() => setActionError(null)}>
+          <Icon name="close" size={16} />
+        </button>}
+      </div>}
+
+      <div className={`chat-stage${isNewChat || isArchiveLanding ? " start-stage" : ""}`}>
+        {isNewChat && <section className="welcome" aria-labelledby="welcome-title">
+          <span className="welcome-mark"><Icon name="brand" size={32} /></span>
+          <h1 id="welcome-title">Start a conversation</h1>
+        </section>}
+        {isArchiveLanding && <section className="welcome" aria-labelledby="archive-title">
+          <span className="welcome-mark"><Icon name="archive" size={30} /></span>
+          <h1 id="archive-title">Archived chats</h1>
+          <p>{chats.length ? "Select a chat from history." : "Archived chats appear here."}</p>
+        </section>}
+
+        {isTranscript && <div className="transcript" ref={transcript} aria-label="Chat messages" onScroll={() => {
+          const el = transcript.current;
+          if (!el) return;
+          scrollToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72;
+          setFollowing(scrollToBottom.current);
+        }}>
+          <div className="transcript-content">
+            {chatCursor && <button className="earlier-button text-button" type="button" onClick={loadOlder} disabled={chat.busy || !ready}>
+              {chat.busy ? "Loading earlier messages…" : "Load earlier messages"}
+            </button>}
+            {chat.busy && !turns.length && <p className="transcript-state" role="status">Loading conversation…</p>}
+            {chat.error && !live && <div className="transcript-state" role="alert">
+              <p>{chat.error}</p>
+              <button className="text-button" type="button" onClick={() => void chat.load()}>Retry</button>
+            </div>}
+            {!chat.busy && !chat.error && selected && !turns.length && <p className="transcript-state">
+              {selected.archived ? "There are no messages in this chat." : "Send a message to continue this chat."}
+            </p>}
+            {turns.map((turn) => {
+              const canChangeTurn = selected && savedChat && !selected.archived && ready &&
+                !generating && !busy && turn.status !== "inProgress" && turn.id !== "starting";
+              const revertible = canChangeTurn && activeChat?.historyMode === "paginated";
+              const editable = canChangeTurn && canCompose;
+              const hasResponse = turn.messages.some(message => message.kind === "assistant");
+              return <article className="turn" key={turn.id} aria-label="Conversation turn">
+                {turn.messages.map(message => message.kind === "user"
+                  ? <div key={message.id} className="message message-user">
+                    <div className="user-content">
+                      <div className="message-role">You</div>
+                      <div className="message-text user-bubble">{message.text}</div>
+                      {(editable || revertible) && <div className="message-actions">
+                        {editable && <button type="button" className="icon-button" aria-label="Edit message in a new chat"
+                          title="Edit message in a new chat"
+                          onClick={() => openConfirmation({ type: "branch", chat: selected, turnId: turn.id }, message.text)}>
+                          <Icon name="branch" size={16} />
+                        </button>}
+                        {editable && hasResponse && <button type="button" className="icon-button"
+                          aria-label="Regenerate reply in a new chat" title="Regenerate reply in a new chat"
+                          onClick={() => openConfirmation({
+                            type: "branch", chat: selected, turnId: turn.id, regenerate: true,
+                          }, message.text)}>
+                          <Icon name="regenerate" size={16} />
+                        </button>}
+                        {revertible && <button type="button" className="icon-button" aria-label="Remove this turn and later turns"
+                          title="Remove this turn and later turns" onClick={() => openConfirmation({
+                            type: "revert", chat: selected, turnId: turn.id,
+                          })}>
+                          <Icon name="revert" size={16} />
+                        </button>}
+                      </div>}
+                    </div>
+                  </div>
+                  : <div key={message.id} className="message message-assistant">
+                    <span className="assistant-mark"><Icon name="brand" size={17} /></span>
+                    <div className="assistant-content">
+                      <div className="message-role">Codex</div>
+                      <div className="message-text">{message.text}</div>
+                    </div>
+                  </div>)}
+                {turn.status === "interrupted" && <p className="turn-state">Response stopped</p>}
+                {turn.status === "failed" && <p className="turn-state">Response incomplete</p>}
+              </article>;
+            })}
+            {live?.phase === "unknown" && <div className="generation-error" role="alert">
+              <p>Delivery is uncertain. Check saved history before you send this message again.</p>
+              {chat.error && selectedId && ready && <button type="button" className="text-button"
+                onClick={() => {
+                  setDraft("", drafts[selectedId] ?? live.messages.find(item => item.kind === "user")?.text ?? "");
+                  setDraft(selectedId, "");
+                  newChat();
+                }}>Move draft to a new chat</button>}
+            </div>}
+            {live?.error && live.phase !== "unknown" && <p className="generation-error" role="alert">{live.error}</p>}
+            {(live && generating || sendingDraft && !selected) && <p className="generation-status" role="status">
+              <span className="generation-dot" />
+              {live?.phase === "stopping" ? "Stopping…" : live?.messages.some(message => message.kind === "assistant")
+                ? "Codex is responding…" : "Waiting for Codex…"}
+            </p>}
+          </div>
+        </div>}
+
+        {!isArchiveLanding && !selected?.archived && <div className="composer-area">
+          {!following && isTranscript && <button className="jump-button text-button" type="button" onClick={() => {
+            scrollToBottom.current = true;
+            setFollowing(true);
+            if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
+          }}>Jump to latest</button>}
+
+          {!canCompose && ready && app.account !== "signedIn"
+            ? <div className="composer-signin">
+              <div><Icon name="key" /><span>Sign in to send messages.</span></div>
+              <button className="primary-button" type="button" onClick={accountAction} disabled={busy}>Sign in</button>
+            </div>
+            : <form className="composer" onSubmit={submitMessage}>
+              <label className="visually-hidden" htmlFor="compose-message">Message Codex</label>
+              <textarea id="compose-message" ref={composer} rows={1} value={draft} onKeyDown={composerKey}
+                onChange={event => setDraft(draftKey, event.target.value)}
+                placeholder={online ? "Message Codex" : "Codex is offline"} disabled={!canCompose} maxLength={65_536} />
+              <div className="composer-controls">
+                <span className="keyboard-hint"><kbd>Shift</kbd><span>+</span><kbd>Enter</kbd> for a new line</span>
+                {generating && live
+                  ? <button type="button" className="send-button" aria-label="Stop response" title="Stop response"
+                    disabled={live.phase === "stopping" || stopping} onClick={() => void stopResponse()}>
+                    <Icon name="stop" size={22} />
+                  </button>
+                  : <button type="submit" className="send-button" aria-label="Send message" title="Send message"
+                    disabled={!canCompose || busy || generating || !draft.trim() || unreachableChat}>
+                    <Icon name="arrow-up" size={22} />
+                  </button>}
+              </div>
+            </form>}
+        </div>}
+      </div>
+    </main>
+
+    {confirmation && <AppDialog title={dialogTitle} onCancel={closeConfirmation} busy={busy}>
+      <form onSubmit={submitConfirmation}>
+        <div className="dialog-body">
+          {confirmation.type === "login" && <>
+            <p>Enter an OpenAI API key for Codex.</p>
+            <label htmlFor="dialog-value">API key</label>
+            <input id="dialog-value" type="password" autoFocus autoComplete="off" spellCheck={false} maxLength={4096}
+              value={dialogValue} onChange={event => setDialogValue(event.target.value)} disabled={busy} required />
+          </>}
+          {confirmation.type === "logout" && <p>You can still read saved chats. Sign in again to send messages.</p>}
+          {confirmation.type === "rename" && <>
+            <label htmlFor="dialog-value">Chat name</label>
+            <input id="dialog-value" type="text" autoFocus value={dialogValue} maxLength={256}
+              onFocus={event => event.target.select()} onChange={event => setDialogValue(event.target.value)} disabled={busy} required />
+          </>}
+          {confirmation.type === "delete" && <p>This deletes the chat, its messages, and any subagent chats from local history.</p>}
+          {confirmation.type === "revert" && <p>This removes the selected turn and all later turns.</p>}
+          {confirmation.type === "branch" && <>
+            <p>The new chat starts with the messages before this turn. The original chat is kept.</p>
+            {!confirmation.regenerate && <>
+              <label htmlFor="dialog-value">Message</label>
+              <textarea id="dialog-value" autoFocus value={dialogValue} rows={5} maxLength={65_536}
+                onChange={event => setDialogValue(event.target.value)} disabled={busy} required />
+            </>}
+          </>}
+          {dialogError && <p className="dialog-error" role="alert">{dialogError}</p>}
+        </div>
+        <div className="dialog-footer">
+          <button type="button" className="secondary-button" disabled={busy} onClick={closeConfirmation}>Cancel</button>
+          <button type="submit" className={destructive ? "danger-button" : "primary-button"}
+            disabled={busy || Boolean(textRequired && !dialogValue.trim())}>{busy ? "Please wait…" : actionLabel}</button>
+        </div>
+      </form>
+    </AppDialog>}
+  </div>;
+}

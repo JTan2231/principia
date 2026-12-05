@@ -1,0 +1,26 @@
+{
+  "name": "principia",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.4",
+  "scripts": {
+    "codex:prepare": "bun scripts/prepare-codex.ts",
+    "desktop:prepare": "electrobun prepare",
+    "dev": "bun scripts/verify-pin.ts && electrobun dev",
+    "build": "bun scripts/verify-pin.ts && electrobun build && codesign --force --sign - build/dev-macos-arm64/Principia-dev.app && codesign --verify --deep --strict build/dev-macos-arm64/Principia-dev.app",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.4",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "electrobun": "2.0.8",
+    "typescript": "7.0.2"
+  }
+}

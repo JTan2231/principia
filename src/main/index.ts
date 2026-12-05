@@ -1,0 +1,176 @@
+import Electrobun, { ApplicationMenu, BrowserView, BrowserWindow, Utils } from "electrobun/main";
+import { VIEWS_FOLDER } from "electrobun/main/paths";
+import { resolve } from "node:path";
+import { CodexService } from "../codex/service";
+import type { AppEvent, AppState, DesktopRPC } from "../shared/rpc";
+import { verifyCodexPackage } from "./pin";
+import { prepareProfile } from "./profile";
+
+const page = "views://main/index.html";
+let startup: Promise<AppState> | undefined;
+let service: CodexService | undefined;
+let closing = false;
+let canQuit = false;
+let state: AppState = {
+  connection: "connecting",
+  account: "unknown",
+  generation: null,
+  error: null,
+};
+
+function publish(event: AppEvent) {
+  if (event.type === "state") state = event.state;
+  if (!closing) rpc.send.appEvent(event);
+}
+
+function initService(): Promise<AppState> {
+  if (closing) return Promise.resolve(state);
+  if (startup) return startup;
+  publish({ type: "state", state: { ...state, connection: "connecting", error: null } });
+  startup = (async () => {
+    try {
+      if (!service) {
+        const binary = await verifyCodexPackage(resolve(VIEWS_FOLDER, "../codex"));
+        if (closing) return state;
+        const profile = await prepareProfile(Utils.paths.userData);
+        if (closing) return state;
+        service = new CodexService({ binary, ...profile }, publish);
+      }
+      const next = await service.reconnect();
+      publish({ type: "state", state: next });
+    } catch (error) {
+      const missing = error instanceof Error && "code" in error && error.code === "ENOENT";
+      publish({
+        type: "state",
+        state: {
+          ...state,
+          connection: "offline",
+          error: missing
+            ? "The pinned Codex package is missing. Run bun run codex:prepare, then rebuild the app."
+            : error instanceof Error ? error.message : "Could not start Codex.",
+        },
+      });
+    }
+    return state;
+  })().finally(() => { startup = undefined; });
+  return startup;
+}
+
+function codex(): CodexService {
+  if (closing) throw new Error("Principia is closing.");
+  if (!service || state.connection !== "ready") {
+    throw new Error("Codex is disconnected. Reconnect and try again.");
+  }
+  return service;
+}
+
+function text(value: unknown, field: string, max: number): asserts value is string {
+  if (typeof value !== "string" || !value.trim() || value.length > max) {
+    throw new Error(`Enter a valid ${field}.`);
+  }
+}
+
+function validateThread({ threadId }: { threadId: string }) {
+  text(threadId, "chat ID", 128);
+}
+
+function validatePage(cursor: string | undefined) {
+  if (cursor !== undefined) text(cursor, "page cursor", 8192);
+}
+
+const rpc = BrowserView.defineRPC<DesktopRPC>({
+  handlers: {
+    requests: {
+      getState: () => state,
+      reconnect: () => initService(),
+      login: ({ apiKey }) => {
+        text(apiKey, "API key", 4096);
+        return codex().login({ apiKey: apiKey.trim() });
+      },
+      logout: () => codex().logout(),
+      listChats: (params) => {
+        if (typeof params.archived !== "boolean") throw new Error("Select a history list.");
+        validatePage(params.cursor);
+        return codex().listChats(params);
+      },
+      readChat: (params) => {
+        validateThread(params);
+        validatePage(params.cursor);
+        return codex().readChat(params);
+      },
+      send: (params) => {
+        if (params.threadId !== undefined) validateThread({ threadId: params.threadId });
+        text(params.text, "message", 65_536);
+        return codex().send(params);
+      },
+      stop: () => codex().stop(),
+      renameChat: (params) => {
+        validateThread(params);
+        text(params.name, "chat name", 256);
+        return codex().renameChat({ ...params, name: params.name.trim() });
+      },
+      archiveChat: (params) => {
+        validateThread(params);
+        return codex().archiveChat(params);
+      },
+      restoreChat: (params) => {
+        validateThread(params);
+        return codex().restoreChat(params);
+      },
+      deleteChat: (params) => {
+        validateThread(params);
+        return codex().deleteChat(params);
+      },
+      branchChat: (params) => {
+        validateThread(params);
+        text(params.beforeTurnId, "turn ID", 128);
+        return codex().branchChat(params);
+      },
+      revertChat: (params) => {
+        validateThread(params);
+        text(params.beforeTurnId, "turn ID", 128);
+        return codex().revertChat(params);
+      },
+    },
+  },
+});
+
+ApplicationMenu.setApplicationMenu([
+  { label: "Principia", submenu: [{ role: "quit", accelerator: "q" }] },
+  { label: "Edit", submenu: [
+    { role: "undo" },
+    { role: "redo" },
+    { type: "separator" },
+    { role: "cut" },
+    { role: "copy" },
+    { role: "paste" },
+    { role: "selectAll" },
+  ] },
+  { label: "Window", submenu: [{ role: "close", accelerator: "w" }] },
+]);
+
+new BrowserWindow({
+  title: "Principia",
+  url: page,
+  frame: { width: 1120, height: 800 },
+  navigationRules: JSON.stringify(["^*", page]),
+  allowedProtocols: { views: true, appData: false },
+  rpc,
+});
+
+Electrobun.events.on("before-quit", (event) => {
+  if (canQuit) return;
+  event.response = { allow: false };
+  if (closing) return;
+  closing = true;
+  void (async () => {
+    try {
+      await service?.close();
+    } finally {
+      canQuit = true;
+      Utils.quit();
+    }
+  })();
+});
+
+void initService();
