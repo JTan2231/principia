@@ -32,8 +32,7 @@ if [[ -n ${TELETE_CONTEXT:-} ]]; then
     package_key=$(git rev-parse HEAD:scripts/prepare-codex.ts HEAD:src/main/pin.ts \
         HEAD:legal/codex HEAD:legal/ripgrep | git hash-object --stdin)
     package_root=$ci_cache/codex/$package_key
-    PRINCIPIA_CODEX_BUILD_DIR="$package_root" CARGO_TARGET_DIR="$ci_cache/cargo-target" \
-        bun run codex:prepare
+    PRINCIPIA_CODEX_BUILD_DIR="$package_root" bun run codex:prepare
 
     # Give the packager its usual workspace paths. On APFS this clones the files.
     mkdir -p .local

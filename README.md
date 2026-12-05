@@ -1,12 +1,11 @@
 # Principia
 
-Principia is a local desktop chat application for Apple silicon Macs. It uses Electrobun 2.0.8, Bun 1.4.4, React 19.3.1, and TypeScript. It runs Codex App Server from commit `a4f5ee362b77f5d11d0ddd4a82d408f2d8fe08dc`.
+Principia is a local desktop chat application for Apple silicon Macs. It uses Electrobun 2.0.8, Bun 1.4.4, React 19.3.1, and TypeScript. It bundles [Codex App Server 0.174.0](https://github.com/openai/codex/releases/tag/rust-v0.174.0).
 
 ## Run locally
 
-1. Install Bun 1.4.4, Node.js, Python 3.12 or later, Git, Rustup, and the Xcode command-line tools.
-2. Put a clean copy of the pinned Codex checkout at `~/rust/codex`. To use a different path, set `PRINCIPIA_CODEX_SOURCE` to that path.
-3. From this directory, run the commands below. The first Codex build downloads dependencies and builds native executables. Cargo uses `.local/cargo-target` for build output.
+1. Install Bun 1.4.4, Node.js, Python 3.12 or later, Git, and the Xcode command-line tools.
+2. From this directory, run the commands below.
 
 ```sh
 bun install --frozen-lockfile
@@ -15,9 +14,9 @@ bun run codex:prepare
 bun run dev
 ```
 
-4. In Principia, select **Sign in with ChatGPT** and continue in your default browser. Codex stores the session in the macOS Keychain. Usage follows your ChatGPT plan and workspace settings. [Codex authentication](https://learn.chatgpt.com/docs/auth)
+3. In Principia, select **Sign in with ChatGPT** and continue in your default browser. Codex stores the session in the macOS Keychain. Usage follows your ChatGPT plan and workspace settings. [Codex authentication](https://learn.chatgpt.com/docs/auth)
 
-`bun run codex:prepare` builds the Rust executables with the toolchain in the Codex checkout. It uses the upstream builder to get the pinned V8 and ripgrep artifacts and to assemble the package. It calculates SHA-256 digests for package files and installs the verified package at `.local/codex`. It reuses a valid local package on subsequent runs.
+`bun run codex:prepare` downloads the pinned Codex release and checks its SHA-256 digest before extracting the package to `.local/codex`. It records a digest for each bundled file and reuses a verified local package on subsequent runs.
 
 ## Data and operations
 
@@ -54,4 +53,4 @@ Submit committed source through Telete. A normal job installs dependencies from 
 
 Use the second command to run the same checks and build without installing. Both commands default to `HEAD` and accept a revision after `submit`. Omit `--follow` to submit in the background, then use `./ci.sh status JOB` or `./ci.sh wait JOB` with the returned job ID.
 
-CI reuses the verified Codex package and Cargo build output under `~/Library/Caches/Principia/ci`. Set `PRINCIPIA_CI_CACHE` to the absolute path of another cache directory. Telete builds the app in the job's private checkout.
+CI reuses the verified Codex package under `~/Library/Caches/Principia/ci`. Set `PRINCIPIA_CI_CACHE` to the absolute path of another cache directory. Telete builds the app in the job's private checkout.
