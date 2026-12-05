@@ -2,6 +2,8 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import type { InitializeParams } from "./generated/InitializeParams";
 import type { InitializeResponse } from "./generated/InitializeResponse";
 import type { RequestId } from "./generated/RequestId";
+import type { CancelLoginAccountParams } from "./generated/v2/CancelLoginAccountParams";
+import type { CancelLoginAccountResponse } from "./generated/v2/CancelLoginAccountResponse";
 import type { GetAccountParams } from "./generated/v2/GetAccountParams";
 import type { GetAccountResponse } from "./generated/v2/GetAccountResponse";
 import type { LoginAccountParams } from "./generated/v2/LoginAccountParams";
@@ -37,7 +39,8 @@ import type { TurnStartResponse } from "./generated/v2/TurnStartResponse";
 type Methods = {
   initialize: [InitializeParams, InitializeResponse];
   "account/read": [GetAccountParams, GetAccountResponse];
-  "account/login/start": [LoginAccountParams, LoginAccountResponse];
+  "account/login/start": [Extract<LoginAccountParams, { type: "chatgpt" }>, LoginAccountResponse];
+  "account/login/cancel": [CancelLoginAccountParams, CancelLoginAccountResponse];
   "account/logout": [undefined, LogoutAccountResponse];
   "thread/list": [ThreadListParams, ThreadListResponse];
   "thread/read": [ThreadReadParams, ThreadReadResponse];

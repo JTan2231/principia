@@ -14,11 +14,11 @@ type Thread = {
   turns: Turn[];
   status: { type: "idle" | "active" };
 };
-type Stored = { signedIn: boolean; threads: Record<string, Thread> };
+type Stored = { account: "chatgpt" | "apiKey" | null; threads: Record<string, Thread> };
 
 const codexHome = process.env.CODEX_HOME!;
 const path = join(codexHome, "fake-server.json");
-let state: Stored = { signedIn: false, threads: {} };
+let state: Stored = { account: null, threads: {} };
 try {
   state = JSON.parse(readFileSync(path, "utf8")) as Stored;
 } catch (error) {
@@ -33,8 +33,35 @@ const newThread = (): Thread => ({
 });
 let initialized = false;
 let verifyClientResponses = new Set<number>();
+let pendingLogin: string | null = null;
+
+function finishLogin(loginId: string, error: string | null) {
+  pendingLogin = null;
+  notify("account/login/completed", { loginId, success: error === null, error, onboardingEntrypoint: null });
+}
+
+const browser = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch(request) {
+    const url = new URL(request.url);
+    const loginId = url.searchParams.get("state");
+    if (url.pathname !== "/auth/callback" || !loginId || loginId !== pendingLogin) {
+      return new Response("No pending sign-in", { status: 410 });
+    }
+    const error = url.searchParams.get("error");
+    if (!error) {
+      state.account = "chatgpt";
+      save();
+    }
+    finishLogin(loginId, error);
+    if (!error) notify("account/updated", { authMode: "chatgpt", planType: "plus", reason: null });
+    return new Response("Sign-in response received");
+  },
+});
 
 const lines = createInterface({ input: process.stdin });
+lines.on("close", () => { void browser.stop(true); });
 lines.on("line", (line) => {
   const { id, method, params, result, error } = JSON.parse(line);
   const reply = (result: object) => write({ id, result });
@@ -56,15 +83,35 @@ lines.on("line", (line) => {
   if (!initialized) process.exit(2);
 
   switch (method) {
-    case "account/read":
-      reply({ account: state.signedIn ? { type: "apiKey" } : null, requiresOpenaiAuth: true });
+    case "account/read": {
+      const account = state.account === "chatgpt"
+        ? { type: "chatgpt", email: "test@example.com", planType: "plus", workspaceName: null }
+        : state.account && { type: state.account };
+      reply({ account, userId: null, requiresOpenaiAuth: true });
       break;
-    case "account/login/start":
+    }
+    case "account/login/start": {
+      if (params?.type !== "chatgpt") process.exit(9);
+      pendingLogin = crypto.randomUUID();
+      const authUrl = new URL("https://auth.openai.com/oauth/authorize");
+      authUrl.searchParams.set("redirect_uri", new URL("/auth/callback", browser.url).href);
+      authUrl.searchParams.set("state", pendingLogin);
+      reply({ type: "chatgpt", loginId: pendingLogin, authUrl: authUrl.href });
+      break;
+    }
+    case "account/login/cancel":
+      if (pendingLogin && params?.loginId === pendingLogin) {
+        reply({ status: "canceled" });
+        finishLogin(pendingLogin, "Login process was cancelled.");
+      } else {
+        reply({ status: "notFound" });
+      }
+      break;
     case "account/logout":
-      state.signedIn = method === "account/login/start";
+      state.account = null;
       save();
-      reply(state.signedIn ? { type: "apiKey" } : {});
-      notify("account/updated", {});
+      reply({});
+      notify("account/updated", { authMode: null, planType: null, reason: null });
       break;
     case "thread/list":
       if (!params.sourceKinds.includes("vscode") || params.modelProviders.length !== 0) process.exit(6);

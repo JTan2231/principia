@@ -22,7 +22,7 @@ import type { Turn } from "./generated/v2/Turn";
 import type { TurnStartedNotification } from "./generated/v2/TurnStartedNotification";
 import { CodexConnectionError, CodexTransport, isObject, type IncomingMessage } from "./transport";
 
-type Options = { binary: string; codexHome: string; cwd: string };
+type Options = { binary: string; codexHome: string; cwd: string; openSignInUrl: (url: string) => void };
 type Params<Method extends keyof AppRequests> = AppRequests[Method]["params"];
 type Submission = { clientId: string; interruptSent: boolean; completedItems: Set<string> };
 
@@ -85,6 +85,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
   private state: AppState = { connection: "offline", account: "unknown", generation: null, error: null };
   private connectionAttempt: Promise<AppState> | null = null;
   private closeAttempt: Promise<void> | null = null;
+  private loginId: string | null = null;
   private attempted = false;
   private mutating = false;
   private submission: Submission | null = null;
@@ -92,6 +93,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
   constructor(private readonly options: Options, private readonly emit: AppEventListener) {
     this.transport = new CodexTransport(options, (message) => this.onMessage(message), (error) => {
       this.fresh.clear();
+      this.loginId = null;
       const generation = this.state.generation;
       this.update({
         connection: "offline",
@@ -116,24 +118,36 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     return this.connectionAttempt;
   }
 
-  async login({ apiKey }: Params<"login">): Promise<AppState> {
-    return this.mutate(async () => {
-      if (!apiKey.trim()) throw new Error("Enter an OpenAI API key.");
-      try {
-        await this.transport.request("account/login/start", { type: "apiKey", apiKey: apiKey.trim() });
-      } catch (error) {
-        if (error instanceof CodexConnectionError) throw error;
-        throw new Error("Codex could not save the API key.");
+  async login(): Promise<void> {
+    await this.mutate(async () => {
+      if (this.loginId || this.state.account === "signedIn") return;
+      const result = await this.transport.request("account/login/start", { type: "chatgpt" });
+      if (result?.type !== "chatgpt" || typeof result.loginId !== "string" || !result.loginId) {
+        throw new Error("Codex returned an invalid ChatGPT sign-in response.");
       }
-      await this.refreshAccount();
-      return this.state;
+      this.loginId = result.loginId;
+      this.update({ account: "signingIn", error: null });
+      try {
+        if (typeof result.authUrl !== "string" || new URL(result.authUrl).protocol !== "https:") {
+          throw new Error("Codex returned an invalid sign-in URL.");
+        }
+        this.options.openSignInUrl(result.authUrl);
+      } catch {
+        await this.cancelPendingLogin().catch(() => {});
+        throw new Error("Could not open your browser for ChatGPT sign-in.");
+      }
     });
+  }
+
+  async cancelLogin(): Promise<void> {
+    await this.mutate(() => this.cancelPendingLogin());
   }
 
   async logout(): Promise<AppState> {
     return this.mutate(async () => {
       await this.transport.request("account/logout", undefined);
-      await this.refreshAccount();
+      this.loginId = null;
+      this.update({ account: await this.readAccount(), error: null });
       return this.state;
     });
   }
@@ -407,9 +421,37 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     });
   }
 
+  private async readAccount(): Promise<"signedIn" | "signedOut"> {
+    const { account } = await this.transport.request("account/read", {});
+    return account?.type === "chatgpt" ? "signedIn" : "signedOut";
+  }
+
   private async refreshAccount(): Promise<void> {
-    const { account, requiresOpenaiAuth } = await this.transport.request("account/read", {});
-    this.update({ account: account || !requiresOpenaiAuth ? "signedIn" : "signedOut", error: null });
+    const account = await this.readAccount();
+    if (!this.loginId) this.update({ account });
+  }
+
+  private async cancelPendingLogin(): Promise<void> {
+    const loginId = this.loginId;
+    if (!loginId) return;
+    // Codex can report the canceled attempt as a failed login before replying.
+    this.loginId = null;
+    try {
+      await this.transport.request("account/login/cancel", { loginId });
+    } finally {
+      const account = await this.readAccount().catch(() => "unknown" as const);
+      if (this.state.connection === "ready") this.update({ account, error: null });
+    }
+  }
+
+  private async finishLogin(loginId: string, success: boolean): Promise<void> {
+    const account = success ? await this.readAccount().catch(() => "unknown" as const) : "signedOut";
+    if (this.loginId !== loginId) return;
+    this.loginId = null;
+    this.update({
+      account,
+      error: account === "signedIn" ? null : "ChatGPT sign-in did not complete. Try again.",
+    });
   }
 
   private async interrupt(): Promise<void> {
@@ -436,7 +478,11 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     const { method, params } = message;
     if (!isObject(params)) return;
 
-    if (method === "account/updated" && this.state.connection === "ready") {
+    if (method === "account/login/completed") {
+      if (typeof params.loginId === "string" && params.loginId === this.loginId && typeof params.success === "boolean") {
+        void this.finishLogin(params.loginId, params.success);
+      }
+    } else if (method === "account/updated" && this.state.connection === "ready" && !this.loginId) {
       void this.refreshAccount().catch(() => {});
     } else if (method === "thread/closed" && typeof params.threadId === "string") {
       this.fresh.delete(params.threadId);

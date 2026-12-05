@@ -35,7 +35,7 @@ export type Generation = {
 
 export type AppState = {
   connection: "connecting" | "ready" | "offline";
-  account: "unknown" | "signedOut" | "signedIn";
+  account: "unknown" | "signedOut" | "signingIn" | "signedIn";
   generation: Generation | null;
   error: string | null;
 };
@@ -47,7 +47,8 @@ type Request<Params, Response> = { params: Params; response: Response };
 export type AppRequests = {
   getState: Request<undefined, AppState>;
   reconnect: Request<undefined, AppState>;
-  login: Request<{ apiKey: string }, AppState>;
+  login: Request<undefined, void>;
+  cancelLogin: Request<undefined, void>;
   logout: Request<undefined, AppState>;
   listChats: Request<{ archived: boolean; cursor?: string }, Page<ChatSummary>>;
   readChat: Request<{ threadId: string; cursor?: string }, ChatPage>;

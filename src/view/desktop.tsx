@@ -19,7 +19,8 @@ new Electroview({ rpc });
 const bridge: AppBridge = {
   getState: () => rpc.request.getState(),
   reconnect: () => rpc.request.reconnect(),
-  login: (params) => rpc.request.login(params),
+  login: () => rpc.request.login(),
+  cancelLogin: () => rpc.request.cancelLogin(),
   logout: () => rpc.request.logout(),
   listChats: (params) => rpc.request.listChats(params),
   readChat: (params) => rpc.request.readChat(params),

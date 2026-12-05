@@ -4,7 +4,7 @@ import { join } from "node:path";
 const config = `approval_policy = "never"
 sandbox_mode = "read-only"
 cli_auth_credentials_store = "keyring"
-forced_login_method = "api"
+forced_login_method = "chatgpt"
 allow_login_shell = false
 web_search = "disabled"
 

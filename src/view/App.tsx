@@ -6,7 +6,7 @@ import type {
 
 type IconName = "brand" | "plus" | "message" | "archive" | "chevron" | "more" |
   "edit" | "trash" | "restore" | "arrow-up" | "stop" | "branch" | "revert" |
-  "regenerate" | "sidebar" | "close" | "key" | "alert";
+  "regenerate" | "sidebar" | "close" | "account" | "alert";
 
 const iconPaths: Record<IconName, ReactNode> = {
   brand: <><path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4m0-13.4L5.3 18.7"/><circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none"/></>,
@@ -25,7 +25,7 @@ const iconPaths: Record<IconName, ReactNode> = {
   regenerate: <path d="M20 10a8 8 0 1 0-.9 6.2M20 4v6h-6"/>,
   sidebar: <><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M10 5v14"/></>,
   close: <path d="m6 6 12 12M18 6 6 18"/>,
-  key: <><circle cx="8" cy="9" r="4"/><path d="m11 12 8 8m-4-4 2-2m1 5 2-2"/></>,
+  account: <><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></>,
   alert: <><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5M12 16h.01"/></>,
 };
 
@@ -38,7 +38,7 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
 
 type SelectedChat = { id: string; archived: boolean; summary?: ChatSummary };
 type Confirmation =
-  | { type: "login" | "logout" }
+  | { type: "logout" }
   | { type: "rename" | "delete"; chat: SelectedChat }
   | { type: "branch"; chat: SelectedChat; turnId: string; regenerate?: boolean }
   | { type: "revert"; chat: SelectedChat; turnId: string };
@@ -181,6 +181,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const previousGenerationId = useRef<string | null>(null);
   const ready = app.connection === "ready";
   const online = app.connection !== "offline";
+  const signingIn = app.account === "signingIn";
   const generation = app.generation;
   const generating = generation !== null && ["sending", "running", "stopping"].includes(generation.phase);
 
@@ -380,14 +381,10 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     if (!confirmation || busy) return;
     const choice = confirmation;
     const value = dialogValue.trim();
-    if (["login", "rename", "branch"].includes(choice.type) && !value) return;
+    if ((choice.type === "rename" || choice.type === "branch") && !value) return;
 
     void run(async () => {
       switch (choice.type) {
-        case "login":
-          setDialogValue("");
-          setApp(await bridge.login({ apiKey: value }));
-          break;
         case "logout":
           setApp(await bridge.logout());
           break;
@@ -444,9 +441,11 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         setApp(await bridge.reconnect());
         refresh();
       });
-      return;
+    } else if (ready && app.account === "signedIn") {
+      openConfirmation({ type: "logout" });
+    } else if (ready) {
+      void run(() => signingIn ? bridge.cancelLogin() : bridge.login());
     }
-    openConfirmation({ type: app.account === "signedIn" ? "logout" : "login" });
   }
 
   async function stopResponse() {
@@ -470,9 +469,8 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   }
 
   const statusText = app.connection === "connecting" ? "Connecting" : !online ? "Reconnect" :
-    app.account === "signedIn" ? "Connected" : "Sign in";
+    app.account === "signedIn" ? "Connected" : signingIn ? "Cancel sign-in" : "Sign in with ChatGPT";
   const dialogTitle = confirmation ? {
-    login: "Sign in to Codex",
     logout: "Sign out of Codex?",
     rename: "Rename chat",
     delete: "Permanently delete chat?",
@@ -480,14 +478,13 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     branch: confirmation.type === "branch" && confirmation.regenerate ? "Regenerate in a new chat" : "Edit in a new chat",
   }[confirmation.type] : "";
   const actionLabel = confirmation ? {
-    login: "Sign in",
     logout: "Sign out",
     rename: "Save name",
     delete: "Delete chat",
     revert: "Remove turns",
     branch: confirmation.type === "branch" && confirmation.regenerate ? "Regenerate" : "Send in new chat",
   }[confirmation.type] : "";
-  const textRequired = confirmation && ["login", "rename", "branch"].includes(confirmation.type);
+  const textRequired = confirmation?.type === "rename" || confirmation?.type === "branch";
   const destructive = confirmation?.type === "delete" || confirmation?.type === "revert";
   const blockingNotice = actionError ?? app.error;
   const savedChat = Boolean(activeChat);
@@ -548,7 +545,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         <button className="account-button" type="button" onClick={accountAction}
           aria-label={app.account === "signedIn" && online ? "Codex account" : statusText}
           disabled={app.connection === "connecting" || busy || (ready && generating)}>
-          <span className="account-icon"><Icon name="key" size={17} /></span>
+          <span className="account-icon"><Icon name="account" size={17} /></span>
           <span className="account-label"><strong>Codex</strong>
             <span><i className={`status-dot ${ready && app.account === "signedIn" ? "connected" : ""}`} />{statusText}</span>
           </span>
@@ -702,8 +699,11 @@ export default function App({ bridge }: { bridge: AppBridge }) {
 
           {!canCompose && ready && app.account !== "signedIn"
             ? <div className="composer-signin">
-              <div><Icon name="key" /><span>Sign in to send messages.</span></div>
-              <button className="primary-button" type="button" onClick={accountAction} disabled={busy}>Sign in</button>
+              <div><Icon name="account" /><span role="status">
+                {signingIn ? "Continue in your browser." : "Sign in to send messages."}
+              </span></div>
+              <button className={signingIn ? "secondary-button" : "primary-button"} type="button"
+                onClick={accountAction} disabled={busy || generating}>{statusText}</button>
             </div>
             : <form className="composer" onSubmit={submitMessage}>
               <label className="visually-hidden" htmlFor="compose-message">Message Codex</label>
@@ -730,12 +730,6 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     {confirmation && <AppDialog title={dialogTitle} onCancel={closeConfirmation} busy={busy}>
       <form onSubmit={submitConfirmation}>
         <div className="dialog-body">
-          {confirmation.type === "login" && <>
-            <p>Enter an OpenAI API key for Codex.</p>
-            <label htmlFor="dialog-value">API key</label>
-            <input id="dialog-value" type="password" autoFocus autoComplete="off" spellCheck={false} maxLength={4096}
-              value={dialogValue} onChange={event => setDialogValue(event.target.value)} disabled={busy} required />
-          </>}
           {confirmation.type === "logout" && <p>You can still read saved chats. Sign in again to send messages.</p>}
           {confirmation.type === "rename" && <>
             <label htmlFor="dialog-value">Chat name</label>

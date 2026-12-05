@@ -15,7 +15,7 @@ bun run codex:prepare
 bun run dev
 ```
 
-4. In Principia, enter an OpenAI project API key that belongs to you. The main process gives the key to Codex and Codex stores it in the macOS keychain. Inference uses that project's API usage and billing.
+4. In Principia, select **Sign in with ChatGPT** and continue in your default browser. Codex stores the session in the macOS Keychain. Usage follows your ChatGPT plan and workspace settings. [Codex authentication](https://learn.chatgpt.com/docs/auth)
 
 `bun run codex:prepare` builds the Rust executables with the toolchain in the Codex checkout. It uses the upstream builder to get the pinned V8 and ripgrep artifacts and to assemble the package. It calculates SHA-256 digests for package files and installs the verified package at `.local/codex`. It reuses a valid local package on subsequent runs.
 
@@ -23,7 +23,7 @@ bun run dev
 
 Codex owns persistent threads, turn history, names, and archive state in the Principia profile. The profile has its own `CODEX_HOME` and working directory. The renderer uses the native Electrobun RPC channel to request operations from the main process.
 
-The **Archive** action moves a conversation to archived history. **Delete** removes the local thread. Use the provider's data controls for service-side data. [OpenAI API data controls](https://developers.openai.com/api/docs/guides/your-data)
+The **Archive** action moves a conversation to archived history. **Delete** removes the local thread. Use your ChatGPT account's data controls for service-side settings. [ChatGPT data controls](https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt)
 
 Use **Edit in a new chat** or **Regenerate in a new chat** to start from the history before a turn. **Remove turns** removes the selected turn and every later turn from a paginated chat. Codex can block deletion of a chat while a branch depends on its history.
 

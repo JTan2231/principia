@@ -2,20 +2,39 @@ import { expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AppEvent, Generation } from "../shared/rpc";
+import type { AppEvent, AppState, Generation } from "../shared/rpc";
 import { CodexService } from "./service";
 
-async function withService(run: (service: CodexService, events: AppEvent[]) => Promise<void>) {
+type FinishSignIn = (error?: string) => Promise<number>;
+
+async function withService(
+  run: (service: CodexService, events: AppEvent[], finishSignIn: FinishSignIn) => Promise<void>,
+  initialAccount?: "apiKey",
+) {
   const home = await mkdtemp(join(tmpdir(), "principia-test-"));
   const binary = join(home, "fake-codex.ts");
   const fixture = await readFile(new URL("./test-fixtures/server.ts", import.meta.url), "utf8");
   await writeFile(binary, `#!${process.execPath}\n${fixture}`, { mode: 0o700 });
   const events: AppEvent[] = [];
-  const service = new CodexService({ binary, codexHome: home, cwd: home }, (event) => events.push(event));
+  let authUrl: URL | undefined;
+  const service = new CodexService({
+    binary, codexHome: home, cwd: home, openSignInUrl: (url) => { authUrl = new URL(url); },
+  }, (event) => events.push(event));
   try {
+    if (initialAccount) {
+      await writeFile(join(home, "fake-server.json"), JSON.stringify({ account: initialAccount, threads: {} }));
+    }
     expect(await service.getState()).toMatchObject({ connection: "ready", account: "signedOut" });
-    expect(await service.login({ apiKey: "test-key" })).toMatchObject({ account: "signedIn" });
-    await run(service, events);
+    await run(service, events, async (error) => {
+      if (!authUrl) throw new Error("Codex sign-in did not open the browser.");
+      expect(authUrl.origin).toBe("https://auth.openai.com");
+      const callback = new URL(authUrl.searchParams.get("redirect_uri")!);
+      callback.searchParams.set("state", authUrl.searchParams.get("state")!);
+      if (error) callback.searchParams.set("error", error);
+      const response = await fetch(callback);
+      await response.text();
+      return response.status;
+    });
   } finally {
     await service.close();
     await rm(home, { recursive: true, force: true });
@@ -30,8 +49,52 @@ async function waitForPhase(service: CodexService, phase: Generation["phase"]) {
   throw new Error(`Turn did not reach ${phase}`);
 }
 
+async function waitForAccount(service: CodexService, account: AppState["account"]) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const state = await service.getState();
+    if (state.account === account) return state;
+    await Bun.sleep(5);
+  }
+  throw new Error(`Account did not reach ${account}`);
+}
+
+async function signIn(service: CodexService, finishSignIn: FinishSignIn) {
+  await service.login();
+  expect(await finishSignIn()).toBe(200);
+  await waitForAccount(service, "signedIn");
+}
+
+test("waits for browser sign-in and allows retry after failure or cancellation", async () => {
+  await withService(async (service, events, finishSignIn) => {
+    await service.login();
+    expect((await service.getState()).account).toBe("signingIn");
+    await expect(service.send({ text: "before sign-in" })).rejects.toThrow("Sign in");
+    expect(await finishSignIn("Test sign-in was denied.")).toBe(200);
+    expect((await waitForAccount(service, "signedOut")).error).toBeTruthy();
+
+    await service.login();
+    expect((await service.getState()).account).toBe("signingIn");
+    const beforeCancel = events.length;
+    await service.cancelLogin();
+    expect((await service.getState()).account).toBe("signedOut");
+    expect(await finishSignIn()).toBe(410);
+    expect(events.slice(beforeCancel).some(event => event.type === "state" && event.state.error)).toBe(false);
+
+    await signIn(service, finishSignIn);
+    expect((await service.getState()).error).toBeNull();
+  });
+});
+
+test("requires ChatGPT sign-in when Codex reports a saved API key", async () => {
+  await withService(async (service, _events, finishSignIn) => {
+    await expect(service.send({ text: "with an old credential" })).rejects.toThrow("Sign in");
+    await signIn(service, finishSignIn);
+  }, "apiKey");
+});
+
 test("merges streamed items and applies saved chat mutations across pages", async () => {
-  await withService(async (service, events) => {
+  await withService(async (service, events, finishSignIn) => {
+    await signIn(service, finishSignIn);
     const { threadId } = await service.send({ text: "first" });
     const generation = (await service.getState()).generation;
     expect(generation?.phase).toBe("completed");
@@ -66,7 +129,8 @@ test("merges streamed items and applies saved chat mutations across pages", asyn
 });
 
 test("stops a live turn and reconciles a lost acknowledgement from saved history", async () => {
-  await withService(async (service) => {
+  await withService(async (service, _events, finishSignIn) => {
+    await signIn(service, finishSignIn);
     await service.send({ text: "keep running" });
     expect((await service.getState()).generation?.phase).toBe("running");
     await service.stop();
@@ -80,6 +144,7 @@ test("stops a live turn and reconciles a lost acknowledgement from saved history
 
     const recovered = await service.reconnect();
     expect(recovered.connection).toBe("ready");
+    expect(recovered.account).toBe("signedIn");
     expect(recovered.generation?.phase).toBe("completed");
     expect(recovered.generation?.messages.map((message) => message.text)).toEqual(["disconnect after save", "Final 🟢"]);
     expect((await service.readChat({ threadId: recovered.generation!.threadId! })).data).toHaveLength(1);

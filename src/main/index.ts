@@ -34,7 +34,13 @@ function initService(): Promise<AppState> {
         if (closing) return state;
         const profile = await prepareProfile(Utils.paths.userData);
         if (closing) return state;
-        service = new CodexService({ binary, ...profile }, publish);
+        service = new CodexService({
+          binary,
+          ...profile,
+          openSignInUrl: (url) => {
+            if (!Utils.openExternal(url)) throw new Error("Could not open the default browser.");
+          },
+        }, publish);
       }
       const next = await service.reconnect();
       publish({ type: "state", state: next });
@@ -83,10 +89,8 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
     requests: {
       getState: () => state,
       reconnect: () => initService(),
-      login: ({ apiKey }) => {
-        text(apiKey, "API key", 4096);
-        return codex().login({ apiKey: apiKey.trim() });
-      },
+      login: () => codex().login(),
+      cancelLogin: () => codex().cancelLogin(),
       logout: () => codex().logout(),
       listChats: (params) => {
         if (typeof params.archived !== "boolean") throw new Error("Select a history list.");
