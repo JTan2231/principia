@@ -3,6 +3,7 @@ import { VIEWS_FOLDER } from "electrobun/main/paths";
 import { resolve } from "node:path";
 import { CodexService } from "../codex/service";
 import type { AppEvent, AppState, DesktopRPC } from "../shared/rpc";
+import { ashtrayChats } from "./ashtray-chats";
 import { verifyCodexPackage } from "./pin";
 import { prepareProfile } from "./profile";
 
@@ -37,6 +38,7 @@ function initService(): Promise<AppState> {
         service = new CodexService({
           binary,
           ...profile,
+          ashtray: ashtrayChats(Utils.paths.userData),
           openSignInUrl: (url) => {
             if (!Utils.openExternal(url)) throw new Error("Could not open the default browser.");
           },
@@ -107,8 +109,15 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
         if (params.threadId !== undefined) validateThread({ threadId: params.threadId });
         if (params.model !== undefined) text(params.model, "model", 256);
         if (params.effort !== undefined) text(params.effort, "reasoning effort", 64);
+        if (params.type !== undefined && params.type !== "chat" && params.type !== "ashtray") {
+          throw new Error("Select a chat type.");
+        }
         text(params.text, "message", 65_536);
         return codex().send(params);
+      },
+      retryAshtraySave: (params) => {
+        validateThread(params);
+        return codex().retryAshtraySave(params);
       },
       stop: () => codex().stop(),
       renameChat: (params) => {

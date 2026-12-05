@@ -3,12 +3,15 @@ import type {
   AppEventListener,
   AppRequests,
   AppState,
+  AshtrayChat,
   ChatSummary,
   ChatTurn,
   Generation,
   Message,
   ModelOption,
 } from "../shared/rpc";
+import type { AshtrayDraft } from "../shared/ashtray";
+import { AshtrayOutputError, ashtrayDeveloperInstructions, ashtrayOutputSchema, saveAshtrayDraft } from "./ashtray";
 import type { ApplyPatchApprovalResponse } from "./generated/ApplyPatchApprovalResponse";
 import type { AgentMessageDeltaNotification } from "./generated/v2/AgentMessageDeltaNotification";
 import type { CommandExecutionRequestApprovalResponse } from "./generated/v2/CommandExecutionRequestApprovalResponse";
@@ -23,9 +26,26 @@ import type { Turn } from "./generated/v2/Turn";
 import type { TurnStartedNotification } from "./generated/v2/TurnStartedNotification";
 import { CodexConnectionError, CodexTransport, isObject, type IncomingMessage } from "./transport";
 
-type Options = { binary: string; codexHome: string; cwd: string; openSignInUrl: (url: string) => void };
+type Options = {
+  binary: string;
+  codexHome: string;
+  cwd: string;
+  openSignInUrl: (url: string) => void;
+  ashtray?: {
+    read(threadId: string): Promise<AshtrayChat | null>;
+    write(threadId: string, value: AshtrayChat): Promise<void>;
+    remove?(threadId: string): Promise<void>;
+    saveDraft?(threadId: string, text: string): Promise<AshtrayDraft>;
+  };
+};
 type Params<Method extends keyof AppRequests> = AppRequests[Method]["params"];
-type Submission = { clientId: string; interruptSent: boolean; completedItems: Set<string> };
+type AgentMessage = Extract<ThreadItem, { type: "agentMessage" }>;
+type Submission = {
+  clientId: string;
+  interruptSent: boolean;
+  completedItems: Set<string>;
+  draftItems?: Map<string, AgentMessage>;
+};
 
 const PAGE_SIZE = 25;
 const HISTORY_NOTIFICATIONS = new Set([
@@ -36,7 +56,7 @@ const HISTORY_NOTIFICATIONS = new Set([
   "thread/reverted",
 ]);
 
-function summarize(thread: Thread): ChatSummary {
+function summarize(thread: Thread, ashtray = false): ChatSummary {
   return {
     id: thread.id,
     name: thread.name,
@@ -44,6 +64,7 @@ function summarize(thread: Thread): ChatSummary {
     updatedAt: thread.updatedAt,
     historyMode: thread.historyMode,
     model: thread.model ?? null,
+    ...(ashtray ? { type: "ashtray" } : {}),
   };
 }
 
@@ -61,13 +82,31 @@ function displayMessage(item: ThreadItem): Message | undefined {
   }
 }
 
-function displayTurn(turn: Turn): ChatTurn {
+function displayTurn(turn: Turn, ashtray = false): ChatTurn {
   const messages: Message[] = [];
   for (const item of turn.items) {
+    if (ashtray && item.type === "agentMessage") continue;
     const message = displayMessage(item);
     if (message) messages.push(message);
   }
   return { id: turn.id, status: turn.status, messages };
+}
+
+function finalDraftText(items: Iterable<ThreadItem>): string | undefined {
+  let latest: AgentMessage | undefined;
+  let final: AgentMessage | undefined;
+  for (const item of items) {
+    if (item.type !== "agentMessage") continue;
+    latest = item;
+    if (item.phase === "final_answer") final = item;
+  }
+  // Older providers can omit the message phase. In that case only the last
+  // assistant item can stand in for the explicitly classified final answer.
+  return final?.text ?? (latest?.phase == null ? latest?.text : undefined);
+}
+
+function matchesClient(turn: Turn, clientId: string): boolean {
+  return turn.items.some((item) => item.type === "userMessage" && item.clientId === clientId);
 }
 
 function upsert(messages: Message[], message: Message): Message[] {
@@ -78,12 +117,14 @@ function upsert(messages: Message[], message: Message): Message[] {
 }
 
 function inProgress(generation: Generation | null): boolean {
-  return generation?.phase === "sending" || generation?.phase === "running" || generation?.phase === "stopping";
+  return generation?.phase === "sending" || generation?.phase === "running" ||
+    generation?.phase === "stopping" || generation?.phase === "saving";
 }
 
 export class CodexService implements Omit<AppBridge, "subscribe"> {
   private readonly transport: CodexTransport;
   private readonly fresh = new Map<string, ChatSummary>();
+  private readonly draftSaves = new Map<string, Promise<AshtrayChat>>();
   private state: AppState = { connection: "offline", account: "unknown", generation: null, error: null };
   private connectionAttempt: Promise<AppState> | null = null;
   private closeAttempt: Promise<void> | null = null;
@@ -100,7 +141,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
       this.update({
         connection: "offline",
         account: "unknown",
-        generation: generation && inProgress(generation)
+        generation: generation && inProgress(generation) && generation.phase !== "saving"
           ? { ...generation, phase: "unknown", error: "Delivery is uncertain. Reconnect to check saved history." }
           : generation,
         error: error.message,
@@ -184,41 +225,84 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
       sortKey: "updated_at",
       sortDirection: "desc",
     });
-    return { data: data.map(summarize), nextCursor };
+    return {
+      data: await Promise.all(data.map(async (thread) =>
+        summarize(thread, Boolean(await this.options.ashtray?.read(thread.id))))),
+      nextCursor,
+    };
   }
 
   async readChat({ threadId, cursor }: Params<"readChat">) {
     const fresh = this.fresh.get(threadId);
-    if (fresh) return { chat: fresh, data: [], nextCursor: null };
-    const [{ thread }, { data, nextCursor }] = await Promise.all([
+    if (fresh) {
+      const ashtray = await this.options.ashtray?.read(threadId);
+      return { chat: fresh, data: [], nextCursor: null, ...(ashtray ? { ashtray } : {}) };
+    }
+    const [{ thread }, { data, nextCursor }, stored] = await Promise.all([
       this.transport.request("thread/read", { threadId }),
       this.listTurns(threadId, cursor),
+      this.options.ashtray?.read(threadId),
     ]);
-    return { chat: summarize(thread), data: [...data].reverse().map(displayTurn), nextCursor };
+    let ashtray = stored;
+    const pending = this.draftSaves.get(threadId);
+    if (pending) {
+      ashtray = await pending;
+    } else if (!cursor && ashtray?.clientId && !ashtray.draft && !ashtray.error &&
+               !(this.state.generation?.threadId === threadId && inProgress(this.state.generation))) {
+      const clientId = ashtray.clientId;
+      const turn = data.find((item) => matchesClient(item, clientId));
+      if (turn?.status === "completed") ashtray = await this.completeDraft(threadId, ashtray, finalDraftText(turn.items));
+    }
+    return {
+      chat: summarize(thread, Boolean(ashtray)),
+      data: [...data].reverse().map((turn) => displayTurn(turn, Boolean(ashtray))),
+      nextCursor,
+      ...(ashtray ? { ashtray } : {}),
+    };
   }
 
-  async send({ threadId, text, model, effort }: Params<"send">) {
+  async send({ threadId, text, model, effort, type }: Params<"send">) {
     return this.mutate(async () => {
       if (this.state.account !== "signedIn") throw new Error("Sign in before sending a message.");
       if (!text.trim()) throw new Error("Enter a message.");
+      let previous = threadId ? await this.options.ashtray?.read(threadId) : null;
+      const drafting = threadId ? Boolean(previous) : type === "ashtray";
+      if (threadId && type && drafting !== (type === "ashtray")) throw new Error("A saved chat keeps its chat type.");
+      if (drafting && !this.options.ashtray) throw new Error("Ashtray drafting is unavailable.");
+      if (threadId && previous?.clientId && !previous.draft && !previous.error && !this.fresh.has(threadId)) {
+        const turn = await this.completedDraftTurn(threadId, previous.clientId);
+        if (turn) {
+          previous = await this.completeDraft(threadId, previous, finalDraftText(turn.items));
+          this.historyChanged(threadId);
+        }
+      }
+      if (previous?.draft) throw new Error("This chat already has a saved Ashtray draft.");
+      if (previous?.canRetrySave) throw new Error("Retry saving this chat’s Ashtray draft.");
+      if (threadId && this.draftSaves.has(threadId)) throw new Error("Wait for the Ashtray draft to save.");
       const clientId = crypto.randomUUID();
-      this.submission = { clientId, interruptSent: false, completedItems: new Set() };
+      const ashtray: AshtrayChat | undefined = drafting ? { draft: null, clientId } : undefined;
+      this.submission = {
+        clientId, interruptSent: false, completedItems: new Set(),
+        ...(drafting ? { draftItems: new Map() } : {}),
+      };
       this.update({ generation: {
         threadId: threadId ?? null,
         turnId: null,
         phase: "sending",
         messages: [{ id: clientId, clientId, kind: "user", text }],
         error: null,
+        ...(ashtray ? { ashtray } : {}),
       } });
 
       try {
         const turnModel = threadId ? model : undefined;
         if (threadId) {
-          if (!this.fresh.has(threadId)) await this.resumeIdle(threadId);
+          if (!this.fresh.has(threadId)) await this.resumeIdle(threadId, drafting);
         } else {
-          threadId = await this.startEmpty(model);
+          threadId = await this.startEmpty(model, drafting);
           this.patchGeneration({ threadId });
         }
+        if (ashtray) await this.options.ashtray!.write(threadId, ashtray);
         if (this.state.generation?.phase === "stopping") {
           this.patchGeneration({ phase: "interrupted" });
           this.submission = null;
@@ -230,8 +314,9 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
           effort: turnModel ? effort : undefined,
           clientUserMessageId: clientId,
           input: [{ type: "text", text, text_elements: [] }],
+          outputSchema: drafting ? ashtrayOutputSchema : undefined,
         });
-        if (this.submission?.clientId === clientId) this.handleTurn(threadId, turn);
+        if (this.submission?.clientId === clientId) await this.handleTurn(threadId, turn);
         return { threadId };
       } catch (error) {
         if (this.submission?.clientId === clientId) {
@@ -251,9 +336,21 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
 
   async stop(): Promise<void> {
     const generation = this.state.generation;
-    if (!generation || !inProgress(generation)) return;
+    if (!generation || !inProgress(generation) || generation.phase === "saving") return;
     this.patchGeneration({ phase: "stopping", error: null });
     await this.interrupt();
+  }
+
+  async retryAshtraySave({ threadId }: Params<"retryAshtraySave">): Promise<void> {
+    await this.mutate(async () => {
+      const ashtray = await this.options.ashtray?.read(threadId);
+      if (!ashtray?.clientId || !ashtray.canRetrySave) throw new Error("This chat has no Ashtray save to retry.");
+      const turn = await this.completedDraftTurn(threadId, ashtray.clientId);
+      if (!turn) throw new Error("Could not find the completed Ashtray response.");
+      const result = await this.completeDraft(threadId, ashtray, finalDraftText(turn.items), true);
+      if (this.state.generation?.threadId === threadId) this.patchGeneration({ ashtray: result });
+      this.historyChanged(threadId);
+    });
   }
 
   async renameChat({ threadId, name }: Params<"renameChat">): Promise<void> {
@@ -281,6 +378,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
 
   async branchChat({ threadId, beforeTurnId }: Params<"branchChat">) {
     return this.mutate(async () => {
+      if (await this.options.ashtray?.read(threadId)) throw new Error("Start a new chat to make another Ashtray draft.");
       const previous = await this.previousTurn(threadId, beforeTurnId);
       if (!previous) return { threadId: await this.startEmpty() };
       const { thread } = await this.transport.request("thread/fork", {
@@ -299,6 +397,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
 
   async revertChat({ threadId, beforeTurnId }: Params<"revertChat">): Promise<void> {
     await this.mutate(async () => {
+      if (await this.options.ashtray?.read(threadId)) throw new Error("Ashtray drafting chats do not support removing turns.");
       const { thread } = await this.transport.request("thread/read", { threadId });
       if (thread.historyMode !== "paginated") {
         throw new Error("This saved chat does not support removing later turns.");
@@ -316,7 +415,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
   }
 
   private async shutdown(): Promise<void> {
-    if (inProgress(this.state.generation)) {
+    if (inProgress(this.state.generation) && this.state.generation?.phase !== "saving") {
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         await Promise.race([
@@ -329,6 +428,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
         clearTimeout(timer);
       }
     }
+    await Promise.all(this.draftSaves.values());
     await this.transport.close();
   }
 
@@ -360,11 +460,9 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     const clientId = this.submission?.clientId;
     try {
       const { data } = await this.listTurns(threadId);
-      const turn = data.find((current) => current.id === turnId || (clientId && current.items.some(
-        (item) => item.type === "userMessage" && item.clientId === clientId,
-      )));
+      const turn = data.find((current) => current.id === turnId || (clientId && matchesClient(current, clientId)));
       if (turn && turn.status !== "inProgress" && this.state.generation === generation) {
-        this.handleTurn(threadId, turn);
+        await this.handleTurn(threadId, turn);
       }
     } catch {
       // An unmaterialized thread can disappear after a process exits.
@@ -375,7 +473,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
   private async mutate<Result>(action: () => Promise<Result>): Promise<Result> {
     if (this.closeAttempt) throw new CodexConnectionError("Codex is closing.");
     if (this.state.connection !== "ready") throw new CodexConnectionError("Reconnect to Codex first.");
-    if (this.mutating || inProgress(this.state.generation)) {
+    if (this.mutating || inProgress(this.state.generation) || this.draftSaves.size) {
       throw new Error("Wait for the current Codex operation to finish.");
     }
     this.mutating = true;
@@ -386,25 +484,27 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     }
   }
 
-  private async startEmpty(model?: string): Promise<string> {
+  private async startEmpty(model?: string, ashtray = false): Promise<string> {
     const { thread } = await this.transport.request("thread/start", {
       model,
       cwd: this.options.cwd,
       ephemeral: false,
       sandbox: "read-only",
       approvalPolicy: "never",
+      developerInstructions: ashtray ? ashtrayDeveloperInstructions : undefined,
     });
-    this.fresh.set(thread.id, summarize(thread));
+    this.fresh.set(thread.id, summarize(thread, ashtray));
     return thread.id;
   }
 
-  private async resumeIdle(threadId: string): Promise<void> {
+  private async resumeIdle(threadId: string, ashtray = false): Promise<void> {
     const { thread } = await this.transport.request("thread/resume", {
       threadId,
       cwd: this.options.cwd,
       excludeTurns: true,
       sandbox: "read-only",
       approvalPolicy: "never",
+      developerInstructions: ashtray ? ashtrayDeveloperInstructions : undefined,
     });
     if (thread.status.type === "active") throw new Error("This chat already has an active turn.");
   }
@@ -413,6 +513,11 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     return this.transport.request("thread/turns/list", {
       threadId, cursor, limit: PAGE_SIZE, sortDirection: "desc", itemsView: "full",
     });
+  }
+
+  private async completedDraftTurn(threadId: string, clientId: string): Promise<Turn | undefined> {
+    const { data } = await this.listTurns(threadId);
+    return data.find((turn) => turn.status === "completed" && matchesClient(turn, clientId));
   }
 
   private async previousTurn(threadId: string, beforeTurnId: string): Promise<Turn | undefined> {
@@ -439,6 +544,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
   private async removeOrRestore(method: "thread/archive" | "thread/unarchive" | "thread/delete", threadId: string) {
     await this.mutate(async () => {
       await this.transport.request(method, { threadId });
+      if (method === "thread/delete") await this.options.ashtray?.remove?.(threadId).catch(() => {});
       this.fresh.delete(threadId);
       if (method !== "thread/unarchive" && this.state.generation?.threadId === threadId) {
         this.update({ generation: null });
@@ -514,10 +620,14 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
       this.fresh.delete(params.threadId);
     } else if (method === "turn/started" || method === "turn/completed") {
       const { threadId, turn } = params as TurnStartedNotification;
-      this.handleTurn(threadId, turn);
+      void this.handleTurn(threadId, turn);
     } else if (method === "item/started" || method === "item/completed") {
       const { threadId, turnId, item } = params as ItemStartedNotification | ItemCompletedNotification;
       if (!this.matchesGeneration(threadId, turnId) || !this.submission) return;
+      if (this.submission.draftItems && item.type === "agentMessage") {
+        if (method === "item/completed") this.submission.draftItems.set(item.id, item);
+        return;
+      }
       const displayed = displayMessage(item);
       if (displayed && this.state.generation) {
         const previous = this.state.generation.messages.find((current) => current.id === displayed.id);
@@ -529,6 +639,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
       const { threadId, turnId, itemId, delta } = params as AgentMessageDeltaNotification;
       const generation = this.state.generation;
       if (!generation || !this.matchesGeneration(threadId, turnId)) return;
+      if (this.submission?.draftItems) return;
       if (this.submission?.completedItems.has(itemId)) return;
       const previous = generation.messages.find((item) => item.id === itemId);
       this.patchGeneration({
@@ -543,25 +654,72 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     }
   }
 
-  private handleTurn(threadId: string, turn: Turn) {
+  private async handleTurn(threadId: string, turn: Turn) {
     const generation = this.state.generation;
-    if (turn.status !== "inProgress") {
-      this.fresh.delete(threadId);
-      this.historyChanged(threadId);
+    const submission = this.submission;
+    const terminal = turn.status !== "inProgress";
+    if (terminal) this.fresh.delete(threadId);
+    if (!generation || !submission || !this.matchesGeneration(threadId, turn.id)) {
+      if (terminal) this.historyChanged(threadId);
+      return;
     }
-    if (!generation || !this.matchesGeneration(threadId, turn.id)) return;
     let messages = generation.messages;
     for (const item of turn.items) {
-      if (turn.status === "inProgress" && this.submission?.completedItems.has(item.id)) continue;
+      if (submission.draftItems && item.type === "agentMessage") {
+        if (terminal && !submission.draftItems.has(item.id)) submission.draftItems.set(item.id, item);
+        continue;
+      }
+      if (!terminal && submission.completedItems.has(item.id)) continue;
       const message = displayMessage(item);
       if (message) messages = upsert(messages, message);
+    }
+    if (terminal) this.submission = null;
+    if (turn.status === "completed" && generation.ashtray && submission.draftItems) {
+      this.patchGeneration({ turnId: turn.id, phase: "saving", messages, error: null });
+      // Notifications can omit turn items. Completed item events carry the
+      // full text, while a recovered turn can supply it from saved history.
+      const output = finalDraftText(submission.draftItems.values());
+      const ashtray = await this.completeDraft(threadId, generation.ashtray, output);
+      this.patchGeneration({ phase: "completed", ashtray });
+      this.historyChanged(threadId);
+      return;
     }
     const phase = turn.status === "inProgress"
       ? generation.phase === "stopping" ? "stopping" : "running"
       : turn.status;
-    if (turn.status !== "inProgress") this.submission = null;
     this.patchGeneration({ turnId: turn.id, phase, messages, error: turn.error?.message ?? null });
+    if (terminal) this.historyChanged(threadId);
     if (phase === "stopping") void this.interrupt().catch(() => {});
+  }
+
+  private completeDraft(threadId: string, attempt: AshtrayChat, output: string | undefined, retry = false): Promise<AshtrayChat> {
+    const pending = this.draftSaves.get(threadId);
+    if (pending) return pending;
+    const storage = this.options.ashtray!;
+    const save = (async () => {
+      const result = { draft: null, clientId: attempt.clientId };
+      try {
+        const current = await storage.read(threadId);
+        if (!current || current.clientId !== attempt.clientId || current.draft || (current.error && !retry)) {
+          return current ?? { ...result, error: "Could not find the Ashtray drafting chat." };
+        }
+        if (!output?.trim()) throw new AshtrayOutputError("Codex did not return an Ashtray draft.");
+        const draft = await (storage.saveDraft ?? saveAshtrayDraft)(threadId, output);
+        const completed = { ...result, draft };
+        await storage.write(threadId, completed);
+        return completed;
+      } catch (error) {
+        const failed = {
+          ...result,
+          error: this.errorMessage(error),
+          canRetrySave: !(error instanceof AshtrayOutputError),
+        };
+        await storage.write(threadId, failed).catch(() => {});
+        return failed;
+      }
+    })().finally(() => this.draftSaves.delete(threadId));
+    this.draftSaves.set(threadId, save);
+    return save;
   }
 
   private matchesGeneration(threadId: string, turnId: string): boolean {

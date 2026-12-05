@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import type {
-  AppBridge, AppState, ChatPage, ChatSummary, ChatTurn, Generation, ModelOption, Page,
+  AppBridge, AppState, ChatPage, ChatSummary, ChatTurn, ChatType, Generation, ModelOption, Page,
 } from "../shared/rpc";
+import AshtrayDraftView from "./AshtrayDraftView";
 
-type IconName = "brand" | "plus" | "message" | "archive" | "chevron" | "more" |
+type IconName = "brand" | "plus" | "message" | "matrix" | "archive" | "chevron" | "more" |
   "edit" | "trash" | "restore" | "arrow-up" | "stop" | "branch" | "revert" |
   "regenerate" | "sidebar" | "close" | "account" | "alert";
 
@@ -12,6 +13,7 @@ const iconPaths: Record<IconName, ReactNode> = {
   brand: <><path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4m0-13.4L5.3 18.7"/><circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none"/></>,
   plus: <path d="M12 5v14M5 12h14"/>,
   message: <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.5-3A7.5 7.5 0 0 1 12.5 4h.5a7 7 0 0 1 7 7z"/>,
+  matrix: <><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M10 4v16"/></>,
   archive: <><rect x="4" y="4" width="16" height="4" rx="1"/><path d="M5.5 8v11h13V8M10 12h4"/></>,
   chevron: <path d="m9 6 6 6-6 6"/>,
   more: <><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></>,
@@ -159,6 +161,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const [revision, setRevision] = useState(0);
   const [archived, setArchived] = useState(false);
   const [selected, setSelected] = useState<SelectedChat | null>(null);
+  const [newChatType, setNewChatType] = useState<ChatType>("chat");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [draftModels, setDraftModels] = useState(new Map<string, string>());
   const [modelCatalog, setModelCatalog] = useState<ModelOption[] | "loading" | "failed">("loading");
@@ -187,7 +190,8 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const online = app.connection !== "offline";
   const signingIn = app.account === "signingIn";
   const generation = app.generation;
-  const generating = generation !== null && ["sending", "running", "stopping"].includes(generation.phase);
+  const saving = generation?.phase === "saving";
+  const generating = generation !== null && ["sending", "running", "stopping", "saving"].includes(generation.phase);
 
   useEffect(() => {
     let active = true;
@@ -253,19 +257,23 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const chat = useFeed<ChatPage>(selectedId ?? null, ready, revision, readChat);
   const chats = [...new Map(history.pages.flatMap(page => page.data).map(item => [item.id, item])).values()];
   const activeChat = chat.pages[0]?.chat ?? selected?.summary;
-  const chatTitle = selected ? displayName(activeChat) : archived ? "Archived chats" : "New chat";
   const unsentOutcome = draftOutcome && generationId(generation) !== draftOutcome.previousId &&
     (generation?.phase === "unknown" || generation?.phase === "failed") ? generation : null;
   const sendingGeneration = sendingDraft && generationId(generation) !== previousGenerationId.current ? generation : null;
   const live = selectedId ? generation?.threadId === selectedId ? generation : null :
     archived ? null : sendingGeneration ?? unsentOutcome;
+  const ashtray = live?.ashtray ?? chat.pages[0]?.ashtray;
+  const ashtrayDraft = ashtray?.draft;
+  const isAshtray = Boolean(ashtray) || (selected ? activeChat?.type === "ashtray" : newChatType === "ashtray");
+  const chatTitle = selected ? displayName(activeChat) : archived ? "Archived chats" : isAshtray ? "New Ashtray draft" : "New chat";
   const turns = mergeTurns(chat.pages, live);
   const historyCursor = history.pages.at(-1)?.nextCursor;
   const chatCursor = chat.pages.at(-1)?.nextCursor;
   const isArchiveLanding = archived && !selected;
   const isNewChat = !selected && !sendingDraft && !unsentOutcome && !isArchiveLanding;
   const isTranscript = !isNewChat && !isArchiveLanding;
-  const canCompose = ready && signedIn && !selected?.archived && !isArchiveLanding;
+  const canCompose = ready && signedIn && !selected?.archived && !isArchiveLanding &&
+    !ashtrayDraft && !ashtray?.canRetrySave;
   const unreachableChat = live?.phase === "unknown" && Boolean(selectedId && chat.error);
   const draftKey = selectedId ?? "";
   const draft = drafts[draftKey] ?? "";
@@ -329,7 +337,8 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     selectChat({ id: threadId, archived: false });
   }, [archived, draftOutcome, pendingModel, selectChat, setDraftModel, unsentOutcome]);
 
-  function newChat() {
+  function newChat(type: ChatType = "chat") {
+    setNewChatType(type);
     setArchived(false);
     selectChat(null);
     requestAnimationFrame(() => composer.current?.focus());
@@ -383,6 +392,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       try {
         const result = await bridge.send({
           threadId: fromId, text,
+          ...(!fromId && newChatType === "ashtray" ? { type: newChatType } : {}),
           ...(modelOverride ? { model: modelOverride.model, effort: modelOverride.defaultReasoningEffort } : {}),
         });
         const key = fromId ?? "";
@@ -546,7 +556,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
           <span className="brand-mark"><Icon name="brand" size={20} /></span>
           <span>Principia</span>
         </div>
-        <button className="new-chat-button" type="button" onClick={newChat}>
+        <button className="new-chat-button" type="button" onClick={() => newChat()}>
           <Icon name="plus" size={19} />
           <span>New chat</span>
         </button>
@@ -570,7 +580,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               <button type="button" aria-current={item.id === selectedId ? "true" : undefined}
                 className="chat-link" title={title}
                 onClick={() => selectChat({ id: item.id, archived, summary: item })}>
-                <Icon name={archived ? "archive" : "message"} size={17} />
+                <Icon name={item.type === "ashtray" ? "matrix" : archived ? "archive" : "message"} size={17} />
                 <span className="chat-link-title">{title}</span>
                 {validDate && <time dateTime={validDate.toISOString()} title={fullDate.format(validDate)}>
                   {shortDate.format(validDate)}
@@ -610,11 +620,11 @@ export default function App({ bridge }: { bridge: AppBridge }) {
           <Icon name="sidebar" />
         </button>
         <div className="workspace-heading">
-          {selected && <Icon name={selected.archived ? "archive" : "message"} size={17} />}
+          {selected && <Icon name={isAshtray ? "matrix" : selected.archived ? "archive" : "message"} size={17} />}
           <span title={chatTitle}>{chatTitle}</span>
           {selected?.archived && <small>Archived</small>}
         </div>
-        {generating && !live && <button type="button" className="global-stop text-button"
+        {generating && !saving && !live && <button type="button" className="global-stop text-button"
           disabled={generation?.phase === "stopping" || stopping} onClick={() => void stopResponse()}>
           <Icon name="stop" size={16} />{generation?.phase === "stopping" ? "Stopping…" : "Stop response"}
         </button>}
@@ -647,10 +657,11 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         </button>}
       </div>}
 
-      <div className={`chat-stage${isNewChat || isArchiveLanding ? " start-stage" : ""}`}>
+      {ashtrayDraft && <AshtrayDraftView key={selectedId} draft={ashtrayDraft} />}
+      {!ashtrayDraft && <div className={`chat-stage${isNewChat || isArchiveLanding ? " start-stage" : ""}`}>
         {isNewChat && <section className="welcome" aria-labelledby="welcome-title">
-          <span className="welcome-mark"><Icon name="brand" size={32} /></span>
-          <h1 id="welcome-title">Start a conversation</h1>
+          <span className="welcome-mark"><Icon name={isAshtray ? "matrix" : "brand"} size={32} /></span>
+          <h1 id="welcome-title">{isAshtray ? "Draft system changes" : "Start a conversation"}</h1>
         </section>}
         {isArchiveLanding && <section className="welcome" aria-labelledby="archive-title">
           <span className="welcome-mark"><Icon name="archive" size={30} /></span>
@@ -677,13 +688,13 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               {selected.archived ? "There are no messages in this chat." : "Send a message to continue this chat."}
             </p>}
             {turns.map((turn) => {
-              const canChangeTurn = selected && savedChat && !selected.archived && ready &&
+              const canChangeTurn = !isAshtray && selected && savedChat && !selected.archived && ready &&
                 !generating && !busy && turn.status !== "inProgress" && turn.id !== "starting";
               const revertible = canChangeTurn && activeChat?.historyMode === "paginated";
               const editable = canChangeTurn && canCompose;
               const hasResponse = turn.messages.some(message => message.kind === "assistant");
               return <article className="turn" key={turn.id} aria-label="Conversation turn">
-                {turn.messages.map(message => message.kind === "user"
+                {turn.messages.filter(message => !isAshtray || message.kind === "user").map(message => message.kind === "user"
                   ? <div key={message.id} className="message message-user">
                     <div className="user-content">
                       <div className="message-role">You</div>
@@ -729,19 +740,30 @@ export default function App({ bridge }: { bridge: AppBridge }) {
                   setDraft(selectedId, "");
                   setDraftModel("", pendingModel);
                   setDraftModel(selectedId);
-                  newChat();
+                  newChat(isAshtray ? "ashtray" : "chat");
                 }}>Move draft to a new chat</button>}
             </div>}
             {live?.error && live.phase !== "unknown" && <p className="generation-error" role="alert">{live.error}</p>}
+            {ashtray?.error && <div className="generation-error" role="alert">
+              <p>{ashtray.error}</p>
+              {ashtray.canRetrySave && selectedId && !selected?.archived && ready && <button type="button"
+                className="text-button" disabled={generating || busy} onClick={() => void run(async () => {
+                  await bridge.retryAshtraySave({ threadId: selectedId });
+                  refresh();
+                })}>{busy ? "Saving draft…" : "Retry saving draft"}</button>}
+            </div>}
             {(live && generating || sendingDraft && !selected) && <p className="generation-status" role="status">
               <span className="generation-dot" />
-              {live?.phase === "stopping" ? "Stopping…" : live?.messages.some(message => message.kind === "assistant")
-                ? "Codex is responding…" : "Waiting for Codex…"}
+              {live?.phase === "stopping" ? "Stopping…" :
+                live?.phase === "saving" ? "Saving Ashtray draft…" :
+                isAshtray ? "Drafting changes…" :
+                live?.messages.some(message => message.kind === "assistant") ? "Codex is responding…" : "Waiting for Codex…"}
             </p>}
           </div>
         </div>}
 
-        {!isArchiveLanding && !selected?.archived && <div className="composer-area">
+        {!isArchiveLanding && !selected?.archived && !ashtray?.canRetrySave &&
+          (!isAshtray || !selectedId || Boolean(ashtray)) && <div className="composer-area">
           {!following && isTranscript && <button className="jump-button text-button" type="button" onClick={() => {
             scrollToBottom.current = true;
             setFollowing(true);
@@ -760,8 +782,16 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               <label className="visually-hidden" htmlFor="compose-message">Message Codex</label>
               <textarea id="compose-message" ref={composer} rows={1} value={draft} onKeyDown={composerKey}
                 onChange={event => setDraft(draftKey, event.target.value)}
-                placeholder={online ? "Message Codex" : "Codex is offline"} disabled={!canCompose} maxLength={65_536} />
+                placeholder={!online ? "Codex is offline" : isAshtray ? "Describe the changes you want to draft" : "Message Codex"}
+                disabled={!canCompose || (isAshtray && generating)} maxLength={65_536} />
               <div className="composer-controls">
+                {isNewChat && <select className="model-picker" aria-label="Chat type" value={newChatType}
+                  disabled={busy || sendingDraft} onChange={event => {
+                    setNewChatType(event.target.value === "ashtray" ? "ashtray" : "chat");
+                  }}>
+                  <option value="chat">Chat</option>
+                  <option value="ashtray">Ashtray draft</option>
+                </select>}
                 {canCompose && (modelCatalog === "failed"
                   ? <button type="button" className="text-button model-retry" disabled={busy || generating}
                     onClick={() => setModelRetry(value => value + 1)}>Retry loading models</button>
@@ -776,7 +806,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
                     {models.map(model => <option key={model.model} value={model.model}>{model.displayName}</option>)}
                   </select>)}
                 <span className="keyboard-hint"><kbd>Shift</kbd><span>+</span><kbd>Enter</kbd> for a new line</span>
-                {generating && live
+                {generating && live && !saving
                   ? <button type="button" className="send-button" aria-label="Stop response" title="Stop response"
                     disabled={live.phase === "stopping" || stopping} onClick={() => void stopResponse()}>
                     <Icon name="stop" size={22} />
@@ -788,7 +818,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               </div>
             </form>}
         </div>}
-      </div>
+      </div>}
     </main>
 
     {confirmation && <AppDialog title={dialogTitle} onCancel={closeConfirmation} busy={busy}>
@@ -801,6 +831,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               onFocus={event => event.target.select()} onChange={event => setDialogValue(event.target.value)} disabled={busy} required />
           </>}
           {confirmation.type === "delete" && <p>This deletes the chat, its messages, and any subagent chats from local history.</p>}
+          {confirmation.type === "delete" && ashtrayDraft && <p>The saved draft stays in Ashtray.</p>}
           {confirmation.type === "revert" && <p>This removes the selected turn and all later turns.</p>}
           {confirmation.type === "branch" && <>
             <p>The new chat starts with the messages before this turn. The original chat is kept.</p>

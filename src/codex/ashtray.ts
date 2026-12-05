@@ -1,0 +1,149 @@
+import { createHash, randomUUID } from "node:crypto";
+import { lstat, readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { delimiter, join } from "node:path";
+import type { AshtrayChange, AshtrayChangeKind, AshtrayDraft } from "../shared/ashtray";
+import type { JsonValue } from "./generated/serde_json/JsonValue";
+
+const kinds: AshtrayChangeKind[] = ["addition", "modification", "removal"];
+const namePattern = "^[a-z0-9][a-z0-9_-]{0,63}$";
+const nameSchema = { type: "string", pattern: namePattern };
+const nameRegex = new RegExp(namePattern);
+const lineControl = /[\p{Cc}\u2028\u2029]/u;
+
+export const ashtrayDeveloperInstructions = `Put the complete Ashtray proposal for the user's request in the final response.
+Choose a short, descriptive draft name. Use one or more layers to group related changes.
+Each change must use systems and a layer declared in the draft. Repeat the system for a change within one system.
+Give each change a concrete, single-line objective. Put relevant file paths or interface locations on separate lines in references.
+Use an empty string if there are no references.`;
+
+export const ashtrayOutputSchema: JsonValue = {
+  type: "object",
+  additionalProperties: false,
+  required: ["name", "systems", "layers", "changes"],
+  properties: {
+    name: nameSchema,
+    systems: { type: "array", items: nameSchema },
+    layers: { type: "array", items: nameSchema, minItems: 1 },
+    changes: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["pair", "kind", "layer", "text", "references"],
+        properties: {
+          pair: { type: "array", items: nameSchema, minItems: 2, maxItems: 2 },
+          kind: { type: "string", enum: kinds },
+          layer: nameSchema,
+          text: { type: "string", minLength: 1 },
+          references: { type: "string" },
+        },
+      },
+    },
+  },
+};
+
+export class AshtrayOutputError extends Error {}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isName(value: unknown): value is string {
+  return typeof value === "string" && nameRegex.test(value);
+}
+
+function isNameList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every(isName);
+}
+
+function isKind(value: unknown): value is AshtrayChangeKind {
+  return kinds.some((kind) => kind === value);
+}
+
+function parseDraft(text: string, threadId: string): AshtrayDraft {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new AshtrayOutputError("Codex did not return Ashtray draft JSON.");
+  }
+  if (!isObject(value) || !isName(value.name) || !isNameList(value.systems) ||
+      !isNameList(value.layers) || !value.layers.length || !Array.isArray(value.changes)) {
+    throw new AshtrayOutputError("Codex returned an invalid Ashtray draft.");
+  }
+
+  const systems = [...new Set(value.systems)].sort();
+  const layers = [...new Set(value.layers)];
+  const changes = value.changes.map((change: unknown, index): AshtrayChange => {
+    if (!isObject(change) || !isNameList(change.pair) || change.pair.length !== 2 ||
+        !change.pair.every((system) => systems.includes(system)) || !isKind(change.kind) ||
+        typeof change.layer !== "string" || !layers.includes(change.layer) ||
+        typeof change.text !== "string" || !/[^\p{White_Space}]/u.test(change.text) ||
+        lineControl.test(change.text) || typeof change.references !== "string" ||
+        lineControl.test(change.references.replaceAll("\n", ""))) {
+      throw new AshtrayOutputError(`Codex returned an invalid Ashtray change at position ${index + 1}.`);
+    }
+    const [first, second] = change.pair.sort();
+    return {
+      id: index + 1,
+      pair: [first, second],
+      kind: change.kind,
+      layer: change.layer,
+      text: change.text,
+      references: change.references,
+    };
+  });
+  const suffix = createHash("sha256").update(threadId).digest("hex").slice(0, 16);
+  const name = `principia-${value.name.slice(0, 37)}-${suffix}`;
+  return { name, systems, layers, changes };
+}
+
+async function runAshtray(binary: string, args: string[], input?: string): Promise<void> {
+  const child = Bun.spawn([binary, "draft", ...args], {
+    stdin: input === undefined ? "ignore" : new Blob([input]),
+    stdout: "ignore",
+    stderr: "pipe",
+  });
+  const [exitCode, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+  if (exitCode !== 0) throw new Error(stderr.trim() || `Ashtray exited with status ${exitCode}.`);
+}
+
+export async function saveAshtrayDraft(threadId: string, text: string): Promise<AshtrayDraft> {
+  const draft = parseDraft(text, threadId);
+  const json = JSON.stringify({
+    systems: draft.systems,
+    layers: draft.layers,
+    changes: draft.changes,
+    next_change_id: draft.changes.length + 1,
+  }, null, 2) + "\n";
+  const home = homedir();
+  const destination = join(home, ".ashtray", `${draft.name}.json`);
+
+  async function alreadySaved(): Promise<boolean> {
+    const existing = await lstat(destination).catch((error) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (!existing) return false;
+    if (existing.isFile() && await readFile(destination, "utf8") === json) return true;
+    throw new Error(`The Ashtray draft ${draft.name} already exists with different content.`);
+  }
+
+  if (await alreadySaved()) return draft;
+  const path = [Bun.env.PATH, join(home, ".local", "bin"), join(home, ".cargo", "bin")]
+    .filter(Boolean).join(delimiter);
+  const binary = Bun.which("ashtray", { PATH: path });
+  if (!binary) throw new Error("Install Ashtray to save this draft, then retry.");
+
+  // Ashtray's rename claims an unused destination while holding its store lock.
+  const staging = `principia-pending-${randomUUID()}`;
+  await runAshtray(binary, ["set", staging, "--json", "-"], json);
+  try {
+    await runAshtray(binary, ["rename", staging, draft.name]);
+  } catch (error) {
+    await runAshtray(binary, ["delete", staging]).catch(() => undefined);
+    if (!await alreadySaved()) throw error;
+  }
+  return draft;
+}

@@ -2,14 +2,15 @@ import { expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AppEvent, AppState, Generation } from "../shared/rpc";
+import type { AshtrayDraft } from "../shared/ashtray";
+import type { AppEvent, AppState, AshtrayChat, Generation } from "../shared/rpc";
 import { CodexService } from "./service";
 
 type FinishSignIn = (error?: string) => Promise<number>;
 
 async function withService(
   run: (service: CodexService, events: AppEvent[], finishSignIn: FinishSignIn) => Promise<void>,
-  initialAccount?: "apiKey",
+  options?: { initialAccount?: "apiKey"; ashtray?: ConstructorParameters<typeof CodexService>[0]["ashtray"] },
 ) {
   const home = await mkdtemp(join(tmpdir(), "principia-test-"));
   const binary = join(home, "fake-codex.ts");
@@ -18,11 +19,12 @@ async function withService(
   const events: AppEvent[] = [];
   let authUrl: URL | undefined;
   const service = new CodexService({
-    binary, codexHome: home, cwd: home, openSignInUrl: (url) => { authUrl = new URL(url); },
+    binary, codexHome: home, cwd: home, ashtray: options?.ashtray,
+    openSignInUrl: (url) => { authUrl = new URL(url); },
   }, (event) => events.push(event));
   try {
-    if (initialAccount) {
-      await writeFile(join(home, "fake-server.json"), JSON.stringify({ account: initialAccount, threads: {} }));
+    if (options?.initialAccount) {
+      await writeFile(join(home, "fake-server.json"), JSON.stringify({ account: options.initialAccount, threads: {} }));
     }
     expect(await service.getState()).toMatchObject({ connection: "ready", account: "signedOut" });
     await run(service, events, async (error) => {
@@ -89,7 +91,7 @@ test("requires ChatGPT sign-in when Codex reports a saved API key", async () => 
   await withService(async (service, _events, finishSignIn) => {
     await expect(service.send({ text: "with an old credential" })).rejects.toThrow("Sign in");
     await signIn(service, finishSignIn);
-  }, "apiKey");
+  }, { initialAccount: "apiKey" });
 });
 
 test("lists model choices and changes the model for new and existing chats", async () => {
@@ -170,4 +172,59 @@ test("stops a live turn and reconciles a lost acknowledgement from saved history
     expect(recovered.generation?.messages.map((message) => message.text)).toEqual(["disconnect after save", "Final 🟢"]);
     expect((await service.readChat({ threadId: recovered.generation!.threadId! })).data).toHaveLength(1);
   });
+});
+
+const draft: AshtrayDraft = { name: "fixture", systems: [], layers: ["application"], changes: [] };
+
+function ashtrayStorage(saveDraft: (threadId: string, text: string) => Promise<AshtrayDraft>) {
+  const saved = new Map<string, AshtrayChat>();
+  return {
+    read: async (threadId: string) => saved.get(threadId) ?? null,
+    write: async (threadId: string, chat: AshtrayChat) => { saved.set(threadId, chat); },
+    saveDraft,
+  };
+}
+
+test("saves only the structured final item when turn completion omits items", async () => {
+  const outputs: string[] = [];
+  const ashtray = ashtrayStorage(async (_threadId, text) => {
+    outputs.push(text);
+    return draft;
+  });
+  await withService(async (service, events, finishSignIn) => {
+    await signIn(service, finishSignIn);
+    const { threadId } = await service.send({ type: "ashtray", text: "ashtray fixture" });
+    await waitForPhase(service, "completed");
+    expect(outputs).toEqual([JSON.stringify(draft)]);
+    expect((await service.getState()).generation?.ashtray?.draft).toEqual(draft);
+    expect((await service.listChats({ archived: false })).data).toMatchObject([{ id: threadId, type: "ashtray" }]);
+    const chat = await service.readChat({ threadId });
+    expect(chat.ashtray?.draft).toEqual(draft);
+    expect(chat.data.flatMap((turn) => turn.messages.map((message) => message.text))).toEqual(["ashtray fixture"]);
+    expect(events.some((event) => event.type === "state" && event.state.generation?.messages.some(
+      ({ kind }) => kind === "assistant",
+    ))).toBe(false);
+    await expect(service.send({ threadId, text: "another request" })).rejects.toThrow("already has a saved Ashtray draft");
+  }, { ashtray });
+});
+
+test("retries saving the recovered Ashtray result without another model turn", async () => {
+  const outputs: string[] = [];
+  const ashtray = ashtrayStorage(async (_threadId, text) => {
+    outputs.push(text);
+    if (outputs.length === 1) throw new Error("Ashtray is unavailable.");
+    return draft;
+  });
+  await withService(async (service, _events, finishSignIn) => {
+    await signIn(service, finishSignIn);
+    await expect(service.send({ type: "ashtray", text: "ashtray disconnect after save" })).rejects.toThrow();
+    const recovered = await service.reconnect();
+    expect(recovered.generation?.ashtray).toMatchObject({ draft: null, error: "Ashtray is unavailable.", canRetrySave: true });
+    const threadId = recovered.generation!.threadId!;
+    await service.retryAshtraySave({ threadId });
+    const chat = await service.readChat({ threadId });
+    expect(chat.ashtray?.draft).toEqual(draft);
+    expect(chat.data).toHaveLength(1);
+    expect(outputs).toEqual([JSON.stringify(draft), JSON.stringify(draft)]);
+  }, { ashtray });
 });

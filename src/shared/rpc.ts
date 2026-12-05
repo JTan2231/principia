@@ -1,4 +1,15 @@
+import type { AshtrayDraft } from "./ashtray";
+
 export type TurnStatus = "inProgress" | "completed" | "interrupted" | "failed";
+
+export type ChatType = "chat" | "ashtray";
+
+export type AshtrayChat = {
+  draft: AshtrayDraft | null;
+  error?: string;
+  clientId?: string;
+  canRetrySave?: boolean;
+};
 
 export type ChatSummary = {
   id: string;
@@ -7,6 +18,7 @@ export type ChatSummary = {
   updatedAt: number;
   historyMode: "legacy" | "paginated";
   model: string | null;
+  type?: ChatType;
 };
 
 export type ModelOption = {
@@ -31,14 +43,15 @@ export type ChatTurn = {
 
 export type Page<T> = { data: T[]; nextCursor: string | null };
 
-export type ChatPage = Page<ChatTurn> & { chat: ChatSummary };
+export type ChatPage = Page<ChatTurn> & { chat: ChatSummary; ashtray?: AshtrayChat };
 
 export type Generation = {
   threadId: string | null;
   turnId: string | null;
-  phase: "sending" | "running" | "stopping" | "completed" | "interrupted" | "failed" | "unknown";
+  phase: "sending" | "running" | "stopping" | "saving" | "completed" | "interrupted" | "failed" | "unknown";
   messages: Message[];
   error: string | null;
+  ashtray?: AshtrayChat;
 };
 
 export type AppState = {
@@ -61,7 +74,8 @@ export type AppRequests = {
   listModels: Request<undefined, ModelOption[]>;
   listChats: Request<{ archived: boolean; cursor?: string }, Page<ChatSummary>>;
   readChat: Request<{ threadId: string; cursor?: string }, ChatPage>;
-  send: Request<{ threadId?: string; text: string; model?: string; effort?: string }, { threadId: string }>;
+  send: Request<{ threadId?: string; text: string; model?: string; effort?: string; type?: ChatType }, { threadId: string }>;
+  retryAshtraySave: Request<{ threadId: string }, void>;
   stop: Request<undefined, void>;
   renameChat: Request<{ threadId: string; name: string }, void>;
   archiveChat: Request<{ threadId: string }, void>;

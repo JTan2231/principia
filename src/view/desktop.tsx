@@ -26,6 +26,7 @@ const bridge: AppBridge = {
   listChats: (params) => rpc.request.listChats(params),
   readChat: (params) => rpc.request.readChat(params),
   send: (params) => rpc.request.send(params),
+  retryAshtraySave: (params) => rpc.request.retryAshtraySave(params),
   stop: () => rpc.request.stop(),
   renameChat: (params) => rpc.request.renameChat(params),
   archiveChat: (params) => rpc.request.archiveChat(params),

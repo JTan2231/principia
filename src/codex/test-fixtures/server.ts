@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
-type Item = { id: string; type: string; content?: object[]; text?: string; clientId?: string };
+type Item = { id: string; type: string; content?: object[]; text?: string; clientId?: string; phase?: string };
 type Turn = { id: string; items: Item[]; status: string; error: null };
 type Thread = {
   id: string;
@@ -14,6 +14,7 @@ type Thread = {
   archived: boolean;
   turns: Turn[];
   status: { type: "idle" | "active" };
+  drafting?: boolean;
 };
 type Stored = { account: "chatgpt" | "apiKey" | null; threads: Record<string, Thread> };
 
@@ -133,13 +134,17 @@ lines.on("line", (line) => {
     case "thread/start": {
       if (params.sandbox !== "read-only" || params.approvalPolicy !== "never") process.exit(7);
       const fresh = newThread(params.model);
+      fresh.drafting = params.developerInstructions?.includes("Ashtray") ?? false;
       state.threads[fresh.id] = fresh;
       notify("thread/started", { thread: fresh });
       reply({ thread: fresh });
       break;
     }
     case "thread/read":
+      reply({ thread });
+      break;
     case "thread/resume":
+      if (Boolean(thread.drafting) !== Boolean(params.developerInstructions?.includes("Ashtray"))) process.exit(7);
       reply({ thread });
       break;
     case "thread/turns/list": {
@@ -180,14 +185,23 @@ lines.on("line", (line) => {
         write({ id, error: { code: -32602, message: "Unexpected reasoning effort in turn/start" } });
         break;
       }
+      const drafting = text === "ashtray fixture" || text === "ashtray disconnect after save";
+      if (drafting ? !thread.drafting || params.outputSchema?.type !== "object" ||
+          params.outputSchema?.additionalProperties !== false : params.outputSchema !== undefined) {
+        write({ id, error: { code: -32602, message: "Unexpected Ashtray output schema" } });
+        break;
+      }
       thread.model = params.model ?? thread.model;
       const user: Item = { id: crypto.randomUUID(), type: "userMessage", clientId: params.clientUserMessageId, content: params.input };
-      const assistant: Item = { id: crypto.randomUUID(), type: "agentMessage", text: "Final 🟢" };
+      const assistant: Item = drafting ? {
+        id: crypto.randomUUID(), type: "agentMessage", phase: "final_answer",
+        text: JSON.stringify({ name: "fixture", systems: [], layers: ["application"], changes: [] }),
+      } : { id: crypto.randomUUID(), type: "agentMessage", text: "Final 🟢" };
       const turn: Turn = { id: crypto.randomUUID(), items: [user], status: "inProgress", error: null };
       const { id: threadId } = thread;
       thread.turns.push(turn);
       if (!thread.preview) thread.preview = text;
-      if (text === "disconnect after save") {
+      if (text === "disconnect after save" || text === "ashtray disconnect after save") {
         turn.items.push(assistant);
         turn.status = "completed";
         save();
@@ -211,8 +225,16 @@ lines.on("line", (line) => {
       notify("item/completed", { threadId, turnId: turn.id, item: assistant });
       notify("item/agentMessage/delta", { threadId, turnId: turn.id, itemId: assistant.id, delta: "Late" });
       turn.items.push(assistant);
+      if (drafting) {
+        const commentary: Item = {
+          id: crypto.randomUUID(), type: "agentMessage", phase: "commentary",
+          text: JSON.stringify({ name: "wrong-item", systems: [], layers: ["application"], changes: [] }),
+        };
+        turn.items.push(commentary);
+        notify("item/completed", { threadId, turnId: turn.id, item: commentary });
+      }
       turn.status = "completed";
-      notify("turn/completed", { threadId, turn });
+      notify("turn/completed", { threadId, turn: drafting ? { ...turn, items: [] } : turn });
       reply({ turn: { ...turn, items: [], status: "inProgress" } });
       break;
     }
