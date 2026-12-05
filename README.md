@@ -4,7 +4,7 @@ Principia is a local desktop chat application for Apple silicon Macs. It uses El
 
 ## Run locally
 
-1. Install Bun 1.4.4, Python 3.12 or later, Git, Rustup, and the Xcode command-line tools.
+1. Install Bun 1.4.4, Node.js, Python 3.12 or later, Git, Rustup, and the Xcode command-line tools.
 2. Put a clean copy of the pinned Codex checkout at `~/rust/codex`. To use a different path, set `PRINCIPIA_CODEX_SOURCE` to that path.
 3. From this directory, run the commands below. The first Codex build downloads dependencies and builds native executables. Cargo uses `.local/cargo-target` for build output.
 
@@ -37,4 +37,21 @@ bun run build
 
 The build verifies the Codex package and creates `build/dev-macos-arm64/Principia-dev.app` with a local ad hoc signature. The desktop application checks the packaged copy before it starts Codex.
 
+Install an existing signed build with `./ci/install.sh`. It verifies the app and installs it as `~/Applications/Principia.app`. Pass `--applications-dir PATH` to choose another directory.
+
 See the [distribution notes](legal/README.md) before distributing a build.
+
+## CI and local deployment
+
+Install Telete 0.8.3 or later, ShellCheck, and `jq` in addition to the local development tools. CI uses the Bun version in `package.json`. If the Bun on `PATH` differs, CI can use the matching toolchain already installed by Hutch under `~/.hutch/toolchains/bun/`.
+
+Submit committed source through Telete. A normal job installs dependencies from the lockfile, runs ShellCheck, TypeScript, and tests, then builds and verifies the signed app. It installs that same app as `~/Applications/Principia.app`. Integrate branches separately from deployment.
+
+```sh
+./ci.sh submit --follow
+./ci.sh --check-only submit --follow
+```
+
+Use the second command to run the same checks and build without installing. Both commands default to `HEAD` and accept a revision after `submit`. Omit `--follow` to submit in the background, then use `./ci.sh status JOB` or `./ci.sh wait JOB` with the returned job ID.
+
+CI reuses the verified Codex package and Cargo build output under `~/Library/Caches/Principia/ci`. Set `PRINCIPIA_CI_CACHE` to the absolute path of another cache directory. Telete builds the app in the job's private checkout.

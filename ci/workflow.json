@@ -1,0 +1,5 @@
+{
+  "check": { "program": "ci/check.sh", "timeout_seconds": 3600 },
+  "deploy": { "program": "ci/install.sh", "timeout_seconds": 300 },
+  "integration": { "mode": "off" }
+}

@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { CODEX_COMMIT, CODEX_TARGET, verifyCodexPackage } from "../src/main/pin";
 
 const root = resolve(import.meta.dir, "..");
-const local = join(root, ".local");
+const local = resolve(process.env.PRINCIPIA_CODEX_BUILD_DIR || join(root, ".local"));
 const destination = join(local, "codex");
 const source = resolve(process.env.PRINCIPIA_CODEX_SOURCE || join(homedir(), "rust", "codex"));
 
@@ -67,7 +67,7 @@ async function prepare() {
       ...process.env,
       PATH: `${join(homedir(), ".cargo", "bin")}:${process.env.PATH || "/usr/bin:/bin"}`,
       CODEX_REPO_ROOT: source,
-      CARGO_TARGET_DIR: join(local, "cargo-target"),
+      CARGO_TARGET_DIR: process.env.CARGO_TARGET_DIR || join(local, "cargo-target"),
       CARGO_BUILD_JOBS: process.env.CARGO_BUILD_JOBS || "4",
       CARGO_INCREMENTAL: "0",
       CARGO_NET_GIT_FETCH_WITH_CLI: "true",
