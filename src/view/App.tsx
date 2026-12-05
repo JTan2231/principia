@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import type {
-  AppBridge, AppState, ChatPage, ChatSummary, ChatTurn, Generation, Page,
+  AppBridge, AppState, ChatPage, ChatSummary, ChatTurn, Generation, ModelOption, Page,
 } from "../shared/rpc";
 
 type IconName = "brand" | "plus" | "message" | "archive" | "chevron" | "more" |
@@ -160,6 +160,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const [archived, setArchived] = useState(false);
   const [selected, setSelected] = useState<SelectedChat | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [draftModels, setDraftModels] = useState(new Map<string, string>());
+  const [modelCatalog, setModelCatalog] = useState<ModelOption[] | "loading" | "failed">("loading");
+  const [modelRetry, setModelRetry] = useState(0);
   const [sendingDraft, setSendingDraft] = useState(false);
   const [draftOutcome, setDraftOutcome] = useState<{ previousId: string | null; text: string } | null>(null);
   const [stopping, setStopping] = useState(false);
@@ -180,6 +183,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const currentSelection = useRef<string | null>(null);
   const previousGenerationId = useRef<string | null>(null);
   const ready = app.connection === "ready";
+  const signedIn = app.account === "signedIn";
   const online = app.connection !== "offline";
   const signingIn = app.account === "signingIn";
   const generation = app.generation;
@@ -207,6 +211,22 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       unsubscribe();
     };
   }, [bridge]);
+
+  useEffect(() => {
+    if (!ready || !signedIn) return;
+    let active = true;
+    setModelCatalog("loading");
+    void bridge.listModels().then(models => {
+      if (active) setModelCatalog(models);
+    }, () => {
+      if (active) setModelCatalog("failed");
+    });
+    return () => { active = false; };
+  }, [bridge, modelRetry, ready, signedIn]);
+
+  useEffect(() => {
+    if (app.account === "signedOut") setDraftModels(new Map());
+  }, [app.account]);
 
   useEffect(() => {
     if (!showMenu) return;
@@ -245,10 +265,29 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const isArchiveLanding = archived && !selected;
   const isNewChat = !selected && !sendingDraft && !unsentOutcome && !isArchiveLanding;
   const isTranscript = !isNewChat && !isArchiveLanding;
-  const canCompose = ready && app.account === "signedIn" && !selected?.archived && !isArchiveLanding;
+  const canCompose = ready && signedIn && !selected?.archived && !isArchiveLanding;
   const unreachableChat = live?.phase === "unknown" && Boolean(selectedId && chat.error);
   const draftKey = selectedId ?? "";
   const draft = drafts[draftKey] ?? "";
+  const models = Array.isArray(modelCatalog) ? modelCatalog : [];
+  const currentModel = activeChat?.model ?? (selectedId ? "" : models.find(model => model.isDefault)?.model ?? "");
+  const pendingModel = draftModels.get(draftKey);
+  const modelOverride = pendingModel !== currentModel ? models.find(model => model.model === pendingModel) : undefined;
+  const modelValue = modelOverride?.model ?? currentModel;
+
+  const setDraftModel = useCallback((key: string, model?: string) => {
+    setDraftModels(previous => {
+      if (previous.get(key) === model) return previous;
+      const next = new Map(previous);
+      if (model) next.set(key, model);
+      else next.delete(key);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (selectedId && pendingModel === currentModel) setDraftModel(selectedId);
+  }, [currentModel, pendingModel, selectedId, setDraftModel]);
 
   useEffect(() => {
     const el = composer.current;
@@ -285,8 +324,10 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     const threadId = unsentOutcome?.threadId;
     if (!threadId || !draftOutcome || currentSelection.current !== null || archived) return;
     setDrafts(previous => ({ ...previous, "": "", [threadId]: draftOutcome.text }));
+    setDraftModel(threadId, pendingModel);
+    setDraftModel("");
     selectChat({ id: threadId, archived: false });
-  }, [archived, draftOutcome, selectChat, unsentOutcome]);
+  }, [archived, draftOutcome, pendingModel, selectChat, setDraftModel, unsentOutcome]);
 
   function newChat() {
     setArchived(false);
@@ -340,9 +381,16 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       scrollToBottom.current = true;
       setFollowing(true);
       try {
-        const result = await bridge.send({ threadId: fromId, text });
+        const result = await bridge.send({
+          threadId: fromId, text,
+          ...(modelOverride ? { model: modelOverride.model, effort: modelOverride.defaultReasoningEffort } : {}),
+        });
         const key = fromId ?? "";
         setDrafts(previous => previous[key] === text ? { ...previous, [key]: "" } : previous);
+        if (!fromId) {
+          setDraftModel(result.threadId, modelOverride?.model);
+          setDraftModel("");
+        }
         if (currentSelection.current === (fromId ?? null) && result.threadId !== fromId) {
           selectChat({ id: result.threadId, archived: false });
         }
@@ -395,6 +443,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
           await bridge.deleteChat({ threadId: choice.chat.id });
           if (currentSelection.current === choice.chat.id) selectChat(null);
           setDraft(choice.chat.id, "");
+          setDraftModel(choice.chat.id);
           break;
         case "revert":
           await bridge.revertChat({ threadId: choice.chat.id, beforeTurnId: choice.turnId });
@@ -678,6 +727,8 @@ export default function App({ bridge }: { bridge: AppBridge }) {
                 onClick={() => {
                   setDraft("", drafts[selectedId] ?? live.messages.find(item => item.kind === "user")?.text ?? "");
                   setDraft(selectedId, "");
+                  setDraftModel("", pendingModel);
+                  setDraftModel(selectedId);
                   newChat();
                 }}>Move draft to a new chat</button>}
             </div>}
@@ -711,6 +762,19 @@ export default function App({ bridge }: { bridge: AppBridge }) {
                 onChange={event => setDraft(draftKey, event.target.value)}
                 placeholder={online ? "Message Codex" : "Codex is offline"} disabled={!canCompose} maxLength={65_536} />
               <div className="composer-controls">
+                {canCompose && (modelCatalog === "failed"
+                  ? <button type="button" className="text-button model-retry" disabled={busy || generating}
+                    onClick={() => setModelRetry(value => value + 1)}>Retry loading models</button>
+                  : <select className="model-picker" aria-label="Model" value={modelValue}
+                    disabled={busy || generating || !models.length} onChange={event => {
+                      const model = event.target.value;
+                      setDraftModel(draftKey, model === currentModel ? undefined : model);
+                    }}>
+                    {!models.some(model => model.model === currentModel) && <option value={currentModel}>
+                      {currentModel || (modelCatalog === "loading" ? "Loading models…" : selectedId ? "Chat model" : "Codex default")}
+                    </option>}
+                    {models.map(model => <option key={model.model} value={model.model}>{model.displayName}</option>)}
+                  </select>)}
                 <span className="keyboard-hint"><kbd>Shift</kbd><span>+</span><kbd>Enter</kbd> for a new line</span>
                 {generating && live
                   ? <button type="button" className="send-button" aria-label="Stop response" title="Stop response"

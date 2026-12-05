@@ -92,6 +92,26 @@ test("requires ChatGPT sign-in when Codex reports a saved API key", async () => 
   }, "apiKey");
 });
 
+test("lists model choices and changes the model for new and existing chats", async () => {
+  await withService(async (service, _events, finishSignIn) => {
+    await signIn(service, finishSignIn);
+    expect(await service.listModels()).toEqual([
+      { model: "test-default", displayName: "Test Default", isDefault: true, defaultReasoningEffort: "medium" },
+      { model: "test-other", displayName: "Test Other", isDefault: false, defaultReasoningEffort: "high" },
+    ]);
+
+    const { threadId } = await service.send({ model: "test-other", effort: "high", text: "keep running" });
+    expect((await service.readChat({ threadId })).chat.model).toBe("test-other");
+    await service.stop();
+    await waitForPhase(service, "interrupted");
+
+    await service.send({ threadId, text: "keep model" });
+    expect((await service.readChat({ threadId })).chat.model).toBe("test-other");
+    await service.send({ threadId, model: "test-default", effort: "medium", text: "switch model" });
+    expect((await service.readChat({ threadId })).chat.model).toBe("test-default");
+  });
+});
+
 test("merges streamed items and applies saved chat mutations across pages", async () => {
   await withService(async (service, events, finishSignIn) => {
     await signIn(service, finishSignIn);
@@ -106,6 +126,7 @@ test("merges streamed items and applies saved chat mutations across pages", asyn
     await service.send({ threadId, text: "second" });
     await service.send({ threadId, text: "third" });
     const newest = await service.readChat({ threadId });
+    expect(newest.chat.model).toBe("test-default");
     expect(newest.data.map((turn) => turn.messages[0]?.text)).toEqual(["second", "third"]);
     const older = await service.readChat({ threadId, cursor: newest.nextCursor! });
     expect(older.data[0]?.messages[0]?.text).toBe("first");

@@ -42,6 +42,13 @@ type Methods = {
   "account/login/start": [Extract<LoginAccountParams, { type: "chatgpt" }>, LoginAccountResponse];
   "account/login/cancel": [CancelLoginAccountParams, CancelLoginAccountResponse];
   "account/logout": [undefined, LogoutAccountResponse];
+  "model/list": [
+    { cursor?: string; limit: number; includeHidden: boolean },
+    {
+      data: { model: string; displayName: string; isDefault: boolean; defaultReasoningEffort: string }[];
+      nextCursor: string | null;
+    },
+  ];
   "thread/list": [ThreadListParams, ThreadListResponse];
   "thread/read": [ThreadReadParams, ThreadReadResponse];
   "thread/start": [ThreadStartParams, ThreadStartResponse];

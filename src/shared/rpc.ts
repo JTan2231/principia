@@ -6,6 +6,14 @@ export type ChatSummary = {
   preview: string;
   updatedAt: number;
   historyMode: "legacy" | "paginated";
+  model: string | null;
+};
+
+export type ModelOption = {
+  model: string;
+  displayName: string;
+  isDefault: boolean;
+  defaultReasoningEffort: string;
 };
 
 export type Message = {
@@ -50,9 +58,10 @@ export type AppRequests = {
   login: Request<undefined, void>;
   cancelLogin: Request<undefined, void>;
   logout: Request<undefined, AppState>;
+  listModels: Request<undefined, ModelOption[]>;
   listChats: Request<{ archived: boolean; cursor?: string }, Page<ChatSummary>>;
   readChat: Request<{ threadId: string; cursor?: string }, ChatPage>;
-  send: Request<{ threadId?: string; text: string }, { threadId: string }>;
+  send: Request<{ threadId?: string; text: string; model?: string; effort?: string }, { threadId: string }>;
   stop: Request<undefined, void>;
   renameChat: Request<{ threadId: string; name: string }, void>;
   archiveChat: Request<{ threadId: string }, void>;

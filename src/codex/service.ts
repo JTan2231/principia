@@ -7,6 +7,7 @@ import type {
   ChatTurn,
   Generation,
   Message,
+  ModelOption,
 } from "../shared/rpc";
 import type { ApplyPatchApprovalResponse } from "./generated/ApplyPatchApprovalResponse";
 import type { AgentMessageDeltaNotification } from "./generated/v2/AgentMessageDeltaNotification";
@@ -42,6 +43,7 @@ function summarize(thread: Thread): ChatSummary {
     preview: thread.preview,
     updatedAt: thread.updatedAt,
     historyMode: thread.historyMode,
+    model: thread.model ?? null,
   };
 }
 
@@ -152,6 +154,26 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     });
   }
 
+  async listModels(): Promise<ModelOption[]> {
+    if (this.state.account !== "signedIn") throw new Error("Sign in to load models.");
+    const models: ModelOption[] = [];
+    const visited = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const { data, nextCursor } = await this.transport.request("model/list", {
+        cursor, limit: PAGE_SIZE, includeHidden: false,
+      });
+      for (const { model, displayName, isDefault, defaultReasoningEffort } of data) {
+        models.push({ model, displayName, isDefault, defaultReasoningEffort });
+      }
+      if (!nextCursor) break;
+      if (visited.has(nextCursor)) throw new Error("Codex repeated a model catalog cursor.");
+      visited.add(nextCursor);
+      cursor = nextCursor;
+    } while (cursor);
+    return models;
+  }
+
   async listChats({ archived, cursor }: Params<"listChats">) {
     const { data, nextCursor } = await this.transport.request("thread/list", {
       archived,
@@ -175,7 +197,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     return { chat: summarize(thread), data: [...data].reverse().map(displayTurn), nextCursor };
   }
 
-  async send({ threadId, text }: Params<"send">) {
+  async send({ threadId, text, model, effort }: Params<"send">) {
     return this.mutate(async () => {
       if (this.state.account !== "signedIn") throw new Error("Sign in before sending a message.");
       if (!text.trim()) throw new Error("Enter a message.");
@@ -190,10 +212,11 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
       } });
 
       try {
+        const turnModel = threadId ? model : undefined;
         if (threadId) {
           if (!this.fresh.has(threadId)) await this.resumeIdle(threadId);
         } else {
-          threadId = await this.startEmpty();
+          threadId = await this.startEmpty(model);
           this.patchGeneration({ threadId });
         }
         if (this.state.generation?.phase === "stopping") {
@@ -203,6 +226,8 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
         }
         const { turn } = await this.transport.request("turn/start", {
           threadId,
+          model: turnModel,
+          effort: turnModel ? effort : undefined,
           clientUserMessageId: clientId,
           input: [{ type: "text", text, text_elements: [] }],
         });
@@ -361,8 +386,9 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     }
   }
 
-  private async startEmpty(): Promise<string> {
+  private async startEmpty(model?: string): Promise<string> {
     const { thread } = await this.transport.request("thread/start", {
+      model,
       cwd: this.options.cwd,
       ephemeral: false,
       sandbox: "read-only",

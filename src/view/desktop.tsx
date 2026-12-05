@@ -22,6 +22,7 @@ const bridge: AppBridge = {
   login: () => rpc.request.login(),
   cancelLogin: () => rpc.request.cancelLogin(),
   logout: () => rpc.request.logout(),
+  listModels: () => rpc.request.listModels(),
   listChats: (params) => rpc.request.listChats(params),
   readChat: (params) => rpc.request.readChat(params),
   send: (params) => rpc.request.send(params),

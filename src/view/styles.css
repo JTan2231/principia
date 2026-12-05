@@ -23,11 +23,11 @@
 *, *::before, *::after { box-sizing: border-box; }
 
 body { margin: 0; min-width: 280px; }
-button, input, textarea { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; }
 button, input, textarea { -webkit-tap-highlight-color: transparent; }
-button:focus-visible, input:focus-visible, textarea:focus-visible {
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
@@ -470,6 +470,23 @@ p, h1, h2 { margin: 0; }
 .composer textarea:focus-visible { outline: none; }
 .composer-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 
+.model-picker {
+  min-width: 0;
+  max-width: min(220px, 100%);
+  min-height: 33px;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  background: #faf7fc;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.model-picker:enabled { cursor: pointer; }
+.model-picker:enabled:hover { background: #f0ebf6; }
+.model-picker:disabled { color: var(--quiet); }
+
 .keyboard-hint {
   display: flex;
   align-items: center;
@@ -478,6 +495,8 @@ p, h1, h2 { margin: 0; }
   color: var(--quiet);
   font-size: 11px;
 }
+
+.model-picker + .keyboard-hint, .model-retry + .keyboard-hint { margin-left: auto; white-space: nowrap; }
 
 kbd {
   padding: 2px 4px;
@@ -491,6 +510,7 @@ kbd {
 
 .send-button {
   display: grid;
+  flex: none;
   place-items: center;
   width: 37px;
   height: 37px;
@@ -595,6 +615,7 @@ kbd {
   .composer-area, .start-stage .composer-area, .transcript-content { width: min(100% - 28px, 708px); }
   .workspace-header { padding: 0 15px; }
   .workspace-notice { margin-left: 14px; margin-right: 14px; }
+  .model-picker + .keyboard-hint, .model-retry + .keyboard-hint { display: none; }
 }
 
 @media (max-width: 540px) {

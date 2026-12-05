@@ -92,6 +92,7 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
       login: () => codex().login(),
       cancelLogin: () => codex().cancelLogin(),
       logout: () => codex().logout(),
+      listModels: () => codex().listModels(),
       listChats: (params) => {
         if (typeof params.archived !== "boolean") throw new Error("Select a history list.");
         validatePage(params.cursor);
@@ -104,6 +105,8 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
       },
       send: (params) => {
         if (params.threadId !== undefined) validateThread({ threadId: params.threadId });
+        if (params.model !== undefined) text(params.model, "model", 256);
+        if (params.effort !== undefined) text(params.effort, "reasoning effort", 64);
         text(params.text, "message", 65_536);
         return codex().send(params);
       },

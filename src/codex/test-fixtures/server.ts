@@ -10,6 +10,7 @@ type Thread = {
   preview: string;
   updatedAt: number;
   historyMode: string;
+  model: string;
   archived: boolean;
   turns: Turn[];
   status: { type: "idle" | "active" };
@@ -27,9 +28,9 @@ try {
 const save = () => writeFileSync(path, JSON.stringify(state));
 const write = (message: object) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const notify = (method: string, params: object) => write({ method, params });
-const newThread = (): Thread => ({
+const newThread = (model = "test-default"): Thread => ({
   id: crypto.randomUUID(), name: null, preview: "", updatedAt: Date.now() / 1_000,
-  historyMode: "paginated", archived: false, turns: [], status: { type: "idle" },
+  historyMode: "paginated", model, archived: false, turns: [], status: { type: "idle" },
 });
 let initialized = false;
 let verifyClientResponses = new Set<number>();
@@ -113,13 +114,25 @@ lines.on("line", (line) => {
       reply({});
       notify("account/updated", { authMode: null, planType: null, reason: null });
       break;
+    case "model/list": {
+      const models = [
+        { id: "default-entry", model: "test-default", displayName: "Test Default", isDefault: true, defaultReasoningEffort: "medium", hidden: false },
+        { id: "other-entry", model: "test-other", displayName: "Test Other", isDefault: false, defaultReasoningEffort: "high", hidden: false },
+      ];
+      if (params.includeHidden) {
+        models.push({ id: "hidden-entry", model: "test-hidden", displayName: "Test Hidden", isDefault: false, defaultReasoningEffort: "low", hidden: true });
+      }
+      const index = Number(params.cursor ?? 0);
+      reply({ data: models.slice(index, index + 1), nextCursor: index + 1 < models.length ? String(index + 1) : null });
+      break;
+    }
     case "thread/list":
       if (!params.sourceKinds.includes("vscode") || params.modelProviders.length !== 0) process.exit(6);
       reply({ data: Object.values(state.threads).filter((item) => item.archived === params.archived && item.turns.length), nextCursor: null });
       break;
     case "thread/start": {
       if (params.sandbox !== "read-only" || params.approvalPolicy !== "never") process.exit(7);
-      const fresh = newThread();
+      const fresh = newThread(params.model);
       state.threads[fresh.id] = fresh;
       notify("thread/started", { thread: fresh });
       reply({ thread: fresh });
@@ -147,7 +160,7 @@ lines.on("line", (line) => {
       break;
     case "thread/fork": {
       const cutoff = thread.turns.findIndex((turn) => turn.id === params.lastTurnId);
-      const fork = { ...newThread(), turns: thread.turns.slice(0, cutoff + 1) };
+      const fork = { ...newThread(thread.model), turns: thread.turns.slice(0, cutoff + 1) };
       state.threads[fork.id] = fork;
       reply({ thread: fork });
       break;
@@ -162,6 +175,12 @@ lines.on("line", (line) => {
       break;
     case "turn/start": {
       const text: string = params.input[0].text;
+      const expectedEffort = text === "switch model" ? "medium" : undefined;
+      if (params.effort !== expectedEffort) {
+        write({ id, error: { code: -32602, message: "Unexpected reasoning effort in turn/start" } });
+        break;
+      }
+      thread.model = params.model ?? thread.model;
       const user: Item = { id: crypto.randomUUID(), type: "userMessage", clientId: params.clientUserMessageId, content: params.input };
       const assistant: Item = { id: crypto.randomUUID(), type: "agentMessage", text: "Final 🟢" };
       const turn: Turn = { id: crypto.randomUUID(), items: [user], status: "inProgress", error: null };
