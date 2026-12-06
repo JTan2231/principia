@@ -1,7 +1,7 @@
 # Principia build and CI
 
-The build tooling packages Principia for Apple silicon Macs. This repository
-uses Telete to check committed source and install a verified local build.
+The build tooling packages Principia for Apple silicon Macs. Telete checks
+committed changes, merges them into local `master`, and installs the app.
 
 From the repository root, submit a committed change and follow the job.
 

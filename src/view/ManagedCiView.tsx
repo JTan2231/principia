@@ -46,6 +46,10 @@ function JobDetails({ job, fallbackCommit }: { job: ManagedCiJob; fallbackCommit
       {job.resultRef && <><dt>Result ref</dt><dd><code>{job.resultRef}</code></dd></>}
       {job.releaseId && <><dt>Shared release</dt><dd><code>{job.releaseId}</code></dd></>}
       {job.releaseCommit && <><dt>Release commit</dt><dd><code>{job.releaseCommit}</code></dd></>}
+      {job.mergedCommit && <><dt>Merged commit</dt><dd><code>{job.mergedCommit}</code></dd></>}
+      {job.mergeCleanup && job.mergeCleanup.length > 0 && <>
+        <dt>Worktree cleanup</dt><dd>{job.mergeCleanup.map(warning => <div key={warning}>{warning}</div>)}</dd>
+      </>}
       {job.retryId && <><dt>Retry job</dt><dd><code>{job.retryId}</code></dd></>}
       {job.responsibleJob && job.responsibleJob !== job.id && <>
         <dt>Responsible job</dt><dd><code>{job.responsibleJob}</code></dd>

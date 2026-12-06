@@ -4,6 +4,17 @@ set -euo pipefail
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 cd "$repo"
 
+if [[ -n ${TELETE_CONTEXT:-} ]]; then
+    commit=$(git rev-parse HEAD)
+    built_commit=build/.principia-ci-commit
+    # Telete can reuse the submitted commit or compose a new release candidate.
+    if [[ ${1:-} == --prepare-installation && -f $built_commit &&
+        $(cat "$built_commit") == "$commit" && -d build/dev-macos-arm64/Principia-dev.app ]]; then
+        exit 0
+    fi
+    rm -f -- "$built_commit"
+fi
+
 shellcheck ci.sh ci/*.sh scripts/*.sh
 bun_version=$(jq -er '.packageManager | capture("^bun@(?<version>[0-9]+\\.[0-9]+\\.[0-9]+)$").version' package.json)
 if [[ $(bun --version 2>/dev/null || true) != "$bun_version" ]]; then
@@ -51,3 +62,6 @@ else
 fi
 
 bun run build
+if [[ -n ${TELETE_CONTEXT:-} ]]; then
+    printf '%s\n' "$commit" > "$built_commit"
+fi
