@@ -1,14 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ChatSummary, NewChatDefaults } from "../shared/rpc";
-import type { useWorkspaceConnection } from "./use-workspace-connection";
-
-export type SelectedChat = { id: string; archived: boolean; summary?: ChatSummary; projectId?: string | null };
-
-type DraftSubmission = { clientId: string; projectId?: string; pending: boolean };
-
-export function newDraftKey(projectId?: string | null) {
-  return projectId ? `project:${projectId}` : "";
-}
+import type { ActivityMessage, NewChatDefaults } from "../shared/rpc";
+import { upsertLateActivity } from "./conversation";
+import type { LateActivity } from "./conversation";
+import { useNavigation } from "./use-navigation";
 
 export function useWorkspaceViewport() {
   const [following, setFollowing] = useState(true);
@@ -98,58 +92,35 @@ function useChatMenu() {
 }
 
 export function useWorkspaceNavigation(
-  connection: ReturnType<typeof useWorkspaceConnection>,
   viewport: ReturnType<typeof useWorkspaceViewport>,
   setActionError: (error: string | null) => void,
 ) {
-  const { setCurrentSelection, clearLateActivity } = connection;
   const { composer, resetViewport } = viewport;
-  const [archived, setArchived] = useState(false);
-  const [selected, setSelected] = useState<SelectedChat | null>(null);
-  const [recoveredOptions, setRecoveredOptions] = useState<NewChatDefaults>();
-  const [newProjectId, setNewProjectId] = useState<string>();
-  const [draftSubmission, setDraftSubmission] = useState<DraftSubmission | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const currentDraftSubmission = useRef<string | null>(null);
-
-  const recordDraftSubmission = useCallback((submission: DraftSubmission | null) => {
-    currentDraftSubmission.current = submission?.clientId ?? null;
-    setDraftSubmission(submission);
-  }, []);
-
-  const isCurrentSubmission = useCallback((clientId: string) => currentDraftSubmission.current === clientId, []);
-
+  const [lateActivity, setLateActivity] = useState<LateActivity>(() => new Map());
   const menu = useChatMenu();
   const { hideMenu } = menu;
-
-  const selectChat = useCallback((next: SelectedChat | null, nextProjectId?: string, recovery?: NewChatDefaults) => {
-    setCurrentSelection(next?.id ?? newDraftKey(nextProjectId));
+  const resetView = useCallback(() => {
     resetViewport();
-    clearLateActivity();
-    setSelected(next);
-    setNewProjectId(nextProjectId);
-    setRecoveredOptions(recovery);
-    recordDraftSubmission(null);
+    setLateActivity(new Map());
     hideMenu();
     setSidebarOpen(false);
     setActionError(null);
-  }, [clearLateActivity, hideMenu, recordDraftSubmission, resetViewport, setActionError, setCurrentSelection]);
+  }, [hideMenu, resetViewport, setActionError]);
+  const navigation = useNavigation(resetView);
+  const { openComposer } = navigation;
+
+  const recordLateActivity = useCallback((turnId: string, message: ActivityMessage) => {
+    setLateActivity(previous => upsertLateActivity(previous, turnId, message));
+  }, []);
 
   function newChat(folderId?: string, recovery?: NewChatDefaults) {
-    setArchived(false);
-    selectChat(null, folderId, recovery);
+    openComposer(folderId, recovery);
     globalThis.requestAnimationFrame(() => composer.current?.focus());
   }
 
-  function changeHistory(value: boolean) {
-    if (archived === value) return;
-    setArchived(value);
-    selectChat(null);
-  }
-
   return {
-    archived, setArchived, selected, selectedId: selected?.id, selectChat, newProjectId, newChat, changeHistory,
-    recoveredOptions, setRecoveredOptions, draftSubmission, recordDraftSubmission, isCurrentSubmission,
-    sidebarOpen, setSidebarOpen, menu, draftKey: selected?.id ?? newDraftKey(newProjectId),
+    ...navigation, selectedId: navigation.selected?.id, newChat, sidebarOpen, setSidebarOpen, menu,
+    lateActivity, recordLateActivity,
   };
 }

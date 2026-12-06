@@ -5,7 +5,7 @@ import { Icon } from "./Icon";
 import { Markdown } from "./Markdown";
 import type { ChatConfirmation } from "./chat-commands";
 import type { ChatWorkspace } from "./use-chat-workspace";
-import { newDraftKey } from "./use-workspace-navigation";
+import { newDraftKey } from "./use-navigation";
 
 type TranscriptProps = {
   workspace: ChatWorkspace;

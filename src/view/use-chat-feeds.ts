@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import type { AppBridge, ChatPage, ChatSummary, Page, ProjectFolder } from "../shared/rpc";
 import { useFeed } from "./feed";
-import { generationFor } from "./use-workspace-connection";
+import { generationFor } from "./conversation";
 import type { useWorkspaceConnection } from "./use-workspace-connection";
 import type { useWorkspaceNavigation } from "./use-workspace-navigation";
 
@@ -34,7 +34,7 @@ export function useChatFeeds(
   navigation: ReturnType<typeof useWorkspaceNavigation>,
 ) {
   const { appState, generations, ready, revision, projectRevision, chatRevision } = connection;
-  const { archived, selected, selectedId, newProjectId, draftSubmission } = navigation;
+  const { archived, selected, selectedId, composerProjectId, submission } = navigation;
   const readHistory = useCallback((cursor?: string) => bridge.listChats({ archived, cursor }), [archived, bridge]);
   const readProjects = useCallback(() => bridge.listProjects(), [bridge]);
   const readChat = useCallback(async (cursor?: string) => {
@@ -51,18 +51,18 @@ export function useChatFeeds(
   const foldersById = new Map(folders.map(folder => [folder.id, folder]));
 
   const grouping = groupProjectChats(chats, foldersById, archived);
-  const draftGeneration = draftSubmission ? generationFor(appState, draftSubmission.clientId) ?? null : null;
+  const draftGeneration = submission ? generationFor(appState, submission.clientId) ?? null : null;
   const live = selectedId ? generations.find(generation => generation.threadId === selectedId) ?? null : draftGeneration;
   const page = chat.pages.at(0);
   const activeChat = page?.chat ?? (selectedId ? listedChats.get(selectedId) ?? selected?.summary ?? live?.chat : undefined);
-  const projectId = selected ? (activeChat ? activeChat.projectId : selected.projectId) : newProjectId;
+  const projectId = selected ? (activeChat ? activeChat.projectId : selected.projectId) : composerProjectId;
   const project = projectId ? foldersById.get(projectId) : undefined;
   const ashtray = live?.ashtray ?? page?.ashtray;
   const implementationId = ashtray?.implementationClientIds?.at(-1);
 
 
   return {
-    history, projects, chat, chats, folders, ...grouping, live, draftGeneration, page, activeChat, projectId, project, ashtray, implementationId,
+    history, projects, chat, chats, folders, ...grouping, live, page, activeChat, projectId, project, ashtray, implementationId,
     historyCursor: history.pages.at(-1)?.nextCursor, chatCursor: chat.pages.at(-1)?.nextCursor,
   };
 }

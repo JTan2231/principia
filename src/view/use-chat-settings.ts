@@ -21,7 +21,7 @@ type SettingsInput = {
   activeChat?: ChatSummary;
   ashtrayPermissions?: PermissionMode;
   recoveredOptions?: NewChatDefaults;
-  setRecoveredOptions: (options: NewChatDefaults) => void;
+  updateRecoveredOptions: (changes: NewChatDefaults) => void;
 };
 
 function isPermissionMode(value: string): value is PermissionMode {
@@ -139,7 +139,7 @@ function resolveEffort({
 }
 
 export function useChatSettings({
-  bridge, account, ready, signedIn, selectedId, activeChat, ashtrayPermissions, recoveredOptions, setRecoveredOptions,
+  bridge, account, ready, signedIn, selectedId, activeChat, ashtrayPermissions, recoveredOptions, updateRecoveredOptions,
 }: SettingsInput) {
   const { newChatDefaults, defaultsError, saveDefaults, retryDefaults } = useNewChatDefaults(bridge);
   const { modelCatalog, retryModels } = useModelCatalog(bridge, ready, signedIn);
@@ -175,11 +175,11 @@ export function useChatSettings({
     if (selectedId) {
       setOptions(selectedId, { ...options, ...changes });
     } else if (recoveredOptions) {
-      setRecoveredOptions({ ...recoveredOptions, ...changes });
+      updateRecoveredOptions(changes);
     } else if (newChatDefaults) {
       saveDefaults({ ...newChatDefaults, ...changes });
     }
-  }, [newChatDefaults, options, recoveredOptions, saveDefaults, selectedId, setOptions, setRecoveredOptions]);
+  }, [newChatDefaults, options, recoveredOptions, saveDefaults, selectedId, setOptions, updateRecoveredOptions]);
 
   const choosePermissions = useCallback((value: string) => {
     if (isPermissionMode(value)) updateChatSettings({ permissions: value });

@@ -1,4 +1,4 @@
-import type { ActivityMessage, ChatPage, ChatSummary, ChatTurn, Generation, Message } from "../shared/rpc";
+import type { ActivityMessage, AppState, ChatPage, ChatSummary, ChatTurn, Generation, Message } from "../shared/rpc";
 import type { RevisionControls } from "./ashtray-review";
 
 const generationStatus: Record<Generation["phase"], ChatTurn["status"]> = {
@@ -11,6 +11,10 @@ const generationStatus: Record<Generation["phase"], ChatTurn["status"]> = {
   stopping: "inProgress",
   saving: "inProgress",
 };
+
+export function generationFor(state: AppState, clientId: string) {
+  return Object.hasOwn(state.generations, clientId) ? state.generations[clientId] : undefined;
+}
 
 function mergeSettledActivity(existing: Message[], live: Message[]): Message[] {
   const savedIds = new Set(existing.map(message => message.clientId ?? message.id));

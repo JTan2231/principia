@@ -10,7 +10,7 @@ import type { useWorkspaceNavigation } from "./use-workspace-navigation";
 type SidebarProps = {
   connection: Pick<ReturnType<typeof useWorkspaceConnection>, "appState" | "online" | "ready">;
   navigation: Pick<ReturnType<typeof useWorkspaceNavigation>,
-    "archived" | "changeHistory" | "newChat" | "selectChat" | "selectedId" | "sidebarOpen" | "setSidebarOpen">;
+    "archived" | "changeHistory" | "newChat" | "openChat" | "selectedId" | "sidebarOpen" | "setSidebarOpen">;
   feeds: Pick<ReturnType<typeof useChatFeeds>,
     "chats" | "folders" | "history" | "historyCursor" | "otherChats" | "projectChats" | "projectId" | "projects">;
   ciAttention: ReadonlySet<string>;
@@ -39,7 +39,7 @@ function ChatLinks({ items, navigation, ciAttention }: {
   ciAttention: ReadonlySet<string>;
 }) {
   if (items.length === 0) return null;
-  const { archived, selectChat, selectedId } = navigation;
+  const { archived, openChat, selectedId } = navigation;
   return <ul>
     {items.map(item => {
       const title = displayName(item);
@@ -48,7 +48,7 @@ function ChatLinks({ items, navigation, ciAttention }: {
       return <li key={item.id}>
         <button type="button" aria-current={item.id === selectedId ? "true" : undefined}
           className="chat-link" title={title}
-          onClick={() => selectChat({ id: item.id, archived, summary: item })}>
+          onClick={() => openChat({ id: item.id, archived, summary: item })}>
           <Icon name={item.type === "ashtray" ? "matrix" : archived ? "archive" : "message"} size={17} />
           <span className="chat-link-title"><ChatTitle chat={item} /></span>
           {ciAttention.has(item.id) && <span className="chat-ci-attention ci-attention" title="CI needs attention">

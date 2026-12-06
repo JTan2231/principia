@@ -1,8 +1,8 @@
 import { useCallback, useState } from "react";
 import type { AppBridge } from "../shared/rpc";
+import { generationFor } from "./conversation";
 import { messageFor } from "./feed";
 import type { useChatSettings } from "./use-chat-settings";
-import { generationFor } from "./use-workspace-connection";
 import type { useWorkspaceConnection } from "./use-workspace-connection";
 import type { useWorkspaceActions } from "./use-workspace-actions";
 import type { useWorkspaceNavigation } from "./use-workspace-navigation";
@@ -47,7 +47,7 @@ export function useChatDelivery(
   setOptions: ReturnType<typeof useChatSettings>["setOptions"],
 ) {
   const { latestApp, refresh } = connection;
-  const { isCurrentSubmission, recordDraftSubmission, selectChat } = navigation;
+  const { startFirstSend, resolveFirstSend, failFirstSend } = navigation;
   const { setActionError } = actions;
   const [drafts, setDrafts] = useState<Partial<Record<string, string>>>({});
   const [approvalComments, setApprovalComments] = useState(() => new Map<string, string>());
@@ -72,24 +72,19 @@ export function useChatDelivery(
   }, []);
 
   async function sendMessage(params: Parameters<AppBridge["send"]>[0], key: string) {
-    const { threadId, projectId: folderId, text, model, effort, permissions } = params;
+    const { threadId, text, model, effort, permissions } = params;
     const clientId = globalThis.crypto.getRandomValues(new Uint32Array(4)).join("-");
-    const submission = { clientId, projectId: folderId, pending: true };
+    if (!threadId && !startFirstSend(clientId, key)) return;
     setActionError(null);
     if (threadId) {
       setResponseError(threadId);
       setSending(threadId, true);
-    } else {
-      recordDraftSubmission(submission);
     }
     setDrafts(previous => previous[key] === text ? { ...previous, [key]: "" } : previous);
     try {
       const result = await bridge.send({ ...params, clientId });
-      if (!threadId && isCurrentSubmission(clientId)) {
-        selectChat({
-          id: result.threadId, archived: false, projectId: folderId,
-          summary: generationFor(latestApp.current, clientId)?.chat,
-        });
+      if (!threadId) {
+        resolveFirstSend(clientId, result.threadId, generationFor(latestApp.current, clientId)?.chat);
       }
       refresh(result.threadId);
     } catch (error) {
@@ -101,14 +96,12 @@ export function useChatDelivery(
       if (targetId) {
         if (!threadId) {
           setOptions(targetId, { model, effort, permissions });
-          if (isCurrentSubmission(clientId)) {
-            selectChat({ id: targetId, archived: false, summary: generation?.chat, projectId: folderId });
-          }
+          resolveFirstSend(clientId, targetId, generation?.chat);
+          refresh(targetId);
         }
         if (!generation?.error) setResponseError(targetId, message);
-      } else if (isCurrentSubmission(clientId)) {
-        recordDraftSubmission(generation ? { ...submission, pending: false } : null);
-        if (!generation?.error) setActionError(message);
+      } else if (failFirstSend(clientId, generation !== undefined) && !generation?.error) {
+        setActionError(message);
       }
     } finally {
       if (threadId) setSending(threadId, false);
