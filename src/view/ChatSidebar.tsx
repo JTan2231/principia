@@ -1,0 +1,156 @@
+import type { ChatSummary } from "../shared/rpc";
+import { ChatTitle } from "./ChatTitle";
+import { displayName } from "./conversation";
+import { Icon } from "./Icon";
+import type { useChatFeeds } from "./use-chat-feeds";
+import type { useWorkspaceConnection } from "./use-workspace-connection";
+import type { useWorkspaceNavigation } from "./use-workspace-navigation";
+
+type SidebarProps = {
+  connection: Pick<ReturnType<typeof useWorkspaceConnection>, "appState" | "online" | "ready">;
+  navigation: Pick<ReturnType<typeof useWorkspaceNavigation>,
+    "archived" | "changeHistory" | "newChat" | "selectChat" | "selectedId" | "sidebarOpen" | "setSidebarOpen">;
+  feeds: Pick<ReturnType<typeof useChatFeeds>,
+    "chats" | "folders" | "history" | "historyCursor" | "otherChats" | "projectChats" | "projectId" | "projects">;
+  ciAttention: ReadonlySet<string>;
+  busy: boolean;
+  anyGenerating: boolean;
+  statusText: string;
+  accountAction: () => void;
+  addProjectFolder: () => void;
+  openGuidelines: () => void;
+};
+
+type HistoryProps = Pick<SidebarProps, "navigation" | "feeds" | "ciAttention" | "busy" | "addProjectFolder"> & {
+  ready: boolean;
+};
+
+const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+const noChats: readonly ChatSummary[] = [];
+
+function ChatLinks({ items, navigation, ciAttention }: {
+  items: readonly ChatSummary[];
+  navigation: SidebarProps["navigation"];
+  ciAttention: ReadonlySet<string>;
+}) {
+  if (items.length === 0) return null;
+  const { archived, selectChat, selectedId } = navigation;
+  return <ul>
+    {items.map(item => {
+      const title = displayName(item);
+      const date = item.updatedAt > 0 ? new Date(item.updatedAt * 1000) : null;
+      const validDate = date && Number.isFinite(date.getTime()) ? date : null;
+      return <li key={item.id}>
+        <button type="button" aria-current={item.id === selectedId ? "true" : undefined}
+          className="chat-link" title={title}
+          onClick={() => selectChat({ id: item.id, archived, summary: item })}>
+          <Icon name={item.type === "ashtray" ? "matrix" : archived ? "archive" : "message"} size={17} />
+          <span className="chat-link-title"><ChatTitle chat={item} /></span>
+          {ciAttention.has(item.id) && <span className="chat-ci-attention ci-attention" title="CI needs attention">
+            <Icon name="alert" size={14} />
+            <span className="visually-hidden">CI needs attention</span>
+          </span>}
+          {validDate && <time dateTime={validDate.toISOString()} title={fullDate.format(validDate)}>
+            {shortDate.format(validDate)}
+          </time>}
+        </button>
+      </li>;
+    })}
+  </ul>;
+}
+
+function ProjectHistory({ navigation, feeds, ciAttention, ready, busy, addProjectFolder }: HistoryProps) {
+  const { folders, projectChats, projectId, projects } = feeds;
+  return <section className="projects" aria-labelledby="projects-heading" aria-busy={projects.busy}>
+    <div className="projects-heading">
+      <h2 id="projects-heading">Projects</h2>
+      <button type="button" className="project-add text-button" aria-label="Add project folder"
+        onClick={addProjectFolder} disabled={!ready || busy}>
+        <Icon name="plus" size={14} />Add folder
+      </button>
+    </div>
+    {folders.map(folder => <section className="project-group" key={folder.id} aria-label={folder.name}>
+      <div className={`project-heading${folder.id === projectId ? " active-project" : ""}`}>
+        <span className="project-name" title={folder.path}><Icon name="folder" size={17} /><span>{folder.name}</span></span>
+        <button type="button" className="icon-button project-new-chat"
+          aria-label={`New chat in ${folder.name}`} title={`New chat in ${folder.path}`}
+          onClick={() => navigation.newChat(folder.id)}>
+          <Icon name="plus" size={16} />
+        </button>
+      </div>
+      <ChatLinks items={projectChats.get(folder.id) ?? noChats} navigation={navigation} ciAttention={ciAttention} />
+    </section>)}
+    {projects.error && <div className="sidebar-note" role="alert">
+      <p>{projects.error}</p>
+      <button type="button" className="text-button" onClick={() => { void projects.load(); }}>Retry loading projects</button>
+    </div>}
+  </section>;
+}
+
+function HistoryList({ navigation, feeds, ciAttention, ready, busy, addProjectFolder }: HistoryProps) {
+  const { archived } = navigation;
+  const { history, historyCursor, chats, otherChats } = feeds;
+  return <div className="history-list" aria-busy={history.busy}>
+    {!archived && <ProjectHistory navigation={navigation} feeds={feeds} ciAttention={ciAttention}
+      ready={ready} busy={busy} addProjectFolder={addProjectFolder} />}
+    <ChatLinks items={otherChats} navigation={navigation} ciAttention={ciAttention} />
+    {history.busy && chats.length === 0 && <output className="sidebar-note loading-chats">Loading chats…</output>}
+    {ready && !history.busy && !history.error && chats.length === 0 &&
+      <p className="sidebar-note">{archived ? "No archived chats" : "No saved chats"}</p>}
+    {history.error && <div className="sidebar-note" role="alert">
+      <p>{history.error}</p>
+      <button type="button" className="text-button" onClick={() => { void history.load(); }}>Retry</button>
+    </div>}
+    {historyCursor && <button className="load-history text-button" type="button" disabled={history.busy || !ready}
+      onClick={() => { void history.load(historyCursor); }}>{history.busy ? "Loading…" : "Load more chats"}</button>}
+  </div>;
+}
+
+export function ChatSidebar({
+  connection, navigation, feeds, ciAttention, busy, anyGenerating, statusText, accountAction, addProjectFolder, openGuidelines,
+}: SidebarProps) {
+  const { appState, ready, online } = connection;
+  const { archived, changeHistory, newChat, sidebarOpen, setSidebarOpen } = navigation;
+  return <>
+    {sidebarOpen && <button type="button" className="sidebar-scrim" aria-label="Close history" onClick={() => setSidebarOpen(false)} />}
+    <aside className={`sidebar${sidebarOpen ? " sidebar-open" : ""}`} aria-label="Chat history">
+      <div className="sidebar-header">
+        <div className="brand">
+          <span className="brand-mark"><Icon name="brand" size={20} /></span>
+          <span>Principia</span>
+        </div>
+        <button className="new-chat-button" type="button" onClick={() => newChat()}>
+          <Icon name="plus" size={19} />
+          <span>New chat</span>
+        </button>
+      </div>
+
+      <div className="history-heading">
+        <h2>History</h2>
+        <div className="history-modes" aria-label="History filter">
+          <button type="button" aria-pressed={!archived} onClick={() => changeHistory(false)}>Recent</button>
+          <button type="button" aria-pressed={archived} onClick={() => changeHistory(true)}>Archived</button>
+        </div>
+      </div>
+
+      <HistoryList navigation={navigation} feeds={feeds} ciAttention={ciAttention}
+        busy={busy} ready={ready} addProjectFolder={addProjectFolder} />
+
+      <div className="sidebar-footer">
+        <button type="button" className="chat-link sidebar-guidelines" aria-haspopup="dialog" onClick={openGuidelines}>
+          <Icon name="matrix" size={17} />Ashtray guidelines
+        </button>
+        <button className="account-button" type="button" onClick={accountAction}
+          aria-label={appState.account === "signedIn" && online ? "Codex account" : statusText}
+          disabled={appState.connection === "connecting" || busy || (ready && anyGenerating)}>
+          <span className="account-icon"><Icon name="account" size={17} /></span>
+          <span className="account-label"><strong>Codex</strong>
+            <span><i className={`status-dot ${ready && appState.account === "signedIn" ? "connected" : ""}`} />{statusText}</span>
+          </span>
+          <Icon name="chevron" size={15} />
+        </button>
+      </div>
+    </aside>
+  </>;
+}

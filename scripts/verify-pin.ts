@@ -10,6 +10,6 @@ try {
     directory === undefined && isMissingFile(error)
       ? "The pinned Codex package is missing. Run bun run codex:prepare."
       : error instanceof Error ? error.message : "The Codex package could not be verified.";
-  console.error(message);
+  process.stderr.write(`${message}\n`);
   process.exitCode = 1;
 }

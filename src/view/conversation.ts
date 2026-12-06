@@ -1,4 +1,4 @@
-import type { ActivityMessage, ChatPage, ChatTurn, Generation, Message } from "../shared/rpc";
+import type { ActivityMessage, ChatPage, ChatSummary, ChatTurn, Generation, Message } from "../shared/rpc";
 import type { RevisionControls } from "./ashtray-review";
 
 const generationStatus: Record<Generation["phase"], ChatTurn["status"]> = {
@@ -101,4 +101,11 @@ export function currentActivity({ live, generating, ashtray, implementing, revie
   if (implementing) return "Implementing changes…";
   if (ashtray) return "Drafting changes…";
   return live?.phase === "running" ? "Working…" : "Waiting for Codex…";
+}
+
+export function displayName(chat?: ChatSummary) {
+  const name = chat?.name?.trim();
+  if (name) return name;
+  const preview = chat?.preview.trim();
+  return preview === undefined || preview === "" ? "Untitled chat" : preview;
 }
