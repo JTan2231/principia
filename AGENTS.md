@@ -17,6 +17,8 @@ Both commands accept a revision and `--follow`.
 
 Record the job ID and use `./ci.sh status JOB` or `./ci.sh wait JOB` to verify
 completion. A submission receipt confirms that the job entered the queue.
+Check the reported result commit when Telete repairs a job. Use
+`./ci.sh repair JOB REVISION` to continue a job awaiting a committed repair.
 Use a failed job's retained diagnostics to fix the source before submitting
 again. Use `./ci.sh recover JOB` for a blocked job with terminal evidence.
 The primary checkout and its worktrees share one queue in Git's common directory.

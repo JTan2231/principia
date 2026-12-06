@@ -56,4 +56,8 @@ Submit committed source through Telete. A normal job installs dependencies from 
 
 Use the second command to run the same checks and build without installing. Both commands default to `HEAD` and accept a revision after `submit`. Omit `--follow` to submit in the background, then use `./ci.sh status JOB` or `./ci.sh wait JOB` with the returned job ID.
 
+Submissions from a Codex chat with a Codex CLI available get one automatic repair attempt after an ordinary check failure. Codex edits Telete's private checkout, then Telete checks the repair commit and uses it for any requested installation. If the repaired commit fails its checks, use `./ci.sh status JOB` to find the result ref, commit a fix based on it, and run `./ci.sh repair JOB REVISION` to continue the same job.
+
+Background submissions from a Codex chat with `codex queue --resume` support also wake the submitting chat every three minutes while the job can progress. Use `--follow` when you want to observe the job directly.
+
 CI reuses the verified Codex package under `~/Library/Caches/Principia/ci`. Set `PRINCIPIA_CI_CACHE` to the absolute path of another cache directory. Telete builds the app in the job's private checkout.
