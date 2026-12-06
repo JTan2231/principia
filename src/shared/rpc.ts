@@ -1,5 +1,6 @@
 import type { ManagedCiAction, ManagedCiOptions, ManagedCiScope, ManagedCiSummary } from "./managed-ci";
 import type { AshtrayCellComment, AshtrayDraft } from "./ashtray";
+import type { TeleteConfigDocument, TeleteConfigFile, TeleteConfigSaveResult, TeleteDryRun } from "./telete-configuration";
 
 export type TurnStatus = "inProgress" | "completed" | "interrupted" | "failed";
 
@@ -119,7 +120,8 @@ export type AppEvent =
   | { type: "historyChanged"; threadId?: string }
   | { type: "chatActivity"; threadId: string; turnId: string; message: ActivityMessage }
   | { type: "projectsChanged" }
-  | { type: "managedCiChanged"; summary: ManagedCiSummary };
+  | { type: "managedCiChanged"; summary: ManagedCiSummary }
+  | { type: "teleteDryRunChanged"; run: TeleteDryRun };
 
 type Request<Params, Response> = { params: Params; response: Response };
 
@@ -152,6 +154,11 @@ export type AppRequests = {
   respondToApproval: Request<{ id: string; decision: "accept" | "decline" }, void>;
   getManagedCiOptions: Request<{ projectId: string }, ManagedCiOptions | null>;
   listManagedCi: Request<undefined, ManagedCiSummary[]>;
+  listTeleteConfigs: Request<{ projectId: string }, TeleteConfigFile[]>;
+  loadTeleteConfig: Request<{ projectId: string; path: string }, TeleteConfigDocument>;
+  saveTeleteConfig: Request<TeleteConfigDocument & { projectId: string }, TeleteConfigSaveResult>;
+  startTeleteDryRun: Request<{ projectId: string; path: string; source: string; runId: string }, void>;
+  cancelTeleteDryRun: Request<{ runId: string }, void>;
   managedCiAction: Request<{ threadId: string; clientId: string; action: ManagedCiAction; revision?: string }, void>;
   approveAshtrayDraft: Request<{
     threadId: string;

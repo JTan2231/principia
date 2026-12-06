@@ -10,6 +10,8 @@ import { ashtrayChats } from "./ashtray-chats";
 import { ashtrayGuidelines } from "./ashtray-guidelines";
 import { chatPermissions } from "./chat-permissions";
 import { ManagedCi } from "./managed-ci";
+import { listTeleteConfigs, loadTeleteConfig, resolveTeleteConfig, saveTeleteConfig } from "./telete-configuration";
+import { TeleteDryRuns, validateTeleteConfig } from "./telete-dry-run";
 import { teleteRuntime } from "./telete-runtime";
 import { newChatDefaults } from "./new-chat-defaults";
 import { verifyCodexPackage } from "./pin";
@@ -19,10 +21,13 @@ import { prepareProfile } from "./profile";
 const page = "views://main/index.html";
 const defaults = newChatDefaults(Utils.paths.userData);
 const guidelines = ashtrayGuidelines(Utils.paths.userData);
+const bundledTelete = () => teleteRuntime(Utils.paths.userData, resolve(VIEWS_FOLDER, "../telete"));
+const teleteSaves = new Set<Promise<unknown>>();
+const teleteDryRuns = new TeleteDryRuns(bundledTelete, run => publish({ type: "teleteDryRunChanged", run }));
 const managedCi = new ManagedCi(
   Utils.paths.userData,
   summary => publish({ type: "managedCiChanged", summary }),
-  () => teleteRuntime(Utils.paths.userData, resolve(VIEWS_FOLDER, "../telete")),
+  bundledTelete,
 );
 let startup: Promise<AppState> | undefined;
 let service: CodexService | undefined;
@@ -90,6 +95,22 @@ function codex(): CodexService {
 function text(value: unknown, field: string, max: number): asserts value is string {
   if (typeof value !== "string" || !value.trim() || value.length > max) {
     throw new Error(`Enter a valid ${field}.`);
+  }
+}
+
+function teleteProject(projectId: string) {
+  text(projectId, "project ID", 128);
+  return codex().managedCiProjectPath(projectId);
+}
+
+function teleteConfigSource(source: unknown): asserts source is string {
+  if (typeof source !== "string") throw new TypeError("Enter a Telete configuration.");
+}
+
+function teleteRunId(id: unknown): asserts id is string {
+  text(id, "dry run ID", 43);
+  if (!/^[0-9]{1,10}(?:-[0-9]{1,10}){3}$/u.test(id)) {
+    throw new Error("Select a valid dry run.");
   }
 }
 
@@ -233,6 +254,30 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
         return managedCi.options(await codex().managedCiProjectPath(params.projectId));
       },
       listManagedCi: () => managedCi.list(),
+      listTeleteConfigs: async ({ projectId }) => listTeleteConfigs(await teleteProject(projectId)),
+      loadTeleteConfig: async ({ projectId, path }) => {
+        text(path, "configuration path", 4096);
+        return loadTeleteConfig(await teleteProject(projectId), path);
+      },
+      saveTeleteConfig: ({ projectId, path, source, version }) => {
+        text(path, "configuration path", 4096);
+        text(version, "configuration version", 128);
+        teleteConfigSource(source);
+        const save = teleteProject(projectId).then(cwd => saveTeleteConfig(cwd, { path, source, version },
+          async (absolutePath, candidate) => validateTeleteConfig(await bundledTelete(), absolutePath, candidate)));
+        teleteSaves.add(save);
+        return save.finally(() => { teleteSaves.delete(save); });
+      },
+      startTeleteDryRun: ({ projectId, path, source, runId }) => {
+        text(path, "configuration path", 4096);
+        teleteConfigSource(source);
+        teleteRunId(runId);
+        teleteDryRuns.start(runId, source, async () => resolveTeleteConfig(await teleteProject(projectId), path, source));
+      },
+      cancelTeleteDryRun: ({ runId }) => {
+        teleteRunId(runId);
+        teleteDryRuns.cancel(runId);
+      },
       managedCiAction: (params) => {
         if (closing) throw new Error("Principia is closing.");
         validateThread(params);
@@ -351,6 +396,7 @@ Electrobun.events.on("before-quit", (event: ReturnType<typeof Electrobun.events.
   managedCi.close();
   void (async () => {
     try {
+      await Promise.allSettled([teleteDryRuns.close(), ...teleteSaves]);
       await service?.close();
     } finally {
       await Promise.all([defaults.flush(), guidelines.flush()]);

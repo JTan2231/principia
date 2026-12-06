@@ -20,8 +20,10 @@ the draft to follow the job after implementation.
 - [Approve a draft](../ashtray.md#approve-a-draft) to start implementation.
 - [Operate managed CI](operation.md) to follow a job and recover it when it
   needs action.
-- [Configure managed CI](configuration.md) to make workflows available in a
-  project.
+- [Edit and dry-run a Telete configuration](configuration.md#edit-a-telete-configuration)
+  from a project.
+- [Define managed CI workflows](configuration.md#define-a-workflow) to offer
+  workflows for draft approval.
 - [Operate Principia CI](../../../ci/docs/operation.md#use-managed-ci-for-principia)
   for the workflows in this repository.
 

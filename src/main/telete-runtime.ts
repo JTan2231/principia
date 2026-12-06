@@ -10,14 +10,18 @@ export type CommandResult = { stdout: string; stderr: string; error?: Error };
 
 type CommandOptions = { cwd?: string; env?: Record<string, string>; timeout?: number };
 
-export function runCommand(binary: string, args: string[], options: CommandOptions = {}): Promise<CommandResult> {
+export function teleteEnvironment() {
   const home = homedir();
   const path = [Bun.env.PATH, "/opt/homebrew/bin", "/usr/local/bin", join(home, ".local/bin"), join(home, ".cargo/bin")]
     .filter(Boolean).join(delimiter);
+  return { ...Bun.env, PATH: path };
+}
+
+export function runCommand(binary: string, args: string[], options: CommandOptions = {}): Promise<CommandResult> {
   return new Promise(resolve => {
     execFile(binary, args, {
       cwd: options.cwd,
-      env: { ...Bun.env, PATH: path, ...options.env },
+      env: { ...teleteEnvironment(), ...options.env },
       encoding: "utf8",
       maxBuffer: 4 * 1024 * 1024,
       timeout: options.timeout ?? 10_000,

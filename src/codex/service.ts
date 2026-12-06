@@ -177,7 +177,8 @@ function omitGenerations(generations: AppState["generations"], clientIds: string
 
 export class CodexService implements Omit<AppBridge,
   "subscribe" | "addProjectFolder" | "openChatLink" | "getNewChatDefaults" | "setNewChatDefaults" | "getAshtrayGuidelines" | "setAshtrayGuidelines" |
-  "getManagedCiOptions" | "listManagedCi" | "managedCiAction"> {
+  "getManagedCiOptions" | "listManagedCi" | "managedCiAction" |
+  "listTeleteConfigs" | "loadTeleteConfig" | "saveTeleteConfig" | "startTeleteDryRun" | "cancelTeleteDryRun"> {
   private readonly transport: CodexTransport;
   private readonly fresh = new Map<string, FreshChat>();
   private readonly draftSaves = new Map<string, Promise<AshtrayChat>>();

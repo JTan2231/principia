@@ -79,21 +79,30 @@ async function projectScope(repository: string, id: string, value: unknown): Pro
   };
 }
 
-async function project(cwd: string): Promise<{ repository: string; scopes: ProjectScope[] } | null> {
+export async function projectRepository(cwd: string): Promise<string | null> {
   const checkout = await runCommand(git, ["rev-parse", "--show-toplevel"], { cwd });
   if (checkout.error) return null;
-  const repository = await realpath(checkout.stdout.replace(/\n$/u, ""));
+  return realpath(checkout.stdout.replace(/\n$/u, ""));
+}
+
+export async function projectScopes(repository: string): Promise<Record<string, unknown> | null> {
   const descriptor = await readFile(join(repository, "principia-ci.json"), "utf8").catch((error: unknown) => {
     if (!isMissingFile(error)) throw error;
     return null;
   });
-  if (descriptor !== null) {
-    const { scopes } = readObject(descriptor);
-    if (!isJsonObject(scopes) || Object.keys(scopes).length === 0 || Object.keys(scopes).length > 16) {
-      throw new Error("Declare one to sixteen workflow scopes in principia-ci.json.");
-    }
-    return { repository, scopes: await Promise.all(Object.entries(scopes).map(([id, value]) => projectScope(repository, id, value))) };
+  if (descriptor === null) return null;
+  const { scopes } = readObject(descriptor);
+  if (!isJsonObject(scopes) || Object.keys(scopes).length === 0 || Object.keys(scopes).length > 16) {
+    throw new Error("Declare one to sixteen workflow scopes in principia-ci.json.");
   }
+  return scopes;
+}
+
+async function project(cwd: string): Promise<{ repository: string; scopes: ProjectScope[] } | null> {
+  const repository = await projectRepository(cwd);
+  if (!repository) return null;
+  const scopes = await projectScopes(repository);
+  if (scopes) return { repository, scopes: await Promise.all(Object.entries(scopes).map(([id, value]) => projectScope(repository, id, value))) };
   const config = await readFile(join(repository, "telete.json"), "utf8").catch((error: unknown) => {
     if (!isMissingFile(error)) throw error;
     return null;
@@ -125,7 +134,7 @@ export async function readConfig(path: string, common: string): Promise<Record<s
   return normalizeConfig(readObject(await readFile(path, "utf8")), path, common);
 }
 
-async function normalizeConfig(config: Record<string, unknown>, path: string, common: string) {
+export async function normalizeConfig(config: Record<string, unknown>, path: string, common: string) {
   if (typeof config.repo !== "string" || !config.repo || typeof config.state !== "string" || !config.state) {
     throw new Error("Set repo and state in the selected Telete config.");
   }

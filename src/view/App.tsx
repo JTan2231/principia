@@ -13,12 +13,13 @@ import { currentActivity, mergeTurns, upsertLateActivity } from "./conversation"
 import type { LateActivity } from "./conversation";
 import { Markdown, MarkdownPreview } from "./Markdown";
 import ManagedCiView from "./ManagedCiView";
+import TeleteConfigEditor from "./TeleteConfigEditor";
 import { useManagedCi } from "./use-managed-ci";
 import { messageFor, useFeed } from "./feed";
 
 type IconName = "brand" | "plus" | "message" | "matrix" | "archive" | "chevron" | "more" |
   "edit" | "trash" | "restore" | "arrow-up" | "stop" | "branch" | "revert" |
-  "regenerate" | "sidebar" | "close" | "account" | "alert" | "folder";
+  "regenerate" | "sidebar" | "close" | "account" | "alert" | "folder" | "settings";
 
 const iconPaths: Record<IconName, ReactNode> = {
   brand: <><path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4m0-13.4L5.3 18.7"/><circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none"/></>,
@@ -41,6 +42,7 @@ const iconPaths: Record<IconName, ReactNode> = {
   close: <path d="m6 6 12 12M18 6 6 18"/>,
   account: <><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></>,
   alert: <><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5M12 16h.01"/></>,
+  settings: <><path d="M5 6h14M5 12h14M5 18h14"/><path d="M9 4v4m6 2v4m-6 2v4" strokeWidth="3"/></>,
 };
 
 function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
@@ -175,6 +177,60 @@ function confirmationLabels(confirmation: Confirmation | null) {
   return { dialogTitle, actionLabel };
 }
 
+const emptyFolders: ProjectFolder[] = [];
+
+function groupProjectChats(chats: ChatSummary[], foldersById: ReadonlyMap<string, ProjectFolder>, archived: boolean) {
+  const projectChats = new Map<string, ChatSummary[]>();
+  const otherChats: ChatSummary[] = [];
+  for (const item of chats) {
+    if (!archived && item.projectId && foldersById.has(item.projectId)) {
+      const group = projectChats.get(item.projectId) ?? [];
+      group.push(item);
+      projectChats.set(item.projectId, group);
+    } else {
+      otherChats.push(item);
+    }
+  }
+  return { projectChats, otherChats };
+}
+
+function useTeleteEditors() {
+  const [openId, setOpenId] = useState<string>();
+  const [visited, setVisited] = useState(() => new Set<string>());
+  const open = useCallback((projectId: string) => {
+    setVisited(previous => new Set(previous).add(projectId));
+    setOpenId(projectId);
+  }, []);
+  const handleClose = useCallback(() => setOpenId(undefined), []);
+  return { openId, visited, open, handleClose };
+}
+
+function TeleteEditors({ folders, bridge, state, refreshPreview }: {
+  folders: ProjectFolder[];
+  bridge: AppBridge;
+  state: ReturnType<typeof useTeleteEditors>;
+  refreshPreview: () => void;
+}) {
+  return folders.filter(folder => state.visited.has(folder.id)).map(folder => <TeleteConfigEditor
+    key={folder.id} bridge={bridge} project={folder} open={state.openId === folder.id}
+    onClose={state.handleClose} refreshPreview={refreshPreview} />);
+}
+
+function ProjectActions({ folder, openTelete, newChat }: { folder: ProjectFolder; openTelete: (id: string) => void; newChat: (id: string) => void }) {
+  return <div className="project-actions">
+    <button type="button" className="icon-button" aria-haspopup="dialog"
+      aria-label={`Telete configuration for ${folder.name}`} title="Telete configuration"
+      onClick={() => openTelete(folder.id)}>
+      <Icon name="settings" size={16} />
+    </button>
+    <button type="button" className="icon-button"
+      aria-label={`New chat in ${folder.name}`} title={`New chat in ${folder.path}`}
+      onClick={() => newChat(folder.id)}>
+      <Icon name="plus" size={16} />
+    </button>
+  </div>;
+}
+
 export default function App({ bridge }: { bridge: AppBridge }) {
   const [appState, setAppState] = useState<AppState>(initialState);
   const latestApp = useRef(initialState);
@@ -212,6 +268,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [dialogValue, setDialogValue] = useState("");
   const [editingGuidelines, setEditingGuidelines] = useState(false);
+  const telete = useTeleteEditors();
   const [savingGuidelines, setSavingGuidelines] = useState(false);
   const closeGuidelines = useCallback(() => setEditingGuidelines(false), []);
   const [showMenu, setShowMenu] = useState(false);
@@ -330,19 +387,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const pendingChats = archived ? [] : generations.flatMap(({ chat: pendingChat }) =>
     pendingChat && !listedChats.has(pendingChat.id) ? [pendingChat] : []);
   const chats = [...pendingChats, ...listedChats.values()];
-  const folders = projects.pages.at(0) ?? [];
+  const folders = projects.pages.at(0) ?? emptyFolders;
   const foldersById = new Map(folders.map(folder => [folder.id, folder]));
-  const projectChats = new Map<string, ChatSummary[]>();
-  const otherChats: ChatSummary[] = [];
-  for (const item of chats) {
-    if (!archived && item.projectId && foldersById.has(item.projectId)) {
-      const group = projectChats.get(item.projectId) ?? [];
-      group.push(item);
-      projectChats.set(item.projectId, group);
-    } else {
-      otherChats.push(item);
-    }
-  }
+  const { projectChats, otherChats } = groupProjectChats(chats, foldersById, archived);
   const draftGeneration = draftSubmission ? generationFor(appState, draftSubmission.clientId) ?? null : null;
   const live = selectedId ? generations.find(generation => generation.threadId === selectedId) ?? null : draftGeneration;
   const page = chat.pages.at(0);
@@ -511,11 +558,11 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     }
   }, [draftGeneration, draftSubmission, selectChat]);
 
-  function newChat(folderId?: string, recovery?: NewChatDefaults) {
+  const newChat = useCallback((folderId?: string, recovery?: NewChatDefaults) => {
     setArchived(false);
     selectChat(null, folderId, recovery);
     requestAnimationFrame(() => composer.current?.focus());
-  }
+  }, [selectChat]);
 
   function changeHistory(value: boolean) {
     if (archived === value) return;
@@ -925,11 +972,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
           {folders.map(folder => <section className="project-group" key={folder.id} aria-label={folder.name}>
             <div className={`project-heading${folder.id === projectId ? " active-project" : ""}`}>
               <span className="project-name" title={folder.path}><Icon name="folder" size={17} /><span>{folder.name}</span></span>
-              <button type="button" className="icon-button project-new-chat"
-                aria-label={`New chat in ${folder.name}`} title={`New chat in ${folder.path}`}
-                onClick={() => newChat(folder.id)}>
-                <Icon name="plus" size={16} />
-              </button>
+              <ProjectActions folder={folder} openTelete={telete.open} newChat={newChat} />
             </div>
             {renderChatLinks(projectChats.get(folder.id) ?? [])}
           </section>)}
@@ -1201,6 +1244,8 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         </div>}
       </div>
     </main>
+
+    <TeleteEditors folders={folders} bridge={bridge} state={telete} refreshPreview={ci.refreshPreview} />
 
     {editingGuidelines && <AppDialog title="Ashtray guidelines" onCancel={closeGuidelines} busy={savingGuidelines}>
       <AshtrayGuidelinesForm bridge={bridge} busy={savingGuidelines} onBusyChange={setSavingGuidelines}

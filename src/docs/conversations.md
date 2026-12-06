@@ -50,7 +50,8 @@ reopen it or branch it. Make an unavailable folder accessible again before
 you retry the message.
 
 A chat without a project uses the [profile workspace](runtime.md#profile).
-Project folders also support [Ashtray drafts](ashtray.md).
+Project folders also support [Ashtray drafts](ashtray.md) and
+[Telete configuration](managed-ci/configuration.md#edit-a-telete-configuration).
 
 ## Permissions
 
