@@ -211,12 +211,10 @@ export function AshtrayDraftActions({
   const [scopeId, setScopeId] = useState("");
   const scope = ciOptions?.scopes.find(candidate => candidate.id === scopeId) ?? ciOptions?.scopes.at(0);
   if (review.revising) {
-    return <div className="ashtray-revision-status">
-      <output>{revision?.phase === "saving" ? "Saving revised draft…" :
-        review.stopping ? "Stopping revision…" : "Revising draft…"}</output>
-      {review.canStop && <button type="button" className="secondary-button" disabled={review.stopping}
-        onClick={() => { void review.stop(); }}>Stop revision</button>}
-    </div>;
+    return review.canStop ? <div className="ashtray-revision-controls">
+      <button type="button" className="secondary-button" disabled={review.stopping}
+        onClick={() => { void review.stop(); }}>Stop revision</button>
+    </div> : null;
   }
   if (stopThreadId) {
     return <button type="button" className="secondary-button" disabled={stopping}
@@ -248,8 +246,6 @@ export function AshtrayDraftActions({
       Select Ask for Approval or Full Access to implement this draft.
     </p>}
     {review.commentsTooLong && <p role="alert">Cell comments can contain up to 65,536 characters in total.</p>}
-    {revision?.error && <p role="alert">{revision.error}</p>}
-    {revision?.phase === "interrupted" && <output>Revision stopped.</output>}
   </div>;
 }
 

@@ -33,7 +33,9 @@ export type AshtrayChat = {
 
 export type AshtrayRevision = {
   draftName: string;
+  revisionId?: string;
   phase: "sending" | "running" | "stopping" | "saving" | "completed" | "interrupted" | "failed";
+  activity?: ActivityMessage[];
   error?: string;
   canRetrySave?: boolean;
   revisedDraft?: AshtrayDraft;
@@ -62,12 +64,24 @@ export type ModelOption = {
   supportedReasoningEfforts: string[];
 };
 
-export type Message = {
+type MessageContent = {
   id: string;
-  kind: "user" | "assistant" | "activity";
   text: string;
   clientId?: string;
 };
+
+export type ActivityMessage = MessageContent & {
+  kind: "activity";
+  activity: {
+    label: string;
+    runningLabel: string;
+    status: "running" | "completed" | "failed" | "declined" | "interrupted";
+  };
+};
+
+export type Message = ActivityMessage | (MessageContent & (
+  { kind: "user" } | { kind: "assistant"; phase?: "commentary" | "partial_answer" | "final_answer" | null }
+));
 
 export type ChatTurn = {
   id: string;
@@ -103,6 +117,7 @@ export type AppState = {
 export type AppEvent =
   | { type: "state"; state: AppState }
   | { type: "historyChanged"; threadId?: string }
+  | { type: "chatActivity"; threadId: string; turnId: string; message: ActivityMessage }
   | { type: "projectsChanged" }
   | { type: "managedCiChanged"; summary: ManagedCiSummary };
 

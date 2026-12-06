@@ -8,6 +8,9 @@ import type {
 import { useAshtrayReview } from "./ashtray-review";
 import AshtrayDraftView, { AshtrayDraftActions } from "./AshtrayDraftView";
 import AshtrayGuidelinesForm from "./AshtrayGuidelinesForm";
+import { ActivityRow, ActivityStatus, RevisionActivity } from "./ConversationActivity";
+import { currentActivity, mergeTurns, upsertLateActivity } from "./conversation";
+import type { LateActivity } from "./conversation";
 import { Markdown, MarkdownPreview } from "./Markdown";
 import ManagedCiView from "./ManagedCiView";
 import { useManagedCi } from "./use-managed-ci";
@@ -104,17 +107,6 @@ function effortLabel(effort: string) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-const generationStatus: Record<Generation["phase"], ChatTurn["status"]> = {
-  completed: "completed",
-  interrupted: "interrupted",
-  failed: "failed",
-  unknown: "failed",
-  sending: "inProgress",
-  running: "inProgress",
-  stopping: "inProgress",
-  saving: "inProgress",
-};
-
 function isGenerating(generation?: Generation | null) {
   return generation?.phase === "sending" || generation?.phase === "running" ||
     generation?.phase === "stopping" || generation?.phase === "saving";
@@ -136,31 +128,6 @@ function withChatText(previous: Map<string, string>, threadId: string, text?: st
   if (text) next.set(threadId, text);
   else next.delete(threadId);
   return next;
-}
-
-function mergeTurns(pages: ChatPage[], generation: Generation | null): ChatTurn[] {
-  const turns = new Map<string, ChatTurn>();
-  for (const page of pages.toReversed()) {
-    for (const turn of page.data) turns.set(turn.id, turn);
-  }
-
-  if (generation && (generation.turnId || generation.messages.length > 0)) {
-    let id = generation.turnId;
-    if (!id) {
-      const clientId = generation.messages.find(message => message.kind === "user")?.clientId;
-      const saved = clientId ? [...turns.values()].find(turn => turn.messages.some(message => message.clientId === clientId)) : undefined;
-      id = saved?.id ?? "starting";
-    }
-    const status = generationStatus[generation.phase];
-    const existing = turns.get(id);
-    if (!existing || existing.status === "inProgress") {
-      const messages = new Map(existing?.messages.map(message => [message.clientId ?? message.id, message]));
-      for (const message of generation.messages) messages.set(message.clientId ?? message.id, message);
-      turns.set(id, { id, messages: [...messages.values()], status });
-    }
-  }
-
-  return [...turns.values()];
 }
 
 function AppDialog({ title, children, onCancel, busy }: {
@@ -218,6 +185,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const [revision, setRevision] = useState(0);
   const [chatRevision, setChatRevision] = useState(0);
   const [projectRevision, setProjectRevision] = useState(0);
+  const [lateActivity, setLateActivity] = useState<LateActivity>(() => new Map());
   const [archived, setArchived] = useState(false);
   const [selected, setSelected] = useState<SelectedChat | null>(null);
   const [newChatDefaults, setNewChatDefaults] = useState<NewChatDefaults | null>(null);
@@ -279,6 +247,8 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         if (!event.threadId || event.threadId === currentSelection.current) {
           setChatRevision(value => value + 1);
         }
+      } else if (event.type === "chatActivity" && event.threadId === currentSelection.current) {
+        setLateActivity(previous => upsertLateActivity(previous, event.turnId, event.message));
       }
     });
     void bridge.getState().then(state => {
@@ -399,7 +369,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const newChatType: ChatType = newOptions?.type ?? "chat";
   const isAshtray = Boolean(ashtray) || (selected ? activeChat?.type === "ashtray" : newChatType === "ashtray");
   const chatTitle = selected ? displayName(activeChat) : archived ? "Archived chats" : isAshtray ? "New Ashtray draft" : "New chat";
-  const turns = mergeTurns(chat.pages, live);
+  const turns = mergeTurns(chat.pages, live, lateActivity);
+  const activityLabel = currentActivity({ live, generating, ashtray: isAshtray,
+    implementing: Boolean(ashtrayDraft), review: review.controls });
   const historyCursor = history.pages.at(-1)?.nextCursor;
   const chatCursor = chat.pages.at(-1)?.nextCursor;
   const isArchiveLanding = archived && !selected;
@@ -514,13 +486,14 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       el.scrollTop = el.scrollHeight;
     }
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Restore scrolling after changes to the rendered transcript.
-  }, [chat.busy, chat.pages, live, selectedId, sendingDraft]);
+  }, [activityLabel, chat.busy, chat.pages, lateActivity, live, review.controls.revision, selectedId, sendingDraft]);
 
   const selectChat = useCallback((next: SelectedChat | null, nextProjectId?: string, recovery?: NewChatDefaults) => {
     currentSelection.current = next?.id ?? newDraftKey(nextProjectId);
     currentDraftSubmission.current = null;
     scrollToBottom.current = true;
     earlierPosition.current = null;
+    setLateActivity(new Map());
     setFollowing(true);
     setSelected(next);
     setNewProjectId(nextProjectId);
@@ -859,7 +832,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     </ul>;
   }
 
-  const renderTranscriptTurns = () => turns.map((turn) => {
+  const renderTurn = (turn: ChatTurn) => {
     const canChangeTurn = !isAshtray && selected !== null && savedChat && !selected.archived && ready &&
       !generating && !busy && turn.status !== "inProgress" && turn.id !== "starting";
     const revertible = canChangeTurn && activeChat?.historyMode === "paginated";
@@ -867,7 +840,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     const hasResponse = turn.messages.some(message => message.kind === "assistant");
     return <article className="turn" key={turn.id} aria-label="Conversation turn">
       {turn.messages.map(message => message.kind === "activity"
-        ? <Markdown key={message.id} className="message message-activity" text={message.text} openLink={openChatLink} />
+        ? <ActivityRow key={message.id} message={message} />
         : message.kind === "user" ? <div key={message.id} className="message message-user">
           <div className="user-content">
             <div className="message-role">You</div>
@@ -904,7 +877,19 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       {turn.status === "interrupted" && <p className="turn-state">Response stopped</p>}
       {turn.status === "failed" && <p className="turn-state">Response incomplete</p>}
     </article>;
-  });
+  };
+
+  function renderTranscriptTurns() {
+    const entries = turns.map(turn => renderTurn(turn));
+    const displayedRevision = review.controls.revision;
+    if (ashtrayDraft && displayedRevision) {
+      const revisionBefore = turns.findIndex(turn => turn.messages.some(message =>
+        Boolean(message.clientId && ashtray?.implementationClientIds?.includes(message.clientId))));
+      entries.splice(revisionBefore === -1 ? entries.length : revisionBefore, 0,
+        <RevisionActivity key={`revision:${displayedRevision.revisionId ?? displayedRevision.draftName}`} revision={displayedRevision} />);
+    }
+    return entries;
+  }
 
   return <div className="app-shell">
     {sidebarOpen && <button type="button" className="sidebar-scrim" aria-label="Close history" onClick={() => setSidebarOpen(false)} />}
@@ -1170,20 +1155,11 @@ export default function App({ bridge }: { bridge: AppBridge }) {
                     });
                   }}>{busy ? "Saving draft…" : "Retry saving draft"}</button>}
               </div>}
-              {((live !== null && generating) || (sendingDraft && !selected)) && <output className="generation-status">
-                <span className="generation-dot" />
-                {live?.phase === "stopping" ? "Stopping…" :
-                  live?.phase === "saving" ? "Saving Ashtray draft…" :
-                  ashtrayDraft ? "Implementing changes…" :
-                  isAshtray ? "Drafting changes…" :
-                  live?.messages.some(message => message.kind === "assistant") === true ? "Codex is responding…" : "Waiting for Codex…"}
-              </output>}
+              <ActivityStatus label={activityLabel} />
             </div>
           </div>
-          {ashtrayDraft && <output className="visually-hidden">
-            {review.controls.revision?.phase === "completed" ? "Revised draft saved." : ""}
-          </output>}
-          {ashtrayDraft && selectedId && !selected.archived && !implementationComplete && <div className="ashtray-chat-footer">
+          {ashtrayDraft && selectedId && !selected.archived && !implementationComplete &&
+            (!review.revising || review.controls.canStop) && <div className="ashtray-chat-footer">
             <AshtrayDraftActions key={selectedId} threadId={selectedId} review={review.controls} stopThreadId={stopThreadId}
               stopping={live?.phase === "stopping" || stopping} comments={approvalComments.get(selectedId) ?? ""}
               canChooseAccess={canChooseAshtrayAccess} permissions={permissionValue} permissionLabels={permissionLabels}

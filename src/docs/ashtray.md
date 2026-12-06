@@ -48,8 +48,9 @@ shows a change that involves two systems in the cell for that pair.
 Principia keeps cell comments in memory while the app is open. Clear a field to
 remove its comment. Selecting **Revise** sends the current draft and the comments
 in a fork of the original conversation. The fork uses **Read-only** access.
-The source chat shows the revision status. After the new draft saves, Principia
-displays it and clears the submitted comments.
+Follow the [revision activity](conversations.md#follow-codex-activity) in the
+source **Chat log**. After the new draft saves, Principia displays it and
+clears the submitted comments.
 
 Select **Stop revision** to stop an active revision. If a revision stops or
 fails, the current draft and its comments stay available. Keep the app open

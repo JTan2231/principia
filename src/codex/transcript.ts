@@ -1,4 +1,6 @@
 import type { AshtrayChat, ChatSummary, ChatTurn, Message } from "../shared/rpc";
+import { displayActivity, settleActivity, TurnActivity } from "./activity";
+import type { AgentMessage } from "./ashtray";
 import type { Thread } from "./generated/v2/Thread";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
 import type { Turn } from "./generated/v2/Turn";
@@ -19,49 +21,32 @@ export function summarize(thread: Thread, ashtray = false): ChatSummary {
   };
 }
 
-export function displayMessage(item: ThreadItem, implementing = false): Message | undefined {
+type TranscriptMode = "chat" | "drafting" | "implementing";
+
+export function displayMessage(item: ThreadItem, mode: TranscriptMode = "chat"): Message | undefined {
   if (item.type === "agentMessage") {
-    return { id: item.id, kind: "assistant", text: item.text };
+    if (mode === "drafting") return displayActivity(item, true);
+    return { id: item.id, kind: "assistant", text: item.text, phase: item.phase ?? undefined };
   }
   if (item.type === "userMessage") {
     return {
       id: item.id,
       kind: "user",
-      text: implementing ? ASHTRAY_APPROVAL_LABEL :
+      text: mode === "implementing" ? ASHTRAY_APPROVAL_LABEL :
         item.content.flatMap((content) => content.type === "text" ? [content.text] : []).join("\n"),
       ...(item.clientId ? { clientId: item.clientId } : {}),
     };
   }
-  if (implementing && item.type === "commandExecution") {
-    return { id: item.id, kind: "activity", text: activityMarkdown(`Command (${activityStatus(item.status)})`, item.command) };
-  }
-  if (implementing && item.type === "fileChange") {
-    const paths = item.changes.map(change => change.path).join("\n");
-    return { id: item.id, kind: "activity", text: activityMarkdown(`File changes (${activityStatus(item.status)})`, paths) };
-  }
-  return undefined;
-}
-
-function activityMarkdown(label: string, literal: string) {
-  let fenceLength = 3;
-  for (const match of literal.matchAll(/~+/gu)) {
-    fenceLength = Math.max(fenceLength, match[0].length + 1);
-  }
-  const fence = "~".repeat(fenceLength);
-  return `${label}\n\n${fence}\n${literal}\n${fence}`;
-}
-
-function activityStatus(status: "inProgress" | "completed" | "failed" | "declined") {
-  return status === "inProgress" ? "in progress" : status;
+  return displayActivity(item, true);
 }
 
 export function displayTurn(turn: Turn, ashtray?: AshtrayChat | null): ChatTurn {
   const implementing = ashtray?.implementationClientIds?.some(clientId => matchesClient(turn, clientId)) ?? false;
+  const mode = implementing ? "implementing" : ashtray ? "drafting" : "chat";
   const messages: Message[] = [];
   for (const item of turn.items) {
-    if (ashtray && !implementing && item.type === "agentMessage") continue;
-    const message = displayMessage(item, implementing);
-    if (message) messages.push(message);
+    const message = displayMessage(item, mode);
+    if (message) messages.push(settleActivity(message, turn.status));
   }
   return { id: turn.id, status: turn.status, messages };
 }
@@ -75,4 +60,43 @@ export function upsert(messages: Message[], message: Message): Message[] {
     current.id === message.id || (Boolean(message.clientId) && current.clientId === message.clientId));
   if (index === -1) return [...messages, message];
   return messages.map((current, position) => position === index ? message : current);
+}
+
+export class LiveTranscript {
+  readonly draftItems?: Map<string, AgentMessage>;
+  private readonly completedItems = new Set<string>();
+  private readonly activity: TurnActivity;
+
+  constructor(private readonly mode: TranscriptMode) {
+    this.activity = new TurnActivity(mode === "drafting");
+    if (mode === "drafting") this.draftItems = new Map();
+  }
+
+  item(messages: Message[], item: ThreadItem, completed: boolean, fullSnapshot = false): Message | undefined {
+    if (this.completedItems.has(item.id) && !fullSnapshot) return undefined;
+    if (completed) this.completedItems.add(item.id);
+    if (item.type === "agentMessage" && this.draftItems) {
+      if (completed && !this.draftItems.has(item.id)) this.draftItems.set(item.id, item);
+      return this.activity.item(item, completed);
+    }
+    if (item.type !== "agentMessage" && item.type !== "userMessage") return this.activity.item(item, completed);
+    const entry = displayMessage(item, this.mode);
+    if (completed) return entry;
+    const previous = messages.find(message => message.id === item.id);
+    if (!previous) return entry;
+    if (previous.kind === "assistant" && entry?.kind === "assistant" && entry.phase && !previous.phase) {
+      return { ...previous, phase: entry.phase };
+    }
+    return undefined;
+  }
+
+  notify(messages: Message[], method: string, params: Record<string, unknown>): Message | undefined {
+    const { itemId, delta } = params;
+    if (typeof itemId === "string" && this.completedItems.has(itemId)) return undefined;
+    if (method !== "item/agentMessage/delta" || this.draftItems) return this.activity.notify(method, params);
+    if (typeof itemId !== "string" || typeof delta !== "string") return undefined;
+    const previous = messages.find(message => message.id === itemId);
+    return { id: itemId, kind: "assistant", text: (previous?.text ?? "") + delta,
+      phase: previous?.kind === "assistant" ? previous.phase : undefined };
+  }
 }

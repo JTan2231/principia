@@ -525,6 +525,19 @@ p, h1, h2 { margin: 0; }
   line-height: 1.62;
 }
 
+.message-activity {
+  margin-inline-start: 42px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.activity-heading { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.activity-label { color: var(--ink); font-weight: 640; }
+.activity-detail { margin-top: 2px; white-space: pre-wrap; }
+
 .markdown {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -593,6 +606,7 @@ p, h1, h2 { margin: 0; }
 .generation-status { display: flex; align-items: center; gap: 7px; margin-top: 14px; }
 
 .generation-dot {
+  flex: none;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -832,13 +846,7 @@ p, h1, h2 { margin: 0; }
   line-height: 1.5;
 }
 
-.message-activity {
-  padding-left: 42px;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
+.revision-log-heading { padding-inline-start: 42px; font-size: 12px; }
 
 .ashtray-draft-heading {
   flex: none;
@@ -880,8 +888,8 @@ p, h1, h2 { margin: 0; }
   gap: 8px;
 }
 .ashtray-approval-actions .settings-picker { flex-basis: 100%; max-width: 100%; }
-.ashtray-approval > :is(p, output) { display: block; margin-top: 8px; }
-.ashtray-revision-status { display: grid; justify-items: end; gap: 8px; }
+.ashtray-approval > p { margin-top: 8px; }
+.ashtray-revision-controls { display: grid; justify-items: end; }
 
 .ashtray-tabs {
   display: flex;

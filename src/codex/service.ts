@@ -14,6 +14,7 @@ import type {
   PermissionMode,
   ProjectFolder,
 } from "../shared/rpc";
+import { displayActivity, settleActivity } from "./activity";
 import { AshtrayRevisions } from "./ashtray-revisions";
 import {
   ashtrayApprovalPrompt,
@@ -24,7 +25,7 @@ import {
   completeAshtrayDraft,
   finalDraftText,
 } from "./ashtray";
-import type { AgentMessage, AshtrayStorage } from "./ashtray";
+import type { AshtrayStorage } from "./ashtray";
 import type { ApplyPatchApprovalResponse } from "./generated/ApplyPatchApprovalResponse";
 import type { CollaborationMode } from "./generated/CollaborationMode";
 import type { CommandExecutionRequestApprovalResponse } from "./generated/v2/CommandExecutionRequestApprovalResponse";
@@ -39,7 +40,7 @@ import type { ThreadItem } from "./generated/v2/ThreadItem";
 import type { Turn } from "./generated/v2/Turn";
 import type { TurnStartedNotification } from "./generated/v2/TurnStartedNotification";
 import type { SandboxPolicy } from "./generated/v2/SandboxPolicy";
-import { ASHTRAY_APPROVAL_LABEL, displayMessage, displayTurn, matchesClient, summarize, upsert } from "./transcript";
+import { ASHTRAY_APPROVAL_LABEL, displayMessage, displayTurn, LiveTranscript, matchesClient, summarize, upsert } from "./transcript";
 import { CodexConnectionError, CodexTransport, isObject } from "./transport";
 import type { IncomingMessage } from "./transport";
 
@@ -71,9 +72,8 @@ type Submission = {
   turnRequested: boolean;
   previousTurnId?: string | null;
   interruptSent: boolean;
-  completedItems: Set<string>;
+  transcript: LiveTranscript;
   delegatedTurns: Map<string, string>;
-  draftItems?: Map<string, AgentMessage>;
   approvalItems?: Map<string, ApprovalItem>;
   approvals?: Map<string, { request: ApprovalRequest; message: ServerRequest; threadId: string; turnId: string }>;
 };
@@ -204,6 +204,7 @@ export class CodexService implements Omit<AppBridge,
         const generation = this.getGeneration(clientId);
         if (generation && inProgress(generation) && generation.phase !== "saving") {
           generations[clientId] = { ...generation, phase: "unknown", approvals: undefined,
+            messages: generation.messages.map(message => settleActivity(message, "interrupted")),
             error: "Delivery is uncertain. Reconnect to check saved history." };
         }
       }
@@ -446,7 +447,7 @@ export class CodexService implements Omit<AppBridge,
         model: thread.model ?? undefined, effort: thread.reasoningEffort ?? undefined,
         permissions: implementationPermissions,
       }, ashtray, ciScope);
-      this.revisions.clear(threadId);
+      this.revisions.retainActivity(threadId);
       return result;
     });
   }
@@ -521,9 +522,9 @@ export class CodexService implements Omit<AppBridge,
     let worktree: string | undefined;
     const previous = threadId ? this.findGeneration(threadId) : undefined;
     const submission: Submission = {
-      clientId, turnRequested: false, interruptSent: false, completedItems: new Set(), delegatedTurns: new Map(),
+      clientId, turnRequested: false, interruptSent: false, delegatedTurns: new Map(),
+      transcript: new LiveTranscript(implementing ? "implementing" : drafting ? "drafting" : "chat"),
       previousTurnId: previous?.[1].turnId,
-      ...(drafting ? { draftItems: new Map() } : {}),
       ...(ask ? { approvalItems: new Map(), approvals: new Map() } : {}),
     };
     this.submissions.set(clientId, submission);
@@ -599,6 +600,7 @@ export class CodexService implements Omit<AppBridge,
         threadId,
         model: collaborationMode ? undefined : turnModel,
         effort: collaborationMode ? undefined : effort,
+        summary: "auto",
         collaborationMode,
         cwd: worktree,
         sandboxPolicy: sandboxPolicyFor(permissions, worktree ?? cwd),
@@ -611,21 +613,27 @@ export class CodexService implements Omit<AppBridge,
       if (this.submissions.get(clientId) === submission) await this.handleTurn(threadId, turn);
       return { threadId };
     } catch (error) {
-      if (this.submissions.get(clientId) === submission) {
-        const phase = error instanceof CodexConnectionError ? "unknown" : "failed";
-        this.patchGeneration(clientId, {
-          phase,
-          approvals: undefined,
-          error: phase === "unknown"
-            ? "Delivery is uncertain. Reconnect to check saved history."
-            : errorMessage(error),
-        });
-        if (phase === "failed") {
-          this.submissions.delete(clientId);
-          if (threadId && worktree) this.options.managedCi?.finish(threadId, clientId, false);
-        }
-      }
+      this.failSubmission(submission, error, Boolean(worktree));
       throw error;
+    }
+  }
+
+  private failSubmission(submission: Submission, error: unknown, managed: boolean) {
+    const { clientId } = submission;
+    const current = this.getGeneration(clientId);
+    if (!current || this.submissions.get(clientId) !== submission) return;
+    const phase = error instanceof CodexConnectionError ? "unknown" : "failed";
+    this.patchGeneration(clientId, {
+      phase,
+      approvals: undefined,
+      messages: current.messages.map(message => settleActivity(message, "interrupted")),
+      error: phase === "unknown"
+        ? "Delivery is uncertain. Reconnect to check saved history."
+        : errorMessage(error),
+    });
+    if (phase === "failed") {
+      this.submissions.delete(clientId);
+      if (current.threadId && managed) this.options.managedCi?.finish(current.threadId, clientId, false);
     }
   }
 
@@ -1063,40 +1071,26 @@ export class CodexService implements Omit<AppBridge,
     } else if (method === "item/started" || method === "item/completed") {
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Both methods carry the same generated item shape.
       const { threadId, turnId, item } = params as ItemStartedNotification | ItemCompletedNotification;
+      const completed = method === "item/completed";
       const submission = this.rootSubmission(threadId, turnId);
+      const generation = submission && this.getGeneration(submission.clientId);
       const approvalItems = (submission ?? this.delegatedSubmission(threadId, turnId))?.approvalItems;
       if (approvalItems && (item.type === "commandExecution" || item.type === "fileChange")) {
         const key = `${threadId}/${turnId}/${item.id}`;
-        if (method === "item/started") approvalItems.set(key, item);
-        else approvalItems.delete(key);
+        if (completed) approvalItems.delete(key);
+        else approvalItems.set(key, item);
       }
-      if (!submission) return;
-      const generation = this.getGeneration(submission.clientId);
-      if (!generation) return;
-      if (submission.draftItems && item.type === "agentMessage") {
-        if (method === "item/completed") submission.draftItems.set(item.id, item);
+      // A subagent can finish after the parent turn completes, even during the next submission.
+      if (completed && item.type === "subAgentActivity" && generation?.turnId !== turnId) {
+        const activity = displayActivity(item, true);
+        if (activity) this.emit({ type: "chatActivity", threadId, turnId, message: activity });
         return;
       }
-      const displayed = displayMessage(item, Boolean(generation.ashtray?.draft));
-      if (displayed) {
-        const previous = generation.messages.find((current) => current.id === displayed.id);
-        if (method === "item/started" && previous) return;
-        if (method === "item/completed") submission.completedItems.add(displayed.id);
-        this.patchGeneration(submission.clientId, { turnId, messages: upsert(generation.messages, displayed) });
+      if (!submission || !generation) return;
+      const entry = submission.transcript.item(generation.messages, item, completed);
+      if (entry) {
+        this.patchGeneration(submission.clientId, { turnId, messages: upsert(generation.messages, entry) });
       }
-    } else if (method === "item/agentMessage/delta") {
-      const { threadId, turnId, itemId, delta } = params;
-      if (typeof threadId !== "string" || typeof turnId !== "string" ||
-          typeof itemId !== "string" || typeof delta !== "string") return;
-      const submission = this.rootSubmission(threadId, turnId);
-      if (!submission || submission.draftItems || submission.completedItems.has(itemId)) return;
-      const generation = this.getGeneration(submission.clientId);
-      if (!generation) return;
-      const previous = generation.messages.find((item) => item.id === itemId);
-      this.patchGeneration(submission.clientId, {
-        turnId,
-        messages: upsert(generation.messages, { id: itemId, kind: "assistant", text: (previous?.text ?? "") + delta }),
-      });
     } else if (HISTORY_NOTIFICATIONS.has(method)) {
       const threadId = typeof params.threadId === "string" ? params.threadId
         : isObject(params.thread) && typeof params.thread.id === "string" ? params.thread.id : undefined;
@@ -1106,7 +1100,19 @@ export class CodexService implements Omit<AppBridge,
         if (current?.[1].chat) this.patchGeneration(current[0], { chat: undefined });
       }
       this.historyChanged(threadId);
+    } else {
+      this.handleActivityNotification(method, params);
     }
+  }
+
+  private handleActivityNotification(method: string, params: Record<string, unknown>) {
+    const { threadId, turnId } = params;
+    if (typeof threadId !== "string" || typeof turnId !== "string") return;
+    const submission = this.rootSubmission(threadId, turnId);
+    const generation = submission && this.getGeneration(submission.clientId);
+    if (!submission || !generation) return;
+    const message = submission.transcript.notify(generation.messages, method, params);
+    if (message) this.patchGeneration(submission.clientId, { turnId, messages: upsert(generation.messages, message) });
   }
 
   private async handleTurn(threadId: string, turn: Turn) {
@@ -1140,25 +1146,21 @@ export class CodexService implements Omit<AppBridge,
     const { clientId } = submission;
     let messages = generation.messages;
     for (const item of turn.items) {
-      if (submission.draftItems && item.type === "agentMessage") {
-        if (terminal && !submission.draftItems.has(item.id)) submission.draftItems.set(item.id, item);
-        continue;
-      }
-      if (!terminal && submission.completedItems.has(item.id)) continue;
-      const message = displayMessage(item, Boolean(generation.ashtray?.draft));
+      const message = submission.transcript.item(messages, item, terminal, terminal && turn.itemsView === "full");
       if (message) messages = upsert(messages, message);
     }
     if (terminal) {
+      messages = messages.map(message => settleActivity(message, turn.status));
       this.fresh.delete(threadId);
       this.submissions.delete(clientId);
       for (const { request, message } of submission.approvals?.values() ?? []) {
         if (request.delegated === true) rejectServerRequest(message);
       }
     }
-    if (turn.status === "completed" && generation.ashtray && submission.draftItems) {
+    if (turn.status === "completed" && generation.ashtray && submission.transcript.draftItems) {
       this.patchGeneration(clientId, { turnId: turn.id, phase: "saving", messages, error: null, approvals: undefined });
       // Notifications can omit turn items. Completed item events and saved history can supply the full text.
-      const output = finalDraftText(submission.draftItems.values());
+      const output = finalDraftText(submission.transcript.draftItems.values());
       const ashtray = await this.completeDraft(threadId, generation.ashtray, output);
       this.patchGeneration(clientId, { phase: "completed", ashtray });
       this.historyChanged(threadId);

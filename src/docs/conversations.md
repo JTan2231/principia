@@ -22,6 +22,22 @@ Each chat can have one response in progress. You can open or send a message in
 another chat while Codex responds. Select **Stop response** in the chat that
 you want to stop.
 
+## Follow Codex activity
+
+Read Codex activity in the conversation. The activity can include reasoning
+summaries, plan updates, commands, file changes, searches, tool calls, and
+delegated work. Each entry shows its state and the details available from
+Codex. The status below the latest turn shows the current activity when
+Codex reports it.
+
+The activity appears in regular chats and in the **Chat log** for Ashtray
+drafting, revision, and implementation. Activity entries provide information.
+Use the approval prompt to respond to an approval request.
+
+Open a saved chat to read the activity that Codex kept with its turns. The
+latest Ashtray revision activity stays in its **Chat log** for the current
+app session.
+
 ## Project folders
 
 1. Open **Recent** in the sidebar.
