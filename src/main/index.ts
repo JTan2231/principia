@@ -4,10 +4,13 @@ import { resolve } from "node:path";
 import { CodexService } from "../codex/service";
 import type { AppEvent, AppState, DesktopRPC } from "../shared/rpc";
 import { ashtrayChats } from "./ashtray-chats";
+import { chatPermissions } from "./chat-permissions";
+import { newChatDefaults } from "./new-chat-defaults";
 import { verifyCodexPackage } from "./pin";
 import { prepareProfile } from "./profile";
 
 const page = "views://main/index.html";
+const defaults = newChatDefaults(Utils.paths.userData);
 let startup: Promise<AppState> | undefined;
 let service: CodexService | undefined;
 let closing = false;
@@ -39,6 +42,7 @@ function initService(): Promise<AppState> {
           binary,
           ...profile,
           ashtray: ashtrayChats(Utils.paths.userData),
+          chatPermissions: chatPermissions(Utils.paths.userData),
           openSignInUrl: (url) => {
             if (!Utils.openExternal(url)) throw new Error("Could not open the default browser.");
           },
@@ -92,10 +96,26 @@ function validatePermissions(permissions: unknown) {
   }
 }
 
+function validateChatType(type: unknown) {
+  if (type !== undefined && type !== "chat" && type !== "ashtray") {
+    throw new Error("Select a chat type.");
+  }
+}
+
 const rpc = BrowserView.defineRPC<DesktopRPC>({
   handlers: {
     requests: {
       getState: () => state,
+      getNewChatDefaults: () => defaults.read(),
+      setNewChatDefaults: (params) => {
+        if (closing) throw new Error("Principia is closing.");
+        if (!params || typeof params !== "object" || Array.isArray(params)) throw new Error("Enter valid chat settings.");
+        if (params.model !== undefined) text(params.model, "model", 256);
+        if (params.effort !== undefined) text(params.effort, "reasoning effort", 64);
+        validateChatType(params.type);
+        validatePermissions(params.permissions);
+        return defaults.write(params);
+      },
       reconnect: () => initService(),
       login: () => codex().login(),
       cancelLogin: () => codex().cancelLogin(),
@@ -132,9 +152,7 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
         if (params.model !== undefined) text(params.model, "model", 256);
         if (params.effort !== undefined) text(params.effort, "reasoning effort", 64);
         validatePermissions(params.permissions);
-        if (params.type !== undefined && params.type !== "chat" && params.type !== "ashtray") {
-          throw new Error("Select a chat type.");
-        }
+        validateChatType(params.type);
         text(params.text, "message", 65_536);
         return codex().send(params);
       },
@@ -218,6 +236,7 @@ Electrobun.events.on("before-quit", (event) => {
     try {
       await service?.close();
     } finally {
+      await defaults.flush();
       canQuit = true;
       Utils.quit();
     }

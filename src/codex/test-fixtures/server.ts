@@ -351,7 +351,7 @@ lines.on("line", (line) => {
         notify("item/completed", { threadId, turnId: turn.id, item: commentary });
       }
       turn.status = "completed";
-      if (implementation) save();
+      save();
       notify("turn/completed", { threadId, turn: drafting ? { ...turn, items: [] } : turn });
       reply({ turn: { ...turn, items: [], status: "inProgress" } });
       break;

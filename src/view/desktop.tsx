@@ -18,6 +18,8 @@ new Electroview({ rpc });
 
 const bridge: AppBridge = {
   getState: () => rpc.request.getState(),
+  getNewChatDefaults: () => rpc.request.getNewChatDefaults(),
+  setNewChatDefaults: (defaults) => rpc.request.setNewChatDefaults(defaults),
   reconnect: () => rpc.request.reconnect(),
   login: () => rpc.request.login(),
   cancelLogin: () => rpc.request.cancelLogin(),

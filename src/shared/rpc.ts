@@ -5,6 +5,13 @@ export type TurnStatus = "inProgress" | "completed" | "interrupted" | "failed";
 export type ChatType = "chat" | "ashtray";
 export type PermissionMode = "read-only" | "ask" | "full-access";
 
+export type NewChatDefaults = {
+  type?: ChatType;
+  model?: string;
+  effort?: string;
+  permissions?: PermissionMode;
+};
+
 export type ApprovalRequest = {
   id: string;
   kind: "command" | "file" | "network" | "terminal";
@@ -32,6 +39,7 @@ export type ChatSummary = {
   model: string | null;
   reasoningEffort: string | null;
   type?: ChatType;
+  permissions?: PermissionMode;
   projectId?: string | null;
 };
 
@@ -88,6 +96,8 @@ type Request<Params, Response> = { params: Params; response: Response };
 
 export type AppRequests = {
   getState: Request<undefined, AppState>;
+  getNewChatDefaults: Request<undefined, NewChatDefaults>;
+  setNewChatDefaults: Request<NewChatDefaults, void>;
   reconnect: Request<undefined, AppState>;
   login: Request<undefined, void>;
   cancelLogin: Request<undefined, void>;

@@ -12,6 +12,7 @@ import type {
   Generation,
   Message,
   ModelOption,
+  PermissionMode,
   ProjectFolder,
 } from "../shared/rpc";
 import type { AshtrayDraft } from "../shared/ashtray";
@@ -44,6 +45,11 @@ type Options = {
   codexHome: string;
   cwd: string;
   openSignInUrl: (url: string) => void;
+  chatPermissions?: {
+    read(threadId: string): Promise<PermissionMode | undefined>;
+    write(threadId: string, value: PermissionMode): Promise<void>;
+    remove(threadId: string): Promise<void>;
+  };
   ashtray?: {
     read(threadId: string): Promise<AshtrayChat | null>;
     write(threadId: string, value: AshtrayChat): Promise<void>;
@@ -185,7 +191,8 @@ function inProgress(generation: Generation | null): boolean {
     generation?.phase === "stopping" || generation?.phase === "saving";
 }
 
-export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFolder"> {
+export class CodexService implements Omit<AppBridge,
+  "subscribe" | "addProjectFolder" | "getNewChatDefaults" | "setNewChatDefaults"> {
   private readonly transport: CodexTransport;
   private readonly fresh = new Map<string, FreshChat>();
   private readonly draftSaves = new Map<string, Promise<AshtrayChat>>();
@@ -330,8 +337,10 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
       sortDirection: "desc",
     });
     return {
-      data: await Promise.all(data.map(async (thread) =>
-        summarize(thread, Boolean(await this.options.ashtray?.read(thread.id))))),
+      data: await Promise.all(data.map(async (thread) => {
+        const ashtray = await this.options.ashtray?.read(thread.id);
+        return this.withPermissions(summarize(thread, Boolean(ashtray)), ashtray);
+      })),
       nextCursor,
     };
   }
@@ -340,7 +349,12 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
     const fresh = this.fresh.get(threadId);
     if (fresh) {
       const ashtray = await this.options.ashtray?.read(threadId);
-      return { chat: fresh.chat, data: [], nextCursor: null, ...(ashtray ? { ashtray } : {}) };
+      return {
+        chat: await this.withPermissions(fresh.chat, ashtray),
+        data: [],
+        nextCursor: null,
+        ...(ashtray ? { ashtray } : {}),
+      };
     }
     const [{ thread }, { data, nextCursor }, stored] = await Promise.all([
       this.transport.request("thread/read", { threadId }),
@@ -358,11 +372,16 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
       if (turn?.status === "completed") ashtray = await this.completeDraft(threadId, ashtray, finalDraftText(turn.items));
     }
     return {
-      chat: summarize(thread, Boolean(ashtray)),
+      chat: await this.withPermissions(summarize(thread, Boolean(ashtray)), ashtray),
       data: [...data].reverse().map((turn) => displayTurn(turn, ashtray)),
       nextCursor,
       ...(ashtray ? { ashtray } : {}),
     };
+  }
+
+  private async withPermissions(chat: ChatSummary, ashtray: AshtrayChat | null | undefined): Promise<ChatSummary> {
+    const permissions = ashtray ? ashtray.permissions : await this.options.chatPermissions?.read(chat.id);
+    return permissions ? { ...chat, permissions } : chat;
   }
 
   async send(params: Params<"send">) {
@@ -410,7 +429,7 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
     });
   }
 
-  private async sendMessage({ threadId, projectId, text, model, effort, permissions = "read-only", type }: Params<"send">) {
+  private async sendMessage({ threadId, projectId, text, model, effort, permissions, type }: Params<"send">) {
     if (this.state.account !== "signedIn") throw new Error("Sign in before sending a message.");
     if (!text.trim()) throw new Error("Enter a message.");
     let previous = threadId ? await this.options.ashtray?.read(threadId) : null;
@@ -440,7 +459,7 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
   }
 
   private async submitTurn(
-    { threadId, projectId, text, model, effort, permissions = "read-only" }: Params<"send">,
+    { threadId, projectId, text, model, effort, permissions: selectedPermissions }: Params<"send">,
     ashtray?: AshtrayChat,
   ) {
     const folder = projectId ? await this.requireProjectFolder(projectId) : undefined;
@@ -448,6 +467,7 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
     const clientId = crypto.randomUUID();
     const implementing = Boolean(ashtray?.draft);
     const drafting = Boolean(ashtray && !implementing);
+    const permissions = selectedPermissions ?? "read-only";
     const attempt: AshtrayChat | undefined = ashtray?.draft
       ? { ...ashtray, permissions, implementationClientIds: [...(ashtray.implementationClientIds ?? []), clientId] }
       : drafting ? { draft: null, clientId, permissions } : undefined;
@@ -503,6 +523,7 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
       }
       if (folder) await this.checkProjectPath(folder.path);
       if (attempt) await this.options.ashtray!.write(threadId, attempt);
+      else if (selectedPermissions) await this.options.chatPermissions?.write(threadId, selectedPermissions);
       if (this.state.generation?.phase === "stopping") {
         this.patchGeneration({ phase: "interrupted" });
         this.submission = null;
@@ -805,7 +826,12 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
   private async removeOrRestore(method: "thread/archive" | "thread/unarchive" | "thread/delete", threadId: string) {
     await this.mutate(async () => {
       await this.transport.request(method, { threadId });
-      if (method === "thread/delete") await this.options.ashtray?.remove?.(threadId).catch(() => {});
+      if (method === "thread/delete") {
+        await Promise.allSettled([
+          this.options.ashtray?.remove?.(threadId),
+          this.options.chatPermissions?.remove(threadId),
+        ]);
+      }
       this.fresh.delete(threadId);
       if (method !== "thread/unarchive" && this.state.generation?.threadId === threadId) {
         this.update({ generation: null });

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { chatPermissions } from "../main/chat-permissions";
 import type { AshtrayDraft } from "../shared/ashtray";
 import type { AppEvent, AppState, AshtrayChat, Generation } from "../shared/rpc";
 import { CodexService } from "./service";
@@ -19,7 +20,7 @@ async function withService(
   const events: AppEvent[] = [];
   let authUrl: URL | undefined;
   const service = new CodexService({
-    binary, codexHome: home, cwd: home, ashtray: options?.ashtray,
+    binary, codexHome: home, cwd: home, ashtray: options?.ashtray, chatPermissions: chatPermissions(home),
     openSignInUrl: (url) => { authUrl = new URL(url); },
   }, (event) => events.push(event));
   try {
@@ -113,13 +114,42 @@ test("lists reasoning efforts and applies selections to new and existing chats",
   });
 });
 
-test("applies the selected permissions for each turn", async () => {
-  await withService(async (service, _events, finishSignIn) => {
+test("restores selected per-chat permissions and applies explicit access to each turn", async () => {
+  await withService(async (service, _events, finishSignIn, home) => {
     await signIn(service, finishSignIn);
     const { threadId } = await service.send({ permissions: "full-access", text: "use full access" });
     await waitForPhase(service, "completed");
-    await service.send({ threadId, text: "return to read only" });
+    const other = await service.send({ text: "new chat remains read only" });
     await waitForPhase(service, "completed");
+    await service.close();
+
+    const permissions = chatPermissions(home);
+    const reopened = new CodexService({
+      binary: join(home, "fake-codex.ts"), codexHome: home, cwd: home,
+      chatPermissions: permissions, openSignInUrl: () => {},
+    }, () => {});
+    try {
+      await reopened.getState();
+      const { chat } = await reopened.readChat({ threadId });
+      expect(chat.permissions).toBe("full-access");
+      expect((await reopened.listChats({ archived: false })).data.find(item => item.id === threadId)?.permissions)
+        .toBe("full-access");
+      expect((await reopened.readChat(other)).chat.permissions).toBeUndefined();
+
+      await reopened.send({ threadId, permissions: chat.permissions, text: "use full access" });
+      await waitForPhase(reopened, "completed");
+      await reopened.send({ threadId, text: "read only without an explicit selection" });
+      await waitForPhase(reopened, "completed");
+      expect((await reopened.readChat({ threadId })).chat.permissions).toBe("full-access");
+
+      await reopened.send({ threadId, permissions: "read-only", text: "return to read only" });
+      await waitForPhase(reopened, "completed");
+      expect((await reopened.readChat({ threadId })).chat.permissions).toBe("read-only");
+      await reopened.deleteChat({ threadId });
+      expect(await permissions.read(threadId)).toBeUndefined();
+    } finally {
+      await reopened.close();
+    }
   });
 });
 
@@ -383,6 +413,7 @@ test("implements a recovered Ashtray draft in the original project chat with its
       const chat = await reopened.readChat({ threadId });
       expect(chat.chat).toMatchObject({
         id: threadId, type: "ashtray", projectId: project.id, model: "test-other", reasoningEffort: "ultra",
+        permissions: "full-access",
       });
       expect(chat.ashtray?.draft).toEqual(plan);
       const log = chat.data.flatMap(turn => turn.messages);
@@ -437,6 +468,7 @@ test("retries a completed legacy Read-only Ashtray approval with explicitly sele
       await reopened.getState();
       const legacy = await reopened.readChat({ threadId });
       expect(legacy.ashtray?.permissions).toBeUndefined();
+      expect(legacy.chat.permissions).toBeUndefined();
       await expect(reopened.approveAshtrayDraft({ threadId })).rejects.toThrow("Choose Ask for Approval or Full Access");
       await expect(reopened.approveAshtrayDraft({ threadId, permissions: "read-only" }))
         .rejects.toThrow("Choose Ask for Approval or Full Access");

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import type {
   AppBridge, AppState, ChatPage, ChatSummary, ChatTurn, ChatType, Generation, ModelOption, Page, PermissionMode,
-  ProjectFolder,
+  NewChatDefaults, ProjectFolder,
 } from "../shared/rpc";
 import AshtrayDraftView from "./AshtrayDraftView";
 
@@ -41,7 +41,7 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
 }
 
 type SelectedChat = { id: string; archived: boolean; summary?: ChatSummary; projectId?: string | null };
-type ChatOptions = { model?: string; effort?: string; permissions?: PermissionMode };
+type ChatOptions = Omit<NewChatDefaults, "type">;
 type Confirmation =
   | { type: "logout" }
   | { type: "rename" | "delete"; chat: SelectedChat }
@@ -186,14 +186,19 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const [projectRevision, setProjectRevision] = useState(0);
   const [archived, setArchived] = useState(false);
   const [selected, setSelected] = useState<SelectedChat | null>(null);
-  const [newChatType, setNewChatType] = useState<ChatType>("chat");
+  const [newChatDefaults, setNewChatDefaults] = useState<NewChatDefaults | null>(null);
+  const [defaultsError, setDefaultsError] = useState<string | null>(null);
+  const [defaultsRetry, setDefaultsRetry] = useState(0);
+  const [recoveredOptions, setRecoveredOptions] = useState<NewChatDefaults>();
   const [newProjectId, setNewProjectId] = useState<string>();
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [chatOptions, setChatOptions] = useState(new Map<string, ChatOptions>());
   const [modelCatalog, setModelCatalog] = useState<ModelOption[] | "loading" | "failed">("loading");
   const [modelRetry, setModelRetry] = useState(0);
   const [sendingDraftKey, setSendingDraftKey] = useState<string | null>(null);
-  const [draftOutcome, setDraftOutcome] = useState<{ key: string; previousId: string | null; text: string } | null>(null);
+  const [draftOutcome, setDraftOutcome] = useState<{
+    key: string; previousId: string | null; text: string; options: ChatOptions;
+  } | null>(null);
   const [stopping, setStopping] = useState(false);
   const [answeringApproval, setAnsweringApproval] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -212,6 +217,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const actionInFlight = useRef(false);
   const currentSelection = useRef("");
   const previousGenerationId = useRef<string | null>(null);
+  const defaultsWrite = useRef(0);
   const ready = app.connection === "ready";
   const signedIn = app.account === "signedIn";
   const online = app.connection !== "offline";
@@ -244,6 +250,18 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       unsubscribe();
     };
   }, [bridge]);
+
+  useEffect(() => {
+    let active = true;
+    void bridge.getNewChatDefaults().then(defaults => {
+      if (!active) return;
+      setNewChatDefaults(defaults);
+      setDefaultsError(null);
+    }, error => {
+      if (active) setDefaultsError(`Could not load new chat settings. ${messageFor(error)}`);
+    });
+    return () => { active = false; };
+  }, [bridge, defaultsRetry]);
 
   useEffect(() => {
     if (!ready || !signedIn) return;
@@ -312,6 +330,8 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     archived ? null : sendingGeneration ?? unsentOutcome;
   const ashtray = live?.ashtray ?? chat.pages[0]?.ashtray;
   const ashtrayDraft = ashtray?.draft;
+  const newOptions = recoveredOptions ?? newChatDefaults;
+  const newChatType: ChatType = newOptions?.type ?? "chat";
   const isAshtray = Boolean(ashtray) || (selected ? activeChat?.type === "ashtray" : newChatType === "ashtray");
   const chatTitle = selected ? displayName(activeChat) : archived ? "Archived chats" : isAshtray ? "New Ashtray draft" : "New chat";
   const turns = mergeTurns(chat.pages, live);
@@ -321,7 +341,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const isNewChat = !selected && !sendingDraft && !unsentOutcome && !isArchiveLanding;
   const isTranscript = !isNewChat && !isArchiveLanding;
   const canCompose = ready && signedIn && !selected?.archived && !isArchiveLanding &&
-    !ashtrayDraft && !ashtray?.canRetrySave;
+    !ashtrayDraft && !ashtray?.canRetrySave && (selected ? Boolean(activeChat) : newChatDefaults !== null);
   const implementationId = ashtray?.implementationClientIds?.at(-1);
   const implementationTurn = implementationId
     ? turns.find(turn => turn.messages.some(message => message.clientId === implementationId))
@@ -334,19 +354,31 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const unreachableChat = live?.phase === "unknown" && Boolean(selectedId && chat.error);
   const draft = drafts[draftKey] ?? "";
   const models = Array.isArray(modelCatalog) ? modelCatalog : [];
-  const currentModel = activeChat?.model ?? (selectedId ? "" : models.find(model => model.isDefault)?.model ?? "");
-  const options = chatOptions.get(draftKey);
+  const catalogReady = Array.isArray(modelCatalog);
+  const defaultModel = models.find(model => model.isDefault)?.model;
+  const currentModel = activeChat?.model ?? "";
+  const options = selectedId ? chatOptions.get(selectedId) : undefined;
+  const preferredModel = newOptions?.model;
+  const usePreferredModel = !catalogReady || models.some(model => model.model === preferredModel);
   const pendingModel = options?.model;
-  const modelOverride = pendingModel !== currentModel ? models.find(model => model.model === pendingModel) : undefined;
-  const modelValue = modelOverride?.model ?? currentModel;
+  const modelOverride = pendingModel !== currentModel &&
+    (!catalogReady || models.some(model => model.model === pendingModel)) ? pendingModel : undefined;
+  const modelValue = selectedId
+    ? modelOverride ?? currentModel
+    : (usePreferredModel ? preferredModel : undefined) ?? defaultModel ?? "";
   const selectedModel = models.find(model => model.model === modelValue);
   const efforts = selectedModel?.supportedReasoningEfforts ?? [];
-  const savedEffort = modelOverride ? undefined : activeChat?.reasoningEffort;
-  const effortValue = [options?.effort, savedEffort, selectedModel?.defaultReasoningEffort]
-    .find(effort => effort && efforts.includes(effort)) ?? "";
-  const permissionValue = options?.permissions ?? "read-only";
-  const implementationPermissions = needsWriteAccess ? permissionValue : inheritedPermissions;
-  const canApproveAshtray = canChooseAshtrayAccess && implementationPermissions !== "read-only";
+  const pendingEffort = !pendingModel || pendingModel === modelValue ? options?.effort : undefined;
+  const savedEffort = selectedId
+    ? pendingEffort ?? (modelOverride ? undefined : activeChat?.reasoningEffort)
+    : (!preferredModel || usePreferredModel ? newOptions?.effort : undefined);
+  const canUseSavedEffort = selectedModel ? efforts.includes(savedEffort ?? "") : !catalogReady || Boolean(selectedId);
+  const effortValue = (canUseSavedEffort ? savedEffort : undefined) ?? selectedModel?.defaultReasoningEffort ?? "";
+  const unlistedModel = selectedId && catalogReady ? currentModel : modelValue;
+  const permissionValue = (selectedId
+    ? options?.permissions ?? ashtray?.permissions ?? activeChat?.permissions
+    : newOptions?.permissions) ?? "read-only";
+  const canApproveAshtray = canChooseAshtrayAccess && permissionValue !== "read-only";
   const approval = generation?.approvals?.[0];
 
   const setOptions = useCallback((key: string, value?: ChatOptions) => {
@@ -357,6 +389,25 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       return next;
     });
   }, []);
+
+  function saveNewChatDefaults(defaults: NewChatDefaults) {
+    setNewChatDefaults(defaults);
+    setDefaultsError(null);
+    const write = ++defaultsWrite.current;
+    void bridge.setNewChatDefaults(defaults).catch(error => {
+      if (write === defaultsWrite.current) setDefaultsError(`Could not save new chat settings. ${messageFor(error)}`);
+    });
+  }
+
+  function updateComposerOptions(changes: NewChatDefaults) {
+    if (selectedId) {
+      setOptions(selectedId, { ...options, ...changes });
+    } else if (recoveredOptions) {
+      setRecoveredOptions({ ...recoveredOptions, ...changes });
+    } else if (newChatDefaults) {
+      saveNewChatDefaults({ ...newChatDefaults, ...changes });
+    }
+  }
 
   useEffect(() => {
     if (selectedId && pendingModel && pendingModel === currentModel) {
@@ -383,13 +434,14 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     }
   }, [chat.busy, chat.pages, live, selectedId, sendingDraft]);
 
-  const selectChat = useCallback((next: SelectedChat | null, nextProjectId?: string) => {
+  const selectChat = useCallback((next: SelectedChat | null, nextProjectId?: string, recovery?: NewChatDefaults) => {
     currentSelection.current = next?.id ?? newDraftKey(nextProjectId);
     scrollToBottom.current = true;
     earlierPosition.current = null;
     setFollowing(true);
     setSelected(next);
     setNewProjectId(nextProjectId);
+    setRecoveredOptions(recovery);
     setDraftOutcome(null);
     setShowMenu(false);
     setSidebarOpen(false);
@@ -400,15 +452,13 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     const threadId = unsentOutcome?.threadId;
     if (!threadId || !draftOutcome || currentSelection.current !== draftOutcome.key || archived) return;
     setDrafts(previous => ({ ...previous, [draftOutcome.key]: "", [threadId]: previous[draftOutcome.key] ?? draftOutcome.text }));
-    setOptions(threadId, options);
-    setOptions(draftOutcome.key);
+    setOptions(threadId, draftOutcome.options);
     selectChat({ id: threadId, archived: false, projectId: newProjectId });
-  }, [archived, draftOutcome, newProjectId, options, selectChat, setOptions, unsentOutcome]);
+  }, [archived, draftOutcome, newProjectId, selectChat, setOptions, unsentOutcome]);
 
-  function newChat(type: ChatType = "chat", projectId?: string) {
-    setNewChatType(type);
+  function newChat(projectId?: string, recovery?: NewChatDefaults) {
     setArchived(false);
-    selectChat(null, projectId);
+    selectChat(null, projectId, recovery);
     requestAnimationFrame(() => composer.current?.focus());
   }
 
@@ -452,13 +502,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     scrollToBottom.current = true;
     setFollowing(true);
     void run(async () => {
-      await bridge.approveAshtrayDraft({ threadId, permissions: implementationPermissions });
+      await bridge.approveAshtrayDraft({ threadId, permissions: permissionValue });
       refresh();
     });
-  }
-
-  function selectPermissions(permissions: PermissionMode) {
-    setOptions(draftKey, { ...options, permissions: permissions === "read-only" ? undefined : permissions });
   }
 
   function submitMessage(event?: FormEvent) {
@@ -466,6 +512,11 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     const text = draft;
     if (!text.trim() || !canCompose || generating || busy || unreachableChat) return;
     const from = selected;
+    const settings = {
+      model: (from ? modelOverride : modelValue) || undefined,
+      effort: (!from || selectedModel ? effortValue : pendingEffort) || undefined,
+      permissions: permissionValue,
+    };
     void run(async () => {
       const fromId = from?.id;
       const previousId = generationId(generation);
@@ -482,21 +533,17 @@ export default function App({ bridge }: { bridge: AppBridge }) {
           threadId: fromId, text,
           ...(!fromId && newChatType === "ashtray" ? { type: newChatType } : {}),
           ...(!fromId && newProjectId ? { projectId: newProjectId } : {}),
-          model: modelOverride?.model,
-          effort: effortValue || undefined,
-          permissions: permissionValue,
+          ...settings,
         });
         setDrafts(previous => previous[draftKey] === text ? { ...previous, [draftKey]: "" } : previous);
-        if (!fromId) {
-          setOptions(result.threadId, options);
-          setOptions(draftKey);
-        }
         if (currentSelection.current === draftKey && result.threadId !== fromId) {
           selectChat({ id: result.threadId, archived: false, projectId: newProjectId });
         }
         refresh();
       } catch (error) {
-        if (!fromId && currentSelection.current === draftKey) setDraftOutcome({ key: draftKey, previousId, text });
+        if (!fromId && currentSelection.current === draftKey) {
+          setDraftOutcome({ key: draftKey, previousId, text, options: settings });
+        }
         throw error;
       } finally {
         setSendingDraftKey(null);
@@ -549,9 +596,12 @@ export default function App({ bridge }: { bridge: AppBridge }) {
           await bridge.revertChat({ threadId: choice.chat.id, beforeTurnId: choice.turnId });
           break;
         case "branch": {
-          const branchOptions = selectedModel && (modelOverride || options?.effort)
-            ? { model: selectedModel.model, effort: effortValue || undefined }
-            : undefined;
+          const branchModel = modelOverride || pendingEffort ? selectedModel : undefined;
+          const branchOptions: ChatOptions = {
+            model: branchModel?.model,
+            effort: branchModel ? effortValue || undefined : undefined,
+            permissions: "read-only",
+          };
           const result = await bridge.branchChat({ threadId: choice.chat.id, beforeTurnId: choice.turnId });
           setArchived(false);
           selectChat({ id: result.threadId, archived: false, projectId });
@@ -723,7 +773,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               <span className="project-name" title={folder.path}><Icon name="folder" size={17} /><span>{folder.name}</span></span>
               <button type="button" className="icon-button project-new-chat"
                 aria-label={`New chat in ${folder.name}`} title={`New chat in ${folder.path}`}
-                onClick={() => newChat("chat", folder.id)}>
+                onClick={() => newChat(folder.id)}>
                 <Icon name="plus" size={16} />
               </button>
             </div>
@@ -803,6 +853,14 @@ export default function App({ bridge }: { bridge: AppBridge }) {
           <Icon name="close" size={16} />
         </button>}
       </div>}
+      {defaultsError && <div className="workspace-notice" role="alert">
+        <Icon name="alert" size={18} />
+        <span>{defaultsError}</span>
+        <button type="button" className="text-button" onClick={() => {
+          if (newChatDefaults) saveNewChatDefaults(newChatDefaults);
+          else setDefaultsRetry(value => value + 1);
+        }}>Retry</button>
+      </div>}
 
       {approval && <section className="approval-request" aria-label="Codex approval request" key={approval.id}>
         <h2 role="status">{approvalTitle[approval.kind]}</h2>
@@ -830,19 +888,19 @@ export default function App({ bridge }: { bridge: AppBridge }) {
                   onClick={() => void stopResponse()}>{live.phase === "stopping" ? "Stopping…" : "Stop response"}</button>
                 : <div>
                   <div className="ashtray-approval-actions">
-                    {needsWriteAccess && <select className="composer-picker" aria-label="Implementation permissions"
-                      disabled={!canChooseAshtrayAccess} value={implementationPermissions}
-                      aria-describedby={implementationPermissions === "read-only" ? "ashtray-permissions-help" : undefined}
-                      onChange={event => selectPermissions(event.target.value as PermissionMode)}>
+                    <select className="composer-picker" aria-label="Implementation permissions"
+                      disabled={!canChooseAshtrayAccess} value={permissionValue}
+                      aria-describedby={permissionValue === "read-only" ? "ashtray-permissions-help" : undefined}
+                      onChange={event => updateComposerOptions({ permissions: event.target.value as PermissionMode })}>
                       {Object.entries(permissionLabels).map(([value, label]) =>
                         <option key={value} value={value}>{label}</option>)}
-                    </select>}
+                    </select>
                     <button type="button" className="primary-button" disabled={!canApproveAshtray}
                       onClick={() => approveAshtrayDraft(selectedId)}>
                       {implementationTurn?.status === "completed" ? "Approve again" : "Approve"}
                     </button>
                   </div>
-                  {needsWriteAccess && implementationPermissions === "read-only" && <p id="ashtray-permissions-help">
+                  {permissionValue === "read-only" && <p id="ashtray-permissions-help">
                     Select Ask for Approval or Full Access to implement this draft.
                   </p>}
                 </div>
@@ -936,9 +994,13 @@ export default function App({ bridge }: { bridge: AppBridge }) {
                   const key = newDraftKey(projectId);
                   setDraft(key, drafts[selectedId] ?? live.messages.find(item => item.kind === "user")?.text ?? "");
                   setDraft(selectedId, "");
-                  setOptions(key, options);
                   setOptions(selectedId);
-                  newChat(isAshtray ? "ashtray" : "chat", projectId ?? undefined);
+                  newChat(projectId ?? undefined, {
+                    type: isAshtray ? "ashtray" : "chat",
+                    model: modelValue || undefined,
+                    effort: effortValue || undefined,
+                    permissions: permissionValue,
+                  });
                 }}>Move draft to a new chat</button>}
             </div>}
             {live?.error && live.phase !== "unknown" && <p className="generation-error" role="alert">{live.error}</p>}
@@ -987,9 +1049,8 @@ export default function App({ bridge }: { bridge: AppBridge }) {
                     <span>{project && <span className="visually-hidden">Project folder </span>}{project?.name ?? "Project folder"}</span>
                   </span>}
                   {isNewChat && <select className="composer-picker" aria-label="Chat type" value={newChatType}
-                    disabled={busy || sendingDraft} onChange={event => {
-                      setNewChatType(event.target.value === "ashtray" ? "ashtray" : "chat");
-                    }}>
+                    disabled={busy || sendingDraft || newChatDefaults === null}
+                    onChange={event => updateComposerOptions({ type: event.target.value as ChatType })}>
                     <option value="chat">Chat</option>
                     <option value="ashtray">Ashtray draft</option>
                   </select>}
@@ -1000,26 +1061,28 @@ export default function App({ bridge }: { bridge: AppBridge }) {
                       : <select className="composer-picker" aria-label="Model" value={modelValue}
                         disabled={busy || generating || !models.length} onChange={event => {
                           const model = event.target.value;
-                          setOptions(draftKey, {
-                            ...options,
-                            model: model === currentModel ? undefined : model,
-                            effort: models.find(option => option.model === model)?.defaultReasoningEffort,
+                          const compatibleEffort = models.find(option => option.model === model)
+                            ?.supportedReasoningEfforts.includes(effortValue);
+                          updateComposerOptions({
+                            model: selectedId && model === currentModel ? undefined : model,
+                            effort: compatibleEffort ? effortValue : undefined,
                           });
                         }}>
-                        {!models.some(model => model.model === currentModel) && <option value={currentModel}>
-                          {currentModel || (modelCatalog === "loading" ? "Loading models…" : selectedId ? "Chat model" : "Codex default")}
+                        {!models.some(model => model.model === unlistedModel) && <option value={unlistedModel}>
+                          {unlistedModel || (modelCatalog === "loading" ? "Loading models…" : selectedId ? "Chat model" : "Codex default")}
                         </option>}
                         {models.map(model => <option key={model.model} value={model.model}>{model.displayName}</option>)}
                       </select>}
                     <select className="composer-picker" aria-label="Reasoning effort" title="Reasoning effort" value={effortValue}
-                      disabled={busy || generating || !efforts.length} onChange={event => {
-                        setOptions(draftKey, { ...options, effort: event.target.value });
-                      }}>
-                      {!effortValue && <option value="">Reasoning effort</option>}
+                      disabled={busy || generating || !efforts.length}
+                      onChange={event => updateComposerOptions({ effort: event.target.value })}>
+                      {!efforts.includes(effortValue) &&
+                        <option value={effortValue}>{effortValue ? effortLabel(effortValue) : "Reasoning effort"}</option>}
                       {efforts.map(effort => <option key={effort} value={effort}>{effortLabel(effort)}</option>)}
                     </select>
                     <select className="composer-picker" aria-label="Permissions" title="Permissions" value={permissionValue}
-                      disabled={busy || generating} onChange={event => selectPermissions(event.target.value as PermissionMode)}>
+                      disabled={busy || generating}
+                      onChange={event => updateComposerOptions({ permissions: event.target.value as PermissionMode })}>
                       {Object.entries(permissionLabels).map(([value, label]) =>
                         <option key={value} value={value}>{label}</option>)}
                     </select>

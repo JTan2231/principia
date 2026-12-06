@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { AshtrayChat } from "../shared/rpc";
+import { writePrivateJson } from "./private-json";
 
 export function ashtrayChats(dataDirectory: string) {
   const directory = join(dataDirectory, "ashtray-chats");
@@ -19,16 +20,8 @@ export function ashtrayChats(dataDirectory: string) {
         throw error;
       }
     },
-    async write(threadId: string, value: AshtrayChat) {
-      await mkdir(directory, { recursive: true, mode: 0o700 });
-      const path = pathFor(threadId);
-      const temporary = `${path}.${crypto.randomUUID()}.tmp`;
-      try {
-        await writeFile(temporary, JSON.stringify(value), { flag: "wx", mode: 0o600 });
-        await rename(temporary, path);
-      } finally {
-        await rm(temporary, { force: true });
-      }
+    write(threadId: string, value: AshtrayChat) {
+      return writePrivateJson(pathFor(threadId), value);
     },
     async remove(threadId: string) {
       await rm(pathFor(threadId), { force: true });
