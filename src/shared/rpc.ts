@@ -1,5 +1,6 @@
 import type { AshtrayCellComment, AshtrayDraft } from "./ashtray";
 import type { ManagedCiAction, ManagedCiOptions, ManagedCiScope, ManagedCiSummary } from "./managed-ci";
+import type { TeleteConfigDocument, TeleteConfigFile, TeleteConfigSaveResult, TeleteDryRun } from "./telete-configuration";
 import type { DeepReadonly } from "./readonly";
 import type { RPCSchema } from "electrobun/view";
 
@@ -30,6 +31,8 @@ interface AshtrayChat {
   clientId?: string;
   permissions?: PermissionMode;
   implementationClientIds?: readonly string[];
+  /** Null marks an unapproved revision. Older records omit this field. */
+  approvedDraftName?: string | null;
   canRetrySave?: boolean;
 }
 
@@ -52,6 +55,7 @@ interface ChatSummary {
   model: string | null;
   reasoningEffort: string | null;
   type?: ChatType;
+  approved?: boolean;
   permissions?: PermissionMode;
   projectId?: string | null;
 }
@@ -121,7 +125,8 @@ type AppEvent =
   | { type: "historyChanged"; threadId?: string }
   | { type: "chatActivity"; threadId: string; turnId: string; message: ActivityMessage }
   | { type: "projectsChanged" }
-  | { type: "managedCiChanged"; summary: ManagedCiSummary };
+  | { type: "managedCiChanged"; summary: ManagedCiSummary }
+  | { type: "teleteDryRunChanged"; run: TeleteDryRun };
 
 interface Request<Params, Response> { params: Params; response: Response }
 
@@ -139,7 +144,7 @@ interface AppRequests {
   listProjects: Request<undefined, ProjectFolder[]>;
   addProjectFolder: Request<undefined, ProjectFolder | null>;
   openChatLink: Request<{ url: string }, void>;
-  listChats: Request<{ archived: boolean; cursor?: string }, Page<ChatSummary>>;
+  listChats: Request<{ cursor?: string }, Page<ChatSummary>>;
   readChat: Request<{ threadId: string; cursor?: string }, ChatPage>;
   send: Request<{
     clientId?: string;
@@ -154,6 +159,11 @@ interface AppRequests {
   respondToApproval: Request<{ id: string; decision: "accept" | "decline" }, void>;
   getManagedCiOptions: Request<{ projectId: string }, ManagedCiOptions | null>;
   listManagedCi: Request<undefined, ManagedCiSummary[]>;
+  listTeleteConfigs: Request<{ projectId: string }, TeleteConfigFile[]>;
+  loadTeleteConfig: Request<{ projectId: string; path: string }, TeleteConfigDocument>;
+  saveTeleteConfig: Request<TeleteConfigDocument & { projectId: string }, TeleteConfigSaveResult>;
+  startTeleteDryRun: Request<{ projectId: string; path: string; source: string; runId: string }, void>;
+  cancelTeleteDryRun: Request<{ runId: string }, void>;
   managedCiAction: Request<{ threadId: string; clientId: string; action: ManagedCiAction; revision?: string }, void>;
   approveAshtrayDraft: Request<{
     threadId: string;
@@ -172,8 +182,6 @@ interface AppRequests {
   retryAshtraySave: Request<{ threadId: string }, void>;
   stop: Request<{ threadId: string }, void>;
   renameChat: Request<{ threadId: string; name: string }, void>;
-  archiveChat: Request<{ threadId: string }, void>;
-  restoreChat: Request<{ threadId: string }, void>;
   deleteChat: Request<{ threadId: string }, void>;
   branchChat: Request<{ threadId: string; beforeTurnId: string }, { threadId: string }>;
   revertChat: Request<{ threadId: string; beforeTurnId: string }, void>;

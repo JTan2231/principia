@@ -40,9 +40,14 @@ app session.
 
 ## Project folders
 
-1. Open **Recent** in the sidebar.
-2. Select **Add folder** under **Projects**. Choose an existing local folder.
-3. Select the plus button beside the folder to start a chat in that project.
+1. Select **Add folder** under **Projects** in the sidebar. Choose an existing local folder.
+2. Select the plus button beside the folder to start a chat in that project.
+
+Select a folder name to hide its chats. Select the name again to show them.
+The current chat stays open, and the plus button stays available.
+
+Principia keeps each folder's state for the current app session. All folders
+show their chats when you open the app.
 
 Codex stores the project and uses its folder as the chat's working directory.
 The chat header shows the project folder. A chat keeps that project when you
@@ -50,7 +55,8 @@ reopen it or branch it. Make an unavailable folder accessible again before
 you retry the message.
 
 A chat without a project uses the [profile workspace](runtime.md#profile).
-Project folders also support [Ashtray drafts](ashtray.md).
+Project folders also support [Ashtray drafts](ashtray.md) and
+[Telete configuration](managed-ci/configuration.md#edit-a-telete-configuration).
 
 ## Permissions
 
@@ -68,14 +74,24 @@ or **Decline**. A request can come from a delegated agent or another chat.
 
 ## Manage history
 
-Open a saved chat in **Recent** or **Archived**. Open **Chat actions** to
-rename, archive, restore, or delete it.
+**History** in the sidebar shows recent chats, with newer updates first.
+Codex retains archived chats in the profile.
+
+1. Select **All**, **Chat**, or **Ashtray draft** in the sidebar. **All**
+   shows both chat types.
+2. Select **All**, **Approved**, or **Unapproved** after you select
+   **Ashtray draft**. Read the [draft approval rules](ashtray.md#approval-status)
+   to see which drafts match each filter.
+3. Open a chat from the list. Select **Load more chats** to see older results.
+
+Each filter starts with **All**. The open chat stays open when you change a
+filter or when its approval changes.
+
+Open **Chat actions** to rename or delete the open chat.
 
 | Action | Result |
 | --- | --- |
-| **Rename chat** | Saves a new name for the chat. This action is available in **Recent**. |
-| **Archive chat** | Moves the chat to **Archived**. Restore it to send more messages. |
-| **Restore chat** | Returns the chat to **Recent**. |
+| **Rename chat** | Saves a new name for the chat. |
 | **Delete chat** | Removes the chat, its messages, and its subagent chats from local history. |
 
 A branch that depends on the chat's history can prevent deletion. Use

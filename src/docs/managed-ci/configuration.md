@@ -8,6 +8,40 @@ If `principia-ci.json` is absent, Principia looks for `telete.json` at the
 worktree root. It offers **Check and deploy** if the file has a `deploy`
 object. Otherwise, it offers **Check**.
 
+## Edit a Telete configuration
+
+1. Open **Telete configuration** for the project in the sidebar.
+2. Select a configuration file. Use the workflow labels to identify which
+   scopes use that file. For an unconfigured Git project, select `telete.json`
+   to create it.
+3. Edit the fields. Open the JSON source to edit the file directly or correct
+   invalid JSON.
+4. Select **Save and commit** to make a local commit for this file without
+   starting CI. Read the commit ID in the editor.
+
+Use a regular file in the project worktree for the configuration. Use a
+checkout in the same Git repository for `repo`. Telete resolves relative
+`repo` and `state` paths from the configuration file's directory.
+
+If the editor reports a Git conflict, copy your edits before you reload the
+file. Resolve the conflict in the project checkout. Open the configuration
+again and apply your edits.
+
+### Run CI with the editor values
+
+1. Select **Dry run** to check the current editor values before you commit.
+2. Review the source commit, stage result, and command output. Repeat the dry
+   run after you edit the configuration.
+
+Telete validates the configuration and runs the configured `analyze` and
+`check` commands. It uses the configured checkout's HEAD in a temporary
+checkout. The draft supplies the configuration values for Telete. Repository
+files come from the displayed commit.
+
+The dry run uses a private runtime. It skips scope hooks, fixes, repairs,
+release checks, preparation, integration, deployment, and wake hooks.
+Telete runs analysis and check commands with your user permissions.
+
 ## Define a workflow
 
 For example, use this `principia-ci.json` in a project with a

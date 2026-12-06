@@ -16,14 +16,18 @@ commit, or a skip reason from the preparation hook.
 
 ## Read the result
 
-1. Read **CI status** below the draft title. The chat list marks jobs that
-   need attention.
+1. Read **CI status** below the draft title.
 2. Expand **Job details and actions**. Check the configuration, development
    worktree, job ID, submitted commit, and available result and release commits.
 3. Check whether the selected [endpoint](README.md#workflow-endpoints) succeeded.
 
 Open **Earlier approval** for a previous implementation. Open **Earlier job**
 for a preceding job in a shared release retry.
+
+**CI status** shows the progress and result of each Telete workflow attempt.
+**Implementation only** starts the Codex turn without a new managed CI
+attempt. The sidebar filters chats by [draft approval status](../ashtray.md#approval-status).
+It can show **CI needs attention** for an earlier attempt in the chat.
 
 Use the **Resulting commit** and **Result ref** to find the revision that
 Telete checked after a repair. Use **Responsible job**, **Stage**, **Blocker**,
