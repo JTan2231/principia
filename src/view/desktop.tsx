@@ -30,6 +30,7 @@ const bridge: AppBridge = {
   send: (params) => rpc.request.send(params),
   respondToApproval: (params) => rpc.request.respondToApproval(params),
   retryAshtraySave: (params) => rpc.request.retryAshtraySave(params),
+  approveAshtrayDraft: (params) => rpc.request.approveAshtrayDraft(params),
   stop: () => rpc.request.stop(),
   renameChat: (params) => rpc.request.renameChat(params),
   archiveChat: (params) => rpc.request.archiveChat(params),

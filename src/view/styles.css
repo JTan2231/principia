@@ -715,7 +715,16 @@ kbd {
 
 .ashtray-draft { padding: clamp(14px, 3vw, 34px); }
 
-.ashtray-draft-heading { flex: none; margin-bottom: 18px; }
+.ashtray-draft-heading {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 18px;
+}
+.ashtray-draft-title { min-width: 0; }
 .ashtray-draft-heading h1 {
   font-size: clamp(22px, 3vw, 30px);
   font-weight: 680;
@@ -723,6 +732,7 @@ kbd {
   overflow-wrap: anywhere;
 }
 .ashtray-draft-heading p { margin-top: 4px; color: var(--muted); font-size: 12px; }
+.ashtray-draft-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 
 .ashtray-tabs {
   display: flex;

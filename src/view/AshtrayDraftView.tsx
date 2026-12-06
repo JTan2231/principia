@@ -96,7 +96,7 @@ function DraftMatrix({ systems, changes, label }: { systems: string[]; changes: 
   </table>;
 }
 
-export default function AshtrayDraftView({ draft }: { draft: AshtrayDraft }) {
+export default function AshtrayDraftView({ draft, actions }: { draft: AshtrayDraft; actions?: ReactNode }) {
   const titleId = useId();
   const layers = draft.layers.toSorted();
   const systems = draft.systems.toSorted();
@@ -112,8 +112,11 @@ export default function AshtrayDraftView({ draft }: { draft: AshtrayDraft }) {
 
   return <section className="ashtray-draft" aria-labelledby={titleId}>
     <header className="ashtray-draft-heading">
-      <h1 id={titleId}>{draft.name}</h1>
-      <p>Saved to Ashtray</p>
+      <div className="ashtray-draft-title">
+        <h1 id={titleId}>{draft.name}</h1>
+        <p>Saved to Ashtray</p>
+      </div>
+      {actions}
     </header>
     <DraftTabs label="Layers" className="layer" options={layers.map(name => ({ value: name, label: name }))}
       value={layer} onSelect={setSelectedLayer}>

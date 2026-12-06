@@ -317,6 +317,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const isTranscript = !isNewChat && !isArchiveLanding;
   const canCompose = ready && signedIn && !selected?.archived && !isArchiveLanding &&
     !ashtrayDraft && !ashtray?.canRetrySave;
+  const canApproveAshtray = ready && signedIn && !busy && !generating;
   const unreachableChat = live?.phase === "unknown" && Boolean(selectedId && chat.error);
   const draft = drafts[draftKey] ?? "";
   const models = Array.isArray(modelCatalog) ? modelCatalog : [];
@@ -428,6 +429,34 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   function addProjectFolder() {
     void run(async () => {
       if (await bridge.addProjectFolder()) await projects.load();
+    });
+  }
+
+  function approveAshtrayDraft(event: FormEvent<HTMLFormElement>, sourceId: string) {
+    event.preventDefault();
+    if (!canApproveAshtray) return;
+    const projectId = new FormData(event.currentTarget).get("projectId")?.toString() || undefined;
+    const previousId = generationId(generation);
+    void run(async () => {
+      function openImplementation(threadId: string) {
+        setOptions(threadId, { permissions: "ask" });
+        if (currentSelection.current === sourceId) {
+          selectChat({ id: threadId, archived: false, projectId });
+        }
+      }
+
+      try {
+        const { threadId } = await bridge.approveAshtrayDraft({ threadId: sourceId, projectId });
+        openImplementation(threadId);
+        refresh();
+      } catch (error) {
+        const state = await bridge.getState().catch(() => undefined);
+        const outcome = state?.generation;
+        if (outcome?.phase === "unknown" && outcome.threadId && generationId(outcome) !== previousId) {
+          openImplementation(outcome.threadId);
+        }
+        throw error;
+      }
     });
   }
 
@@ -785,7 +814,17 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         </div>
       </section>}
 
-      {ashtrayDraft && <AshtrayDraftView key={selectedId} draft={ashtrayDraft} />}
+      {ashtrayDraft && <AshtrayDraftView key={selectedId} draft={ashtrayDraft}
+        actions={selectedId && !selected?.archived ? <form className="ashtray-draft-actions"
+          onSubmit={event => approveAshtrayDraft(event, selectedId)}>
+          {folders.length > 0 && <select name="projectId" className="composer-picker" aria-label="Implementation project folder"
+            disabled={!canApproveAshtray}>
+            <option value="">Default workspace</option>
+            {folders.map(folder => <option key={folder.id} value={folder.id} title={folder.path}>{folder.name}</option>)}
+          </select>}
+          <button type="submit" className="primary-button" disabled={!canApproveAshtray}
+            title="Implement the approved Ashtray draft in a new chat">Approve</button>
+        </form> : undefined} />}
       {!ashtrayDraft && <div className={`chat-stage${isNewChat || isArchiveLanding ? " start-stage" : ""}`}>
         {isNewChat && <section className="welcome" aria-labelledby="welcome-title">
           <span className="welcome-mark"><Icon name={isAshtray ? "matrix" : "brand"} size={32} /></span>

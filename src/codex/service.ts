@@ -344,108 +344,130 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
     };
   }
 
-  async send({ threadId, projectId, text, model, effort, permissions = "read-only", type }: Params<"send">) {
-    return this.mutate(async () => {
-      if (this.state.account !== "signedIn") throw new Error("Sign in before sending a message.");
-      if (!text.trim()) throw new Error("Enter a message.");
-      let previous = threadId ? await this.options.ashtray?.read(threadId) : null;
-      const drafting = threadId ? Boolean(previous) : type === "ashtray";
-      if (threadId && type && drafting !== (type === "ashtray")) throw new Error("A saved chat keeps its chat type.");
-      if (drafting && !this.options.ashtray) throw new Error("Ashtray drafting is unavailable.");
-      if (projectId !== undefined && (threadId || drafting)) {
-        throw new Error("Choose a project folder when starting a new chat.");
-      }
-      if (threadId && previous?.clientId && !previous.draft && !previous.error && !this.fresh.has(threadId)) {
-        const turn = await this.completedDraftTurn(threadId, previous.clientId);
-        if (turn) {
-          previous = await this.completeDraft(threadId, previous, finalDraftText(turn.items));
-          this.historyChanged(threadId);
-        }
-      }
-      if (previous?.draft) throw new Error("This chat already has a saved Ashtray draft.");
-      if (previous?.canRetrySave) throw new Error("Retry saving this chat’s Ashtray draft.");
-      if (threadId && this.draftSaves.has(threadId)) throw new Error("Wait for the Ashtray draft to save.");
-      const fresh = threadId ? this.fresh.get(threadId) : undefined;
-      let assignment: string | null | undefined = projectId;
-      if (fresh) assignment = fresh.chat.projectId;
-      else if (threadId) assignment = (await this.transport.request("thread/read", { threadId })).thread.projectId;
-      const folder = assignment ? await this.requireProjectFolder(assignment) : undefined;
-      const cwd = folder?.path ?? this.options.cwd;
-      const clientId = crypto.randomUUID();
-      const ashtray: AshtrayChat | undefined = drafting ? { draft: null, clientId } : undefined;
-      const ask = permissions === "ask";
-      const sandboxPolicy: SandboxPolicy = permissions === "full-access" ? { type: "dangerFullAccess" }
-        : ask ? {
-          type: "workspaceWrite",
-          writableRoots: [cwd],
-          networkAccess: false,
-          excludeTmpdirEnvVar: false,
-          excludeSlashTmp: false,
-        } : { type: "readOnly", networkAccess: false };
-      this.submission = {
-        clientId, interruptSent: false, completedItems: new Set(), delegatedTurns: new Map(),
-        ...(drafting ? { draftItems: new Map() } : {}),
-        ...(ask ? { approvalItems: new Map(), approvals: new Map() } : {}),
-      };
-      this.update({ generation: {
-        threadId: threadId ?? null,
-        turnId: null,
-        phase: "sending",
-        messages: [{ id: clientId, clientId, kind: "user", text }],
-        error: null,
-        ...(ashtray ? { ashtray } : {}),
-      } });
+  async send(params: Params<"send">) {
+    return this.mutate(() => this.sendMessage(params));
+  }
 
-      try {
-        const turnModel = threadId ? model : undefined;
-        if (threadId) {
-          const current = fresh ?? await this.resumeIdle(threadId, cwd, drafting);
-          if ((current.chat.projectId ?? null) !== (folder?.id ?? null)) {
-            throw new Error("This chat’s project changed. Reopen the chat and try again.");
-          }
-          if (folder) verifyProjectCwd(current.cwd, folder);
-          else if (fresh && current.cwd !== cwd && current.cwd !== await realpath(cwd)) {
-            throw new Error("Codex could not use the default working directory. Start a new chat to try again.");
-          }
-        } else {
-          threadId = await this.startEmpty(model, drafting, folder);
-          this.patchGeneration({ threadId });
-        }
-        if (ashtray) await this.options.ashtray!.write(threadId, ashtray);
-        if (folder) await this.checkProjectPath(folder.path);
-        if (this.state.generation?.phase === "stopping") {
-          this.patchGeneration({ phase: "interrupted" });
-          this.submission = null;
-          return { threadId };
-        }
-        const { turn } = await this.transport.request("turn/start", {
-          threadId,
-          model: turnModel,
-          effort,
-          sandboxPolicy,
-          approvalPolicy: ask ? "on-request" : "never",
-          approvalsReviewer: ask ? "user" : undefined,
-          clientUserMessageId: clientId,
-          input: [{ type: "text", text, text_elements: [] }],
-          outputSchema: drafting ? ashtrayOutputSchema : undefined,
-        });
-        if (this.submission?.clientId === clientId) await this.handleTurn(threadId, turn);
-        return { threadId };
-      } catch (error) {
-        if (this.submission?.clientId === clientId) {
-          const phase = error instanceof CodexConnectionError ? "unknown" : "failed";
-          this.patchGeneration({
-            phase,
-            approvals: undefined,
-            error: phase === "unknown"
-              ? "Delivery is uncertain. Reconnect to check saved history."
-              : this.errorMessage(error),
-          });
-          if (phase === "failed") this.submission = null;
-        }
-        throw error;
-      }
+  async approveAshtrayDraft({ threadId, projectId }: Params<"approveAshtrayDraft">) {
+    return this.mutate(async () => {
+      const ashtray = await this.options.ashtray?.read(threadId);
+      if (!ashtray?.draft || !ashtray.clientId) throw new Error("This chat has no saved Ashtray draft to approve.");
+      const turn = await this.completedDraftTurn(threadId, ashtray.clientId);
+      const request = turn?.items.find(item => item.type === "userMessage" && item.clientId === ashtray.clientId);
+      const original = request && displayMessage(request)?.text;
+      if (!original?.trim()) throw new Error("Could not find the original Ashtray request.");
+
+      const text = [
+        "Implement the approved Ashtray draft.",
+        "## Original request",
+        original,
+        "## Approved Ashtray draft",
+        JSON.stringify(ashtray.draft, null, 2),
+      ].join("\n\n");
+      return this.sendMessage({ projectId, text, permissions: "ask" });
     });
+  }
+
+  private async sendMessage({ threadId, projectId, text, model, effort, permissions = "read-only", type }: Params<"send">) {
+    if (this.state.account !== "signedIn") throw new Error("Sign in before sending a message.");
+    if (!text.trim()) throw new Error("Enter a message.");
+    let previous = threadId ? await this.options.ashtray?.read(threadId) : null;
+    const drafting = threadId ? Boolean(previous) : type === "ashtray";
+    if (threadId && type && drafting !== (type === "ashtray")) throw new Error("A saved chat keeps its chat type.");
+    if (drafting && !this.options.ashtray) throw new Error("Ashtray drafting is unavailable.");
+    if (projectId !== undefined && (threadId || drafting)) {
+      throw new Error("Choose a project folder when starting a new chat.");
+    }
+    if (threadId && previous?.clientId && !previous.draft && !previous.error && !this.fresh.has(threadId)) {
+      const turn = await this.completedDraftTurn(threadId, previous.clientId);
+      if (turn) {
+        previous = await this.completeDraft(threadId, previous, finalDraftText(turn.items));
+        this.historyChanged(threadId);
+      }
+    }
+    if (previous?.draft) throw new Error("This chat already has a saved Ashtray draft.");
+    if (previous?.canRetrySave) throw new Error("Retry saving this chat’s Ashtray draft.");
+    if (threadId && this.draftSaves.has(threadId)) throw new Error("Wait for the Ashtray draft to save.");
+    const fresh = threadId ? this.fresh.get(threadId) : undefined;
+    let assignment: string | null | undefined = projectId;
+    if (fresh) assignment = fresh.chat.projectId;
+    else if (threadId) assignment = (await this.transport.request("thread/read", { threadId })).thread.projectId;
+    const folder = assignment ? await this.requireProjectFolder(assignment) : undefined;
+    const cwd = folder?.path ?? this.options.cwd;
+    const clientId = crypto.randomUUID();
+    const ashtray: AshtrayChat | undefined = drafting ? { draft: null, clientId } : undefined;
+    const ask = permissions === "ask";
+    const sandboxPolicy: SandboxPolicy = permissions === "full-access" ? { type: "dangerFullAccess" }
+      : ask ? {
+        type: "workspaceWrite",
+        writableRoots: [cwd],
+        networkAccess: false,
+        excludeTmpdirEnvVar: false,
+        excludeSlashTmp: false,
+      } : { type: "readOnly", networkAccess: false };
+    this.submission = {
+      clientId, interruptSent: false, completedItems: new Set(), delegatedTurns: new Map(),
+      ...(drafting ? { draftItems: new Map() } : {}),
+      ...(ask ? { approvalItems: new Map(), approvals: new Map() } : {}),
+    };
+    this.update({ generation: {
+      threadId: threadId ?? null,
+      turnId: null,
+      phase: "sending",
+      messages: [{ id: clientId, clientId, kind: "user", text }],
+      error: null,
+      ...(ashtray ? { ashtray } : {}),
+    } });
+
+    try {
+      const turnModel = threadId ? model : undefined;
+      if (threadId) {
+        const current = fresh ?? await this.resumeIdle(threadId, cwd, drafting);
+        if ((current.chat.projectId ?? null) !== (folder?.id ?? null)) {
+          throw new Error("This chat’s project changed. Reopen the chat and try again.");
+        }
+        if (folder) verifyProjectCwd(current.cwd, folder);
+        else if (fresh && current.cwd !== cwd && current.cwd !== await realpath(cwd)) {
+          throw new Error("Codex could not use the default working directory. Start a new chat to try again.");
+        }
+      } else {
+        threadId = await this.startEmpty(model, drafting, folder);
+        this.patchGeneration({ threadId });
+      }
+      if (ashtray) await this.options.ashtray!.write(threadId, ashtray);
+      if (folder) await this.checkProjectPath(folder.path);
+      if (this.state.generation?.phase === "stopping") {
+        this.patchGeneration({ phase: "interrupted" });
+        this.submission = null;
+        return { threadId };
+      }
+      const { turn } = await this.transport.request("turn/start", {
+        threadId,
+        model: turnModel,
+        effort,
+        sandboxPolicy,
+        approvalPolicy: ask ? "on-request" : "never",
+        approvalsReviewer: ask ? "user" : undefined,
+        clientUserMessageId: clientId,
+        input: [{ type: "text", text, text_elements: [] }],
+        outputSchema: drafting ? ashtrayOutputSchema : undefined,
+      });
+      if (this.submission?.clientId === clientId) await this.handleTurn(threadId, turn);
+      return { threadId };
+    } catch (error) {
+      if (this.submission?.clientId === clientId) {
+        const phase = error instanceof CodexConnectionError ? "unknown" : "failed";
+        this.patchGeneration({
+          phase,
+          approvals: undefined,
+          error: phase === "unknown"
+            ? "Delivery is uncertain. Reconnect to check saved history."
+            : this.errorMessage(error),
+        });
+        if (phase === "failed") this.submission = null;
+      }
+      throw error;
+    }
   }
 
   async respondToApproval({ id, decision }: Params<"respondToApproval">): Promise<void> {

@@ -240,7 +240,8 @@ lines.on("line", (line) => {
         break;
       }
       const review = text === "review changes";
-      const ask = review || text === "work in project";
+      const implementation = text.startsWith("Implement the approved Ashtray draft.");
+      const ask = review || implementation || text === "work in project";
       const sandbox = params.sandboxPolicy;
       const sandboxMatches = text === "use full access"
         ? sandbox?.type === "dangerFullAccess"
@@ -253,9 +254,12 @@ lines.on("line", (line) => {
         write({ id, error: { code: -32602, message: "Unexpected permissions in turn/start" } });
         break;
       }
-      const drafting = text === "ashtray fixture" || text === "ashtray disconnect after save";
-      if (drafting ? !thread.drafting || params.outputSchema?.type !== "object" ||
-          params.outputSchema?.additionalProperties !== false : params.outputSchema !== undefined) {
+      const disconnectDraft = text.startsWith("ashtray disconnect after save");
+      const drafting = text === "ashtray fixture" || text === "ashtray interrupted" || disconnectDraft;
+      const schema = params.outputSchema;
+      if (Boolean(thread.drafting) !== drafting || (drafting
+        ? schema?.type !== "object" || schema?.additionalProperties !== false
+        : schema !== undefined)) {
         write({ id, error: { code: -32602, message: "Unexpected Ashtray output schema" } });
         break;
       }
@@ -270,7 +274,7 @@ lines.on("line", (line) => {
       const { id: threadId } = thread;
       thread.turns.push(turn);
       if (!thread.preview) thread.preview = text;
-      if (text === "disconnect after save" || text === "ashtray disconnect after save") {
+      if (text === "disconnect after save" || disconnectDraft) {
         turn.items.push(assistant);
         turn.status = "completed";
         save();
@@ -278,7 +282,7 @@ lines.on("line", (line) => {
       }
       notify("turn/started", { threadId, turn: { ...turn, items: [] } });
       notify("item/completed", { threadId, turnId: turn.id, item: user });
-      if (text === "keep running") {
+      if (text === "keep running" || text === "ashtray interrupted") {
         thread.status.type = "active";
         reply({ turn });
         break;
