@@ -11,8 +11,12 @@ if [ ! -f "$binary" ] || [ -L "$binary" ] || [ ! -x "$binary" ] ||
     exit 1
 fi
 digest=$(/usr/bin/shasum -a 256 "$binary" | cut -d ' ' -f 1)
-jq -e --arg commit "$commit" --arg sha256 "$digest" '
+if ! jq -e --arg commit "$commit" --arg sha256 "$digest" '
     .commit == $commit and .target == "aarch64-apple-darwin" and .sha256 == $sha256
-' "$package/manifest.json" > /dev/null
+' "$package/manifest.json" > /dev/null; then
+    printf 'Telete package at %s failed manifest verification for commit %s. Run bun run telete:prepare.\n' \
+        "$package" "$commit" >&2
+    exit 1
+fi
 /usr/bin/lipo -verify_arch arm64 "$binary"
 /usr/bin/codesign --verify --strict "$binary"
