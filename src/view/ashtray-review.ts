@@ -98,13 +98,12 @@ function useReviewRequest(threadId: string | undefined, reportError: ReportError
 }
 
 function resolveDraft(revision?: AshtrayRevision, savedDraft?: AshtrayDraft | null, liveDraft?: AshtrayDraft | null) {
-  const original = savedDraft ?? liveDraft;
+  const original = liveDraft ?? savedDraft;
   const replacement = revision?.revisedDraft;
-  if (replacement && (!original || original.name === revision.draftName)) {
-    return { draft: replacement, draftCanSubmit: liveDraft?.name === replacement.name };
-  }
-  const draft = revision && !replacement && liveDraft?.name === revision.draftName ? liveDraft : original;
-  return { draft, draftCanSubmit: true };
+  return {
+    draft: replacement ?? original,
+    draftCanSubmit: !replacement || original?.name === replacement.name,
+  };
 }
 
 export function useAshtrayReview({ bridge, revisions, threadId, savedDraft, liveDraft, canReview, ready, busy, reportError }: {
