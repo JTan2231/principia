@@ -2,7 +2,7 @@
 type DeepReadonly<Value> = Value extends (...args: readonly never[]) => unknown
   ? Value
   : Value extends object
-    ? { readonly [Key in keyof Value]: DeepReadonly<Value[Key]> }
-    : Value;
+  ? { readonly [Key in keyof Value]: DeepReadonly<Value[Key]> }
+  : Value;
 
 export type { DeepReadonly };

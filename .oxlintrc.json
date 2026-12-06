@@ -39,7 +39,7 @@
     "eslint/no-void": ["error", { "allowAsStatement": true }],
     // explicit-length-check requires comparison with zero. Tuple and array indices select elements.
     "eslint/no-magic-numbers": ["error", { "ignore": [0], "ignoreArrayIndexes": true, "ignoreTypeIndexes": true }],
-    // Type-only imports are erased. Keep runtime imports unique.
+    // consistent-type-specifier-style requires separate type imports. Keep runtime imports unique.
     "eslint/no-duplicate-imports": ["error", { "allowSeparateTypeImports": true }]
   },
   "overrides": [
@@ -49,22 +49,48 @@
       "rules": { "node/no-top-level-await": "off" }
     },
     {
-      // Codex App Server owns these generated declarations and their import paths.
+      // Codex App Server emits type aliases, generic arrays, adjacent JSDoc, and its own import order.
       "files": ["src/codex/generated/**/*.ts"],
       "rules": {
-        "eslint/no-inline-comments": "off",
-        "eslint/no-magic-numbers": "off",
-        "eslint/sort-imports": "off",
-        "import/max-dependencies": "off",
-        "import/no-named-export": "off",
-        "import/no-relative-parent-imports": "off",
-        "typescript/array-type": "off",
-        "typescript/consistent-indexed-object-style": "off",
-        "typescript/consistent-type-definitions": "off",
-        "typescript/no-duplicate-type-constituents": "off",
-        "typescript/no-redundant-type-constituents": "off",
+        "eslint/no-inline-comments": ["error", { "ignorePattern": "^\\*" }],
+        "eslint/sort-imports": ["error", { "ignoreDeclarationSort": true }],
+        "typescript/array-type": ["error", { "default": "generic" }],
+        "typescript/consistent-indexed-object-style": ["error", "index-signature"],
+        "typescript/consistent-type-definitions": ["error", "type"],
         "unicorn/filename-case": ["error", { "cases": { "pascalCase": true } }]
       }
+    },
+    {
+      // Versioned declarations import shared protocol types from the parent directory.
+      "files": ["src/codex/generated/v2/*.ts"],
+      "rules": { "import/no-relative-parent-imports": "off" }
+    },
+    {
+      // The display variants carry the protocol's literal schema version.
+      "files": ["src/codex/generated/v2/AgentMessageDisplay.ts"],
+      "rules": { "eslint/no-magic-numbers": ["error", { "ignore": [1] }] }
+    },
+    {
+      // The generator emits Record types for empty responses and numeric scores.
+      "files": [
+        "src/codex/generated/v2/LogoutAccountResponse.ts", "src/codex/generated/v2/PromptWellbeingResult.ts",
+        "src/codex/generated/v2/ThreadArchiveResponse.ts", "src/codex/generated/v2/ThreadDeleteResponse.ts",
+        "src/codex/generated/v2/ThreadSetNameResponse.ts", "src/codex/generated/v2/TurnInterruptResponse.ts"
+      ],
+      "rules": { "typescript/consistent-indexed-object-style": ["error", "record"] }
+    },
+    {
+      // These protocol unions emit an explicit null in addition to the field type's null.
+      "files": [
+        "src/codex/generated/v2/ThreadForkParams.ts", "src/codex/generated/v2/ThreadResumeParams.ts",
+        "src/codex/generated/v2/ThreadStartParams.ts", "src/codex/generated/v2/TurnStartParams.ts"
+      ],
+      "rules": { "typescript/no-duplicate-type-constituents": ["error", { "ignoreUnions": true }] }
+    },
+    {
+      // Known server error names share a union with the open string fallback.
+      "files": ["src/codex/generated/v2/CodexErrorInfo.ts"],
+      "rules": { "typescript/no-redundant-type-constituents": "off" }
     },
     {
       // The application shares named ESM exports across its typed process boundary.
@@ -94,7 +120,7 @@
       "rules": {
         "typescript/prefer-readonly-parameter-types": ["error", { "allow": [
           // These three objects own mutable progress, cancellation, or pending replies.
-          { "from": "file", "name": "RevisionAttempt", "path": "src/codex/ashtray-revisions.ts" },
+          { "from": "file", "name": "RevisionAttempt", "path": "src/codex/revision-attempt.ts" },
           { "from": "file", "name": "Submission", "path": "src/codex/service-types.ts" },
           { "from": "file", "name": "Connection", "path": "src/codex/transport.ts" },
           { "from": "file", "name": "Thread", "path": "src/codex/generated/v2/Thread.ts" },
@@ -105,7 +131,7 @@
     },
     {
       // Attempts are updated in place under the job lock during each transition.
-      "files": ["src/main/managed-*.ts"],
+      "files": ["src/main/managed-actions.ts", "src/main/managed-attempt.ts", "src/main/managed-ci.ts", "src/main/managed-jobs.ts"],
       "rules": {
         "typescript/prefer-readonly-parameter-types": ["error", { "allow": [
           { "from": "file", "name": "Attempt", "path": "src/main/managed-attempt.ts" }
@@ -113,8 +139,12 @@
       }
     },
     {
-      // These process boundaries import protocol declarations that are erased during compilation.
-      "files": ["src/codex/transport.ts", "src/main/index.ts", "src/main/managed-ci.ts", "src/main/managed-jobs.ts", "src/main/managed-worktree.ts"],
+      // Count runtime dependencies at protocol and desktop integration boundaries.
+      "files": [
+        "src/codex/chat-history.ts", "src/codex/generated/v2/ThreadItem.ts", "src/codex/rpc-methods.ts",
+        "src/codex/service-components.ts", "src/codex/service-session.ts", "src/codex/turn-events.ts", "src/codex/turn-submission.ts",
+        "src/main/index.ts", "src/main/managed-ci.ts", "src/main/managed-jobs.ts", "src/main/managed-worktree.ts"
+      ],
       "rules": { "import/max-dependencies": ["error", { "ignoreTypeImports": true }] }
     },
     {
@@ -122,6 +152,20 @@
       "files": ["src/main/**", "src/codex/*.ts", "scripts/*.ts"],
       "rules": {
         "import/no-nodejs-modules": ["error", { "allow": ["node:child_process", "node:crypto", "node:fs", "node:fs/promises", "node:os", "node:path"] }]
+      }
+    },
+    {
+      // Dry runs stream JSON records as the child produces complete lines.
+      "files": ["src/main/telete-dry-run.ts"],
+      "rules": {
+        "import/no-nodejs-modules": ["error", { "allow": ["node:child_process", "node:fs/promises", "node:path", "node:readline", "node:os"] }]
+      }
+    },
+    {
+      // The runtime awaits execFile and retains its stdout and stderr.
+      "files": ["src/main/telete-runtime.ts"],
+      "rules": {
+        "import/no-nodejs-modules": ["error", { "allow": ["node:child_process", "node:fs", "node:fs/promises", "node:os", "node:path", "node:util"] }]
       }
     },
     {

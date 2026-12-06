@@ -1,3 +1,5 @@
+import { hasText } from "#src/shared/text";
+
 interface Page<Item> {
   readonly data: readonly Item[];
   readonly nextCursor: string | null;
@@ -11,7 +13,7 @@ const pages = async function* pages<Item>(
   let page = await list();
   for (;;) {
     yield page.data;
-    if (page.nextCursor === null || page.nextCursor === "") {
+    if (!hasText(page.nextCursor)) {
       return;
     }
     if (visited.has(page.nextCursor)) {

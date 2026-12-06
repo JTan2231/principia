@@ -1,0 +1,61 @@
+import type { AshtrayChat, PermissionMode, ProjectFolder } from "#src/shared/rpc";
+import { nullable, optional } from "./protocol-fields";
+import type { DeepReadonly } from "#src/shared/readonly";
+import type { LiveTranscript } from "./transcript";
+import type { ManagedCiScope } from "#src/shared/managed-ci";
+import type { Params } from "./service-types";
+import { realpath } from "node:fs/promises";
+import { verifyProjectCwd } from "./projects";
+
+type TurnMode = ConstructorParameters<typeof LiveTranscript>[0];
+
+interface Context {
+  readonly input: Params<"send">;
+  readonly clientId: string;
+  readonly folder: ProjectFolder | undefined;
+  readonly cwd: string;
+  readonly mode: TurnMode;
+  readonly attempt: AshtrayChat | undefined;
+  readonly permissions: PermissionMode;
+  readonly ciScope: ManagedCiScope | undefined;
+}
+
+const draftAttempt = (
+  ashtray: DeepReadonly<AshtrayChat | undefined>,
+  clientId: string,
+  permissions: PermissionMode,
+): AshtrayChat | undefined => {
+  if (ashtray?.draft) {
+    return { ...ashtray, implementationClientIds: [...(ashtray.implementationClientIds ?? []), clientId], permissions };
+  }
+  if (ashtray) {
+    return { clientId, draft: nullable(), permissions };
+  }
+  return optional();
+};
+
+const submissionMode = (ashtray?: DeepReadonly<AshtrayChat>): TurnMode => {
+  if (ashtray?.draft) {
+    return "implementing";
+  }
+  if (ashtray) {
+    return "drafting";
+  }
+  return "chat";
+};
+
+const verifyAssignment = async (
+  { folder, cwd, fresh }: DeepReadonly<{ folder?: ProjectFolder; cwd: string; fresh: boolean }>,
+  current: DeepReadonly<{ cwd: string; chat: { projectId?: string | null } }>,
+): Promise<void> => {
+  if (nullable(current.chat.projectId) !== nullable(folder?.id)) {
+    throw new Error("This chat’s project changed. Reopen the chat and try again.");
+  }
+  if (folder) {
+    verifyProjectCwd(current.cwd, folder);
+  } else if (fresh && current.cwd !== cwd && current.cwd !== (await realpath(cwd))) {
+    throw new Error("Codex could not use the default working directory. Start a new chat to try again.");
+  }
+};
+
+export { type Context, type TurnMode, draftAttempt, submissionMode, verifyAssignment };

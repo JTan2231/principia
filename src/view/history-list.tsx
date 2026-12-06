@@ -1,28 +1,39 @@
 import { ChatLinks } from "./chat-links";
 import type { HistoryProps } from "./chat-sidebar-types";
 import { ProjectHistory } from "./project-history";
-import type React from "react";
+import React from "react";
 import { hasText } from "#src/shared/text";
 import { labels } from "./labels";
 
-const HistoryList = ({ navigation, feeds, ciAttention, ready, busy, addProjectFolder }: HistoryProps) : React.ReactNode  => {
-  const { archived } = navigation;
-const { history, historyCursor, chats, otherChats } = feeds;
-  let historyHint = "No saved chats";
-if (archived) { historyHint = "No archived chats"; }
-return <div className="history-list" aria-busy={history.busy}>
-    {!archived && <ProjectHistory navigation={navigation} feeds={feeds} ciAttention={ciAttention}
-      ready={ready} busy={busy} addProjectFolder={addProjectFolder} />}
+const emptyHistoryMessage = (historyType: string, cursor?: string | null): string => {
+  if (hasText(cursor)) { return "No matches in loaded chats"; }
+  if (historyType === "all") { return "No saved chats"; }
+  return "No chats match the filters";
+};
+
+const HistoryList = ({ navigation, feeds, ciAttention, ready, busy, addProjectFolder, openTelete,
+  collapsedProjects, toggleProject }: HistoryProps): React.ReactNode => {
+  const { history, historyCursor, historyType, hasVisibleChats, otherChats } = feeds;
+  const loadMore = React.useCallback(() => { if (hasText(historyCursor)) { void history.load(historyCursor); } }, [history, historyCursor]);
+
+  const retryHistory = React.useCallback(() => { void history.load(); }, [history]);
+
+  const sidebarNote = hasText(history.error) && <div className="sidebar-note" role="alert">
+    <p>{history.error}</p>
+    <button type="button" className="text-button" onClick={retryHistory}>{labels.retry}</button>
+  </div>;
+  let loadLabel = "Load more chats";
+  if (history.busy) { loadLabel = "Loading…"; }
+  return <div className="history-list" aria-busy={history.busy}>
+    <ProjectHistory navigation={navigation} feeds={feeds} ciAttention={ciAttention}
+      ready={ready} busy={busy} addProjectFolder={addProjectFolder} openTelete={openTelete}
+      collapsedProjects={collapsedProjects} toggleProject={toggleProject} />
     <ChatLinks items={otherChats} navigation={navigation} ciAttention={ciAttention} />
-    {history.busy && (chats.length === 0) && <output className="sidebar-note loading-chats">{labels.loadingChats}</output>}
-    {ready && !history.busy && !hasText(history.error) && (chats.length === 0) &&
-      <p className="sidebar-note">{historyHint}</p>}
-    {hasText(history.error) && <div className="sidebar-note" role="alert">
-      <p>{history.error}</p>
-      <button type="button" className="text-button" onClick={() => { void history.load(); }}>{labels.retry}</button>
-    </div>}
+    {history.busy && !hasVisibleChats && <output className="sidebar-note loading-chats">{labels.loadingChats}</output>}
+    {ready && !history.busy && !hasText(history.error) && !hasVisibleChats && <p className="sidebar-note">{emptyHistoryMessage(historyType, historyCursor)}</p>}
+    {sidebarNote}
     {hasText(historyCursor) && <button className="load-history text-button" type="button" disabled={history.busy || !ready}
-      onClick={() => { void history.load(historyCursor); }}>{history.busy ? "Loading…" : "Load more chats"}</button>}
+      onClick={loadMore}>{loadLabel}</button>}
   </div>;
 };
 

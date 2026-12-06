@@ -4,7 +4,7 @@ import React from "react";
 import { labels } from "./labels";
 
 type Entries = AshtrayDraft["changes"];
-const CellChanges = ({ entries, openLink }: { readonly entries?: Entries; readonly openLink: (url: string) => void }): React.ReactNode => {
+const CellChanges = ({ entries, openLink }: { readonly entries?: Entries; readonly openLink: (url: string) => void; }): React.ReactNode => {
   if (!entries) {
     return <span className="visually-hidden">{labels.noChanges}</span>;
   }

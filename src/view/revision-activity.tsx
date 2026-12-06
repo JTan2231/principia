@@ -4,7 +4,7 @@ import type React from "react";
 import { hasText } from "#src/shared/text";
 import { labels } from "./labels";
 
-const RevisionActivity = ({ revision }: { readonly revision: AshtrayRevision }) : React.ReactNode  => {
+const RevisionActivity = ({ revision }: { readonly revision: AshtrayRevision }): React.ReactNode => {
   let result = "";
   if (revision.phase === "completed") {
     result = "Revised draft saved.";
@@ -12,8 +12,8 @@ const RevisionActivity = ({ revision }: { readonly revision: AshtrayRevision }) 
     result = "Revision stopped.";
   }
   let statusClass = "visually-hidden";
-if (result) { statusClass = "turn-state"; }
-return <article className="turn" aria-label="Draft revision">
+  if (result) { statusClass = "turn-state"; }
+  return <article className="turn" aria-label="Draft revision">
     <h3 className="revision-log-heading">{labels.draftRevision}</h3>
     {revision.activity?.map(message => <ActivityRow key={message.id} message={message} />)}
     {hasText(revision.error) && <p className="generation-error" role="alert">{revision.error}</p>}

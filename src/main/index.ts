@@ -4,6 +4,7 @@ import { connectService, startupError } from "./desktop-startup";
 import type { CodexService } from "#src/codex/service";
 import type { DeepReadonly } from "#src/shared/readonly";
 import { ManagedCi } from "./managed-ci";
+import { TeleteEditor } from "./telete-editor";
 import { VIEWS_FOLDER } from "electrobun/main/paths";
 import { ashtrayGuidelines } from "./ashtray-guidelines";
 import { desktopRpc } from "./desktop-rpc";
@@ -35,12 +36,13 @@ const publish = (event: DeepReadonly<AppEvent>): void => {
   }
 };
 
+const bundledTelete = async (): Promise<string> => teleteRuntime(Utils.paths.userData, nodePath.resolve(VIEWS_FOLDER, "../telete"));
 const managedCi = new ManagedCi(
   Utils.paths.userData,
   (summary) => {
     publish({ summary, type: "managedCiChanged" });
   },
-  async () => teleteRuntime(Utils.paths.userData, nodePath.resolve(VIEWS_FOLDER, "../telete")),
+  bundledTelete,
 );
 const startup = {
   binaryDirectory: nodePath.resolve(VIEWS_FOLDER, "../codex"),
@@ -63,10 +65,16 @@ const reconnectService = async (): Promise<AppState> => {
     }
   } catch (error) {
     publish({ state: { ...state, connection: "offline", error: startupError(error) }, type: "state" });
+  }
+  return state;
+};
+
+const startOnce = async (): Promise<AppState> => {
+  try {
+    return await reconnectService();
   } finally {
     delete session.startup;
   }
-  return state;
 };
 
 // oxlint-disable-next-line typescript/promise-function-async -- Concurrent reconnects share the startup promise.
@@ -77,7 +85,7 @@ const initService = (): Promise<AppState> => {
   if (!session.startup) {
     // oxlint-disable-next-line unicorn/no-null -- AppState uses null to clear the error for the renderer.
     publish({ state: { ...state, connection: "connecting", error: null }, type: "state" });
-    session.startup = reconnectService();
+    session.startup = startOnce();
   }
   return session.startup;
 };
@@ -92,9 +100,17 @@ const codex = (): CodexService => {
   return session.service;
 };
 
+const editor = new TeleteEditor({
+  binary: bundledTelete,
+  project: async (projectId): Promise<string> => codex().managedCiProjectPath(projectId),
+  publish: (run): void => {
+    publish({ run, type: "teleteDryRunChanged" });
+  },
+});
 const rpc = desktopRpc({
   codex,
   defaults,
+  editor,
   guidelines,
   initService,
   isClosing: () => closing,
@@ -143,6 +159,7 @@ Electrobun.events.on("before-quit", (event: ReturnType<typeof Electrobun.events.
   managedCi.close();
   void (async (): Promise<void> => {
     try {
+      await editor.close();
       await session.service?.close();
     } finally {
       await Promise.all([defaults.flush(), guidelines.flush()]);

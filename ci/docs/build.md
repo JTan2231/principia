@@ -22,6 +22,10 @@ Electrobun. `telete:prepare` prepares the bundled Telete executable and
 manual. Follow the [sign-in procedure](../../src/docs/runtime.md#sign-in)
 once Principia opens.
 
+Hutch and Electrobun each require their configuration module to export a
+configuration object. Both files use the TypeScript `export =` form. This
+form works with Bun and passes all Oxlint export rules.
+
 ## Prepare the Codex package
 
 The preparation command uses the release version and Apple silicon target in

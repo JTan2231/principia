@@ -2,7 +2,6 @@ const labels = {
   addFolder: "Add folder",
   approvalCommentsOptional: "Approval comments (optional)",
   approveOnce: "Approve once",
-  archived: "Archived",
   ashtrayGuidelines: "Ashtray guidelines",
   back: "Back",
   blocker: "Blocker",
@@ -26,12 +25,14 @@ const labels = {
   deleteChatNotice: "This deletes the chat, its messages, and any subagent chats from local history.",
   developmentWorktree: "Development worktree",
   diagnostics: "Diagnostics",
+  draftApproval: "Draft approval",
   draftRevision: "Draft revision",
   earlierApproval: "Earlier approval · ",
   earlierJob: "Earlier job · ",
   endpoint: "Endpoint",
   guidelinesHint: "Codex uses these guidelines to create and revise Ashtray drafts. Clear the field and save to remove the guidelines.",
   history: "History",
+  historyTypes: "History types",
   job: "Job",
   jobDetailsAndActions: "Job details and actions",
   jumpToLatest: "Jump to latest",
@@ -51,7 +52,6 @@ const labels = {
   principia: "Principia",
   projectFolder: "Project folder ",
   projects: "Projects",
-  recent: "Recent",
   references: "References",
   releaseCommit: "Release commit",
   renameChat: "Rename chat",
@@ -84,7 +84,6 @@ const labels = {
   workingDirectory: "Working directory ",
   worktreeCleanup: "Worktree cleanup",
   you: "You",
-  archivedChats: "Archived chats",
 } as const;
 
 export { labels };

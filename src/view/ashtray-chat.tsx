@@ -1,44 +1,39 @@
 import { AshtrayDraftActions } from "./ashtray-draft-actions";
 import type { ChatWorkspace } from "./use-chat-workspace";
 import type { ManagedCiScope } from "#src/shared/managed-ci";
-import type React from "react";
+import React from "react";
 import { hasText } from "#src/shared/text";
 import { messageFor } from "./feed";
 import { permissionLabels } from "./use-chat-settings";
+import { settleRequest } from "./settle-request";
 
-const AshtrayDraftFooter = ({ workspace }: { readonly workspace: ChatWorkspace }) : React.ReactNode  => {
-  const { bridge, conversation, connection, navigation, settings, delivery, feeds, viewport } = workspace;
-const { ashtrayDraft, review, ci, stopThreadId, stopping, canChooseAshtrayAccess,
-    canApproveAshtray, implementationTurn, implementationComplete } = conversation;
-const { selected, selectedId } = navigation;
-const { live } = feeds;
-const { refresh } = connection;
-const { choosePermissions, permissionValue } = settings;
-const { approvalComments, setResponseError, setSending, setApprovalComment, stopResponse } = delivery;
-
-  const approveAshtrayDraft = async (threadId: string, ciScope?: ManagedCiScope) : Promise<void> => {
-    if (!canApproveAshtray || !ashtrayDraft) {return;}
+const useApproveDraft = ({ bridge, viewport, connection: { refresh }, conversation: { ashtrayDraft, canApproveAshtray, ci }, settings: { permissionValue }, delivery: { approvalComments, setResponseError, setSending, setApprovalComment } }: ChatWorkspace): (threadId: string, ciScope?: Readonly<ManagedCiScope>) => Promise<void> =>
+  React.useCallback(async (threadId: string, ciScope?: Readonly<ManagedCiScope>): Promise<void> => {
+    if (!canApproveAshtray || !ashtrayDraft) { return; }
     const comments = approvalComments.get(threadId);
     viewport.follow();
     setResponseError(threadId);
     setSending(threadId, true);
-    try {
-      await bridge.approveAshtrayDraft({
-        ciScope, draftName: ashtrayDraft.name, permissions: permissionValue, threadId,
-        ...(hasText(comments?.trim()) ? { comments } : {}),
-      });
+    await settleRequest(async () => {
+      const request: Parameters<typeof bridge.approveAshtrayDraft>[0] = { ciScope, draftName: ashtrayDraft.name, permissions: permissionValue, threadId };
+      if (hasText(comments?.trim())) { request.comments = comments; }
+      await bridge.approveAshtrayDraft(request);
       setApprovalComment(threadId);
       refresh(threadId);
-    } catch (error) {
+    }, (error) => {
       setResponseError(threadId, messageFor(error));
-      if (ciScope) {ci.refreshPreview();}
-    } finally {
+      if (ciScope) { ci.refreshPreview(); }
+    }, () => {
       setSending(threadId, false);
-    }
-  };
+    });
+  }, [approvalComments, ashtrayDraft, bridge, canApproveAshtray, ci, permissionValue, refresh, setApprovalComment, setResponseError, setSending, viewport]);
 
-  if (!ashtrayDraft || !hasText(selectedId) || selected?.archived === true || implementationComplete ||
-    (review.revising && !review.controls.canStop)) {return null;}
+const AshtrayDraftFooter = ({ workspace }: { readonly workspace: ChatWorkspace }): React.ReactNode => {
+  const { conversation, navigation: { selectedId }, settings: { choosePermissions, permissionValue }, delivery: { approvalComments, setApprovalComment, stopResponse }, feeds: { live } } = workspace;
+  const { ashtrayDraft, review, ci, stopThreadId, stopping, canChooseAshtrayAccess, canApproveAshtray, implementationTurn, implementationComplete } = conversation;
+  const approveAshtrayDraft = useApproveDraft(workspace);
+  if (!ashtrayDraft || !hasText(selectedId) || implementationComplete ||
+    (review.revising && !review.controls.canStop)) { return false; }
 
   return <div className="ashtray-chat-footer">
     <AshtrayDraftActions key={selectedId} threadId={selectedId} review={review.controls} stopThreadId={stopThreadId}

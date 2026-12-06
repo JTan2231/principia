@@ -9,13 +9,14 @@ const activityStatus = {
   running: "In progress",
 };
 
-const ActivityRow = ({ message }: { readonly message: ActivityMessage }) : React.ReactNode  => {
+const ActivityRow = ({ message }: { readonly message: ActivityMessage }): React.ReactNode => {
   const { label, status } = message.activity;
+  const activityHeading = <p className="activity-heading">
+    <span className="activity-label">{label}</span>
+    <span>{activityStatus[status]}</span>
+  </p>;
   return <div className="message message-activity">
-    <p className="activity-heading">
-      <span className="activity-label">{label}</span>
-      <span>{activityStatus[status]}</span>
-    </p>
+    {activityHeading}
     {message.text && <p className="activity-detail">{message.text}</p>}
   </div>;
 };

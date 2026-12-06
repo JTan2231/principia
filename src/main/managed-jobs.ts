@@ -2,13 +2,14 @@ import type { ManagedCiAction, ManagedCiJob } from "#src/shared/managed-ci";
 import { cleanHead, cleanupWorktree } from "./managed-worktree";
 import { commonDirectory, git, selectedScope } from "./telete-project";
 import { isJsonObject, writePrivateJson } from "./private-json";
-import { jobByReference, jobStatus, linkedRetry, queueCommand, snapshot, succeeded } from "./telete-status";
+import { jobByReference, jobStatus, queueCommand, snapshot, succeeded } from "./telete-status";
 import { message, updateStatus } from "./managed-attempt";
 import { prepareConfig, readConfig } from "./telete-config";
 import type { Attempt } from "./managed-attempt";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { TeleteQueue } from "./telete-status";
 import { isDefined } from "#src/shared/optional";
+import { linkedRetry } from "./telete-retry";
 import { readFile } from "node:fs/promises";
 import { runCommand } from "./telete-runtime";
 
@@ -19,6 +20,11 @@ const writeObserverConfig = async (original: string, target: string, primary: st
   }
   raw.repo = primary;
   await writePrivateJson(target, raw);
+};
+
+const beginPreparation = (record: Attempt): void => {
+  updateStatus(record, { actions: [], phase: "preparing" });
+  delete record.status.error;
 };
 
 interface Revision {
@@ -54,12 +60,12 @@ interface JobReceipt {
   job: ManagedCiJob;
   warning?: string;
 }
-const saveJob = (record: Attempt, job: ManagedCiJob, warning?: string): void => {
+const saveJob = (record: Attempt, job: DeepReadonly<ManagedCiJob>, warning?: string): void => {
   updateStatus(record, { actions: job.actions, job, lastChecked: Date.now(), phase: "observing", unavailable: false, warning });
   delete record.status.error;
 };
 
-const finishCleanup = async (record: Attempt, job: ManagedCiJob): Promise<void> => {
+const finishCleanup = async (record: Attempt, job: DeepReadonly<ManagedCiJob>): Promise<void> => {
   const localFiles = `Job ${job.id} worktree cleanup: worktree has local files or changes: ${record.status.worktree}`;
   const warning = job.mergeCleanup?.find((entry) => entry === localFiles || entry === `${localFiles}/`);
   if (isDefined(job.mergedCommit) && job.mergedCommit && !isDefined(warning)) {
@@ -69,7 +75,7 @@ const finishCleanup = async (record: Attempt, job: ManagedCiJob): Promise<void> 
     record.cleanupComplete = true;
   }
   if (record.cleanupComplete === true && isDefined(warning)) {
-    job.mergeCleanup = job.mergeCleanup?.filter((entry) => entry !== warning);
+    record.status.job = { ...job, mergeCleanup: job.mergeCleanup?.filter((entry) => entry !== warning) };
   }
 };
 
@@ -89,8 +95,7 @@ class ManagedJobs {
   }
 
   public async queue(record: Attempt, observer = false): Promise<TeleteQueue> {
-    const id = record.status.clientId;
-    const original = this.host.configPath(id);
+    const original = this.host.configPath(record.status.clientId);
     const binary = await this.host.binary();
     try {
       await readConfig(original, record.common);
@@ -99,7 +104,7 @@ class ManagedJobs {
       if (!observer || (await commonDirectory(record.primary)) !== record.common) {
         throw error;
       }
-      const config = this.host.observerPath(id);
+      const config = this.host.observerPath(record.status.clientId);
       await writeObserverConfig(original, config, record.primary);
       return { binary, config, env: record.env };
     }
@@ -135,8 +140,7 @@ class ManagedJobs {
   }
 
   public async prepare(record: Attempt): Promise<void> {
-    updateStatus(record, { actions: [], phase: "preparing" });
-    delete record.status.error;
+    beginPreparation(record);
     await this.host.save(record);
     try {
       await this.prepareRevision(record);
@@ -179,19 +183,22 @@ class ManagedJobs {
     throw new Error("No retained Telete job matches the recorded submission. A pending result can still become available.");
   }
 
+  private async acceptReceipt(record: Attempt, { job, warning }: DeepReadonly<JobReceipt>, commit: string): Promise<void> {
+    if (isDefined(job.submittedCommit) && job.submittedCommit && job.submittedCommit !== commit) {
+      throw new Error("Telete returned a job for a different commit.");
+    }
+    saveJob(record, job, warning);
+    await this.host.save(record);
+    await this.observe(record);
+  }
+
   public async submitOrReconcile(record: Attempt, submit: boolean): Promise<void> {
     const { commit } = record.status;
     if (record.prepared !== true || !isDefined(commit) || !commit) {
       return;
     }
     try {
-      const { job, warning } = await this.receipt(record, commit, submit);
-      if (isDefined(job.submittedCommit) && job.submittedCommit && job.submittedCommit !== commit) {
-        throw new Error("Telete returned a job for a different commit.");
-      }
-      saveJob(record, job, warning);
-      await this.host.save(record);
-      await this.observe(record);
+      await this.acceptReceipt(record, await this.receipt(record, commit, submit), commit);
     } catch (error) {
       const actions: ManagedCiAction[] = ["refresh"];
       if (record.submissionStarted !== true) {
@@ -210,14 +217,29 @@ class ManagedJobs {
       updateStatus(record, { job });
       next = await linkedRetry(queue, { id: job.id, members, retryId: job.retryId });
     }
-    if (next.id === previous.id) {
-      next.submittedCommit ??= previous.submittedCommit ?? record.status.commit;
-      next.resultingCommit ??= previous.resultingCommit;
-      next.resultRef ??= previous.resultRef;
-    } else {
+    if (next.id !== previous.id) {
       record.status.previousJobs = [...(record.status.previousJobs ?? []), job];
+      return next;
     }
-    return next;
+    return {
+      ...next,
+      resultRef: next.resultRef ?? previous.resultRef,
+      resultingCommit: next.resultingCommit ?? previous.resultingCommit,
+      submittedCommit: next.submittedCommit ?? previous.submittedCommit ?? record.status.commit,
+    };
+  }
+
+  private async saveObservation(record: Attempt, previous: DeepReadonly<ManagedCiJob>): Promise<void> {
+    const next = await this.nextJob(record, previous);
+    const receipt: JobReceipt = { job: next };
+    if (next.id === previous.id && next.phase === previous.phase) {
+      receipt.warning = record.status.warning;
+    }
+    saveJob(record, next, receipt.warning);
+    if (succeeded(next) && record.scope.cleanup) {
+      await finishCleanup(record, next);
+    }
+    await this.host.save(record);
   }
 
   public async observe(record: Attempt): Promise<void> {
@@ -226,16 +248,7 @@ class ManagedJobs {
       return;
     }
     try {
-      const next = await this.nextJob(record, previous);
-      const receipt: JobReceipt = { job: next };
-      if (next.id === previous.id && next.phase === previous.phase) {
-        receipt.warning = record.status.warning;
-      }
-      saveJob(record, next, receipt.warning);
-      if (succeeded(next) && record.scope.cleanup) {
-        await finishCleanup(record, next);
-      }
-      await this.host.save(record);
+      await this.saveObservation(record, previous);
     } catch (error) {
       updateStatus(record, { actions: ["refresh"], error: message(error), lastChecked: Date.now(), unavailable: true });
       await this.host.save(record);

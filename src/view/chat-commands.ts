@@ -1,12 +1,13 @@
-import { hasText } from "#src/shared/text";
-import { type SubmitEvent, useCallback, useState } from "react";
-import type { ChatOptions } from "./use-chat-settings";
+import { useCallback, useState } from "react";
+import type { ChatOptions } from "./model-settings";
 import type { ChatWorkspace } from "./use-chat-workspace";
-import type { SelectedChat } from "./use-workspace-navigation";
+import type { SelectedChat } from "./use-navigation";
+import type { SubmitEvent } from "react";
+import { hasText } from "#src/shared/text";
 
 interface ChatConfirmationResult {
   readonly closeConfirmation: () => void;
-  readonly confirmation: Confirmation | null;
+  readonly confirmation?: Confirmation;
   readonly dialogValue: string;
   readonly openConfirmation: (next: Confirmation, value?: string) => void;
   readonly setDialogValue: React.Dispatch<React.SetStateAction<string>>;
@@ -16,142 +17,112 @@ interface ChatCommandsResult {
   readonly accountAction: () => void;
   readonly addProjectFolder: () => void;
   readonly submitConfirmation: (event: SubmitEvent<HTMLFormElement>) => void;
-  readonly toggleArchive: () => void;
 }
 
 type Confirmation =
-  | { readonly type: "logout" }
-  | { readonly type: "rename" | "delete"; readonly chat: SelectedChat }
-  | { readonly type: "branch"; readonly chat: SelectedChat; readonly turnId: string; readonly regenerate?: boolean }
-  | { readonly type: "revert"; readonly chat: SelectedChat; readonly turnId: string };
+  | { readonly type: "logout"; }
+  | { readonly type: "rename" | "delete"; readonly chat: SelectedChat; }
+  | { readonly type: "branch"; readonly chat: SelectedChat; readonly turnId: string; readonly regenerate?: boolean; }
+  | { readonly type: "revert"; readonly chat: SelectedChat; readonly turnId: string; };
 
-const useChatConfirmation = ({ actions, navigation }: ChatWorkspace)  : ChatConfirmationResult => {
+const useChatConfirmation = ({ actions, navigation }: ChatWorkspace): ChatConfirmationResult => {
   const { setDialogError } = actions;
-const { hideMenu } = navigation.menu;
-const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-const [dialogValue, setDialogValue] = useState("");
+  const { hideMenu } = navigation.menu;
+  const [dialog, setDialog] = useState<{ readonly confirmation?: Confirmation; }>({});
+  const [dialogValue, setDialogValue] = useState("");
 
-  const openConfirmation = (next: Confirmation, value = "") : void => {
+  const openConfirmation = (next: Confirmation, value = ""): void => {
     hideMenu();
-    setDialogError(null);
+    setDialogError("");
     setDialogValue(value);
-    setConfirmation(next);
+    setDialog({ confirmation: next });
   };
 
   const closeConfirmation = useCallback(() => {
     setDialogValue("");
-    setDialogError(null);
-    setConfirmation(null);
+    setDialogError("");
+    setDialog({});
   }, [setDialogError]);
 
-
-  return { closeConfirmation, confirmation, dialogValue, openConfirmation, setDialogValue };
+  return { ...dialog, closeConfirmation, dialogValue, openConfirmation, setDialogValue };
 };
 
-const chatCommands = (workspace: ChatWorkspace, dialog: ReturnType<typeof useChatConfirmation>)  : ChatCommandsResult => {
-  const { bridge, actions, connection, navigation, feeds, settings, delivery, conversation } = workspace;
-const { appState, ready, signingIn, getCurrentSelection, refresh, setApp } = connection;
-const { selected, selectChat, setArchived } = navigation;
-const { hideMenu } = navigation.menu;
-const { projectId, projects } = feeds;
-const { run, busy } = actions;
-const { generating, review } = conversation;
-const { confirmation, dialogValue, openConfirmation, closeConfirmation } = dialog;
-const { setDraft, setApprovalComment, sendMessage, setResponseError } = delivery;
-const { setOptions, modelOverride, pendingEffort, selectedModel, effortValue } = settings;
+const branchOptions = (settings: ChatWorkspace["settings"]): ChatOptions => {
+  const { modelOverride, pendingEffort, selectedModel, effortValue } = settings;
+  if ((!hasText(modelOverride) && !hasText(pendingEffort)) || !selectedModel) { return { permissions: "read-only" }; }
+  if (effortValue !== "") { return { effort: effortValue, model: selectedModel.model, permissions: "read-only" }; }
+  return { model: selectedModel.model, permissions: "read-only" };
+};
 
-  const addProjectFolder = () : void => {
-    void run(async () => {
-      if (await bridge.addProjectFolder()) {await projects.load();}
+const deleteChat = async (workspace: ChatWorkspace, id: string): Promise<void> => {
+  await workspace.bridge.deleteChat({ threadId: id });
+  workspace.navigation.closeChat(id);
+  workspace.delivery.setDraft(id, "");
+  workspace.delivery.setApprovalComment(id);
+  workspace.conversation.review.clearComments(id);
+  workspace.settings.setOptions(id);
+  workspace.delivery.setResponseError(id);
+};
+
+const branchChat = async (workspace: ChatWorkspace, choice: Extract<Confirmation, { readonly type: "branch"; }>, dialog: ChatConfirmationResult): Promise<void> => {
+  const options = branchOptions(workspace.settings);
+  const { threadId } = await workspace.bridge.branchChat({ beforeTurnId: choice.turnId, threadId: choice.chat.id });
+  workspace.navigation.openChat({ id: threadId, projectId: workspace.feeds.projectId });
+  workspace.settings.setOptions(threadId, options);
+  dialog.closeConfirmation();
+  void workspace.delivery.sendMessage({ ...options, text: dialog.dialogValue, threadId }, threadId);
+  workspace.connection.refresh(threadId);
+};
+
+const changeChat = async (workspace: ChatWorkspace, choice: Exclude<Confirmation, { readonly type: "logout" | "branch"; }>, name: string): Promise<void> => {
+  const threadId = choice.chat.id;
+  if (choice.type === "rename") { await workspace.bridge.renameChat({ name, threadId }); }
+  else if (choice.type === "delete") { await deleteChat(workspace, threadId); }
+  else if ("turnId" in choice) { await workspace.bridge.revertChat({ beforeTurnId: choice.turnId, threadId }); }
+};
+const confirm = async (workspace: ChatWorkspace, choice: Confirmation, dialog: ChatConfirmationResult): Promise<void> => {
+  if (choice.type === "branch") {
+    await branchChat(workspace, choice, dialog);
+  } else if (choice.type === "logout") {
+    workspace.connection.setApp(await workspace.bridge.logout());
+    dialog.closeConfirmation();
+    workspace.connection.refresh();
+  } else {
+    await changeChat(workspace, choice, dialog.dialogValue.trim());
+    dialog.closeConfirmation();
+    workspace.connection.refresh(choice.chat.id);
+  }
+};
+const accountCommand = (workspace: ChatWorkspace, dialog: ChatConfirmationResult): void => {
+  const { bridge, actions, connection } = workspace;
+  const { appState, ready, signingIn, setApp, refresh } = connection;
+  if (appState.connection === "offline") {
+    void actions.run(async () => {
+      setApp(await bridge.reconnect());
+      refresh();
     });
-  };
+  } else if (ready && appState.account === "signedIn") {
+    dialog.openConfirmation({ type: "logout" });
+  } else if (ready && signingIn) { void actions.run(async () => bridge.cancelLogin()); }
+  else if (ready) { void actions.run(async () => bridge.login()); }
+};
 
-  const submitConfirmation = (event: SubmitEvent<HTMLFormElement>) : void => {
+const chatCommands = (workspace: ChatWorkspace, dialog: ChatConfirmationResult): ChatCommandsResult => {
+  const submitConfirmation = (event: SubmitEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    if (!confirmation || busy) {return;}
-    const choice = confirmation;
-const value = dialogValue.trim();
-    if ((choice.type === "rename" || choice.type === "branch") && !value) {return;}
-
-    void run(async () => {
-      switch (choice.type) {
-        case "logout": {
-          setApp(await bridge.logout());
-          break;
-        }
-        case "rename": {
-          await bridge.renameChat({ threadId: choice.chat.id, name: value });
-          break;
-        }
-        case "delete": {
-          await bridge.deleteChat({ threadId: choice.chat.id });
-          if (getCurrentSelection() === choice.chat.id) selectChat(null);
-          setDraft(choice.chat.id, "");
-          setApprovalComment(choice.chat.id);
-          review.clearComments(choice.chat.id);
-          setOptions(choice.chat.id);
-          setResponseError(choice.chat.id);
-          break;
-        }
-        case "revert": {
-          await bridge.revertChat({ threadId: choice.chat.id, beforeTurnId: choice.turnId });
-          break;
-        }
-        case "branch": {
-          const branchModel = hasText(modelOverride) || hasText(pendingEffort) ? selectedModel : undefined;
-const branchOptions: ChatOptions = {
-            effort: branchModel && effortValue !== "" ? effortValue : undefined,
-            model: branchModel?.model,
-            permissions: "read-only",
-          };
-const result = await bridge.branchChat({ beforeTurnId: choice.turnId, threadId: choice.chat.id });
-          setArchived(false);
-          selectChat({ archived: false, id: result.threadId, projectId });
-          setOptions(result.threadId, branchOptions);
-          closeConfirmation();
-          void sendMessage({ text: dialogValue, threadId: result.threadId, ...branchOptions }, result.threadId);
-          refresh(result.threadId);
-          return;
-        }
-        // No default
-      }
-      closeConfirmation();
-      refresh(choice.type === "logout" ? undefined : choice.chat.id);
-    }, true);
+    const choice = dialog.confirmation;
+    if (!choice || workspace.actions.busy) { return; }
+    if ((choice.type === "rename" || choice.type === "branch") && !dialog.dialogValue.trim()) { return; }
+    void workspace.actions.run(async () => confirm(workspace, choice, dialog), true);
   };
-
-  const toggleArchive = () : void => {
-    if (!selected || !ready || busy || generating) {return;}
-    const target = selected;
-    hideMenu();
-    void run(async () => {
-      await (target.archived ? bridge.restoreChat({ threadId: target.id }) : bridge.archiveChat({ threadId: target.id }));
-      if (getCurrentSelection() === target.id) {
-        setArchived(!target.archived);
-        selectChat({ ...target, archived: !target.archived });
-      }
-      refresh(target.id);
+  const addProjectFolder = (): void => {
+    void workspace.actions.run(async () => {
+      if (await workspace.bridge.addProjectFolder()) { await workspace.feeds.projects.load(); }
     });
   };
-
-  const accountAction = () : void => {
-    if (appState.connection === "offline") {
-      void run(async () => {
-        setApp(await bridge.reconnect());
-        refresh();
-      });
-    } else if (ready && appState.account === "signedIn") {
-      openConfirmation({ type: "logout" });
-    } else if (ready) {
-      void run( signingIn ? bridge.cancelLogin : bridge.login);
-    }
-  };
-
-
-  return { accountAction, addProjectFolder, submitConfirmation, toggleArchive };
+  return { accountAction: (): void => { accountCommand(workspace, dialog); }, addProjectFolder, submitConfirmation };
 };
 
-type ChatCommands = ReturnType<typeof chatCommands>;
 type ChatConfirmation = ReturnType<typeof useChatConfirmation>;
 
-export { chatCommands, useChatConfirmation, type ChatCommands, type ChatConfirmation, type Confirmation };
+export { chatCommands, type ChatConfirmation, type Confirmation, useChatConfirmation };

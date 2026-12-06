@@ -17,7 +17,7 @@ interface ActionState {
 
 const validCommit = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 
-const applyAction = async (act: CiActionHandler, run: DeepReadonly<ManagedCiSummary>, {action, revision}: { readonly action: ManagedCiAction; readonly revision: string }): Promise<void> => {
+const applyAction = async (act: CiActionHandler, run: DeepReadonly<ManagedCiSummary>, { action, revision }: { readonly action: ManagedCiAction; readonly revision: string; }): Promise<void> => {
   if (action === "repair") {
     await act(run, action, revision.trim());
     return;

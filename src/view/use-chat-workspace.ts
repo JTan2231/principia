@@ -1,7 +1,5 @@
-import type { Generation } from "./snapshots";
-import { hasText } from "#src/shared/text";
-import type { AppBridge } from "#src/shared/rpc";
 import { useWorkspaceNavigation, useWorkspaceViewport } from "./use-workspace-navigation";
+import type { AppBridge } from "#src/shared/rpc";
 import { useChatDelivery } from "./use-chat-delivery";
 import { useChatFeeds } from "./use-chat-feeds";
 import { useChatSettings } from "./use-chat-settings";
@@ -22,60 +20,70 @@ interface ChatWorkspaceResult {
   readonly viewport: ReturnType<typeof useWorkspaceViewport>;
 }
 
-const useWorkspaceLayout = (
-  viewport: ReturnType<typeof useWorkspaceViewport>,
-  connection: ReturnType<typeof useWorkspaceConnection>,
-  navigation: ReturnType<typeof useWorkspaceNavigation>,
-  feeds: ReturnType<typeof useChatFeeds>,
-  { conversation, draft }: { readonly conversation: ReturnType<typeof useWorkspaceConversation>; readonly draft: string },
-) : void => {
+const useWorkspaceLayout = ({
+  viewport,
+  navigation,
+  feeds,
+  conversation,
+  draft,
+}: Pick<ChatWorkspaceResult, "viewport" | "navigation" | "feeds" | "conversation"> & {
+  readonly draft: string;
+}): void => {
   const { sizeComposer, restorePosition } = viewport;
-const { lateActivity } = connection;
-const { draftKey, selectedId } = navigation;
-const { chat, live } = feeds;
-const { canCompose, activityLabel, review, sendingDraft } = conversation;
-const { busy, pages } = chat;
-const {revision} = review.controls;
+  const { draftKey, selectedId, lateActivity } = navigation;
+  const { chat, live } = feeds;
+  const { canCompose, activityLabel, review, sendingDraft } = conversation;
+  const { busy, pages } = chat;
+  const { revision } = review.controls;
 
   useEffect(() => {
     sizeComposer();
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Remeasure the text area after its text or mount changes.
   }, [canCompose, draft, draftKey, sizeComposer]);
 
   useEffect(() => {
     restorePosition(busy);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Restore scrolling after the transcript content changes.
   }, [activityLabel, busy, lateActivity, live, pages, restorePosition, revision, selectedId, sendingDraft]);
 };
 
-const useDraftChatSelection = (
-  { draftSubmission, isCurrentSubmission, selectChat }: ReturnType<typeof useWorkspaceNavigation>,
-  draftGeneration: Generation | null,
-) : void => {
-  useEffect(() => {
-    const threadId = draftGeneration?.threadId;
-    if (draftGeneration && hasText(threadId) && draftSubmission && isCurrentSubmission(draftSubmission.clientId)) {
-      selectChat({ archived: false, id: threadId, projectId: draftSubmission.projectId, summary: draftGeneration.chat });
-    }
-  }, [draftGeneration, draftSubmission, isCurrentSubmission, selectChat]);
-};
-
-const useChatWorkspace = (bridge: AppBridge)  : ChatWorkspaceResult => {
-  const connection = useWorkspaceConnection(bridge);
-const actions = useWorkspaceActions(bridge);
-const viewport = useWorkspaceViewport();
-const navigation = useWorkspaceNavigation(connection, viewport, actions.setActionError);
-const feeds = useChatFeeds(bridge, connection, navigation);
-const settings = useChatSettings({
-    account: connection.appState.account, activeChat: feeds.activeChat, ashtrayPermissions: feeds.ashtray?.permissions, bridge, ready: connection.ready, recoveredOptions: navigation.recoveredOptions, selectedId: navigation.selectedId, setRecoveredOptions: navigation.setRecoveredOptions, signedIn: connection.signedIn,
+const useChatWorkspace = (bridge: AppBridge): ChatWorkspaceResult => {
+  const actions = useWorkspaceActions(bridge);
+  const viewport = useWorkspaceViewport();
+  const navigation = useWorkspaceNavigation(viewport, actions.setActionError);
+  const connection = useWorkspaceConnection(bridge, navigation);
+  const feeds = useChatFeeds(bridge, connection, navigation);
+  const settings = useChatSettings({
+    account: connection.appState.account,
+    activeChat: feeds.activeChat,
+    ashtrayPermissions: feeds.ashtray?.permissions,
+    bridge,
+    ready: connection.ready,
+    recoveredOptions: navigation.recoveredOptions,
+    selectedId: navigation.selectedId,
+    signedIn: connection.signedIn,
+    updateRecoveredOptions: navigation.updateRecoveredOptions,
   });
-const delivery = useChatDelivery(bridge, connection, navigation, actions, settings.setOptions);
-const conversation = useWorkspaceConversation({ bridge, busy: actions.busy, connection, delivery, feeds, navigation, settings });
-  useWorkspaceLayout(viewport, connection, navigation, feeds, {
-    conversation, draft: delivery.drafts[navigation.draftKey] ?? "",
+  const delivery = useChatDelivery({ actions, bridge, connection, navigation, setOptions: settings.setOptions });
+  const conversation = useWorkspaceConversation({
+    bridge,
+    busy: actions.busy,
+    connection,
+    delivery,
+    feeds,
+    navigation,
+    settings,
   });
-  useDraftChatSelection(navigation, feeds.draftGeneration);
+  useWorkspaceLayout({
+    conversation,
+    draft: delivery.drafts[navigation.draftKey] ?? "",
+    feeds,
+    navigation,
+    viewport,
+  });
   return { actions, bridge, connection, conversation, delivery, feeds, navigation, settings, viewport };
 };
 
 type ChatWorkspace = ReturnType<typeof useChatWorkspace>;
 
-export { useChatWorkspace, type ChatWorkspace };
+export { type ChatWorkspace, useChatWorkspace };

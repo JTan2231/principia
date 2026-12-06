@@ -1,5 +1,7 @@
 import type { ManagedCiAction, ManagedCiJob } from "#src/shared/managed-ci";
 import { commandError, readObject, runCommand } from "./telete-runtime";
+import type { CommandResult } from "./telete-runtime";
+import type { DeepReadonly } from "#src/shared/readonly";
 import { access } from "node:fs/promises";
 import { isDefined } from "#src/shared/optional";
 import { isJsonObject } from "./private-json";
@@ -53,17 +55,7 @@ const objectField = (value: unknown): JsonObject => {
   return {};
 };
 
-const queueCommand = async (queue: Readonly<TeleteQueue>, args: readonly string[], mutation = false): Promise<TeleteResponse> => {
-  const [operation = "command"] = args;
-  let timeout = statusTimeout;
-  if (mutation) {
-    timeout = mutationTimeout;
-  }
-  const result = await runCommand(queue.binary, ["--config", queue.config, "--json", ...args], {
-    cwd: nodePath.dirname(queue.config),
-    env: queue.env,
-    timeout,
-  });
+const commandResponse = (result: DeepReadonly<CommandResult>, operation: string, mutation: boolean): TeleteResponse => {
   if (!result.error) {
     return { value: readObject(result.stdout) };
   }
@@ -76,6 +68,20 @@ const queueCommand = async (queue: Readonly<TeleteQueue>, args: readonly string[
   } catch {
     throw error;
   }
+};
+
+const queueCommand = async (queue: Readonly<TeleteQueue>, args: readonly string[], mutation = false): Promise<TeleteResponse> => {
+  const [operation = "command"] = args;
+  let timeout = statusTimeout;
+  if (mutation) {
+    timeout = mutationTimeout;
+  }
+  const result = await runCommand(queue.binary, ["--config", queue.config, "--json", ...args], {
+    cwd: nodePath.dirname(queue.config),
+    env: queue.env,
+    timeout,
+  });
+  return commandResponse(result, operation, mutation);
 };
 
 const terminal = (phase: string): boolean => phase === "failed" || phase === "succeeded" || phase === "cancelled";
@@ -222,19 +228,17 @@ const jobByReference = async (queue: Readonly<TeleteQueue>, reference: string): 
   return snapshot(objectField(value.job), textField(value.state_root));
 };
 
-const repairDetails = async (queue: Readonly<TeleteQueue>, job: ManagedCiJob): Promise<void> => {
+const repairDetails = async (queue: Readonly<TeleteQueue>, job: DeepReadonly<ManagedCiJob>): Promise<ManagedCiJob> => {
   const responsible = job.responsibleJob;
   if (!isDefined(responsible) || responsible === job.id || !(job.actions.includes("repair") || job.actions.includes("recover"))) {
-    return;
+    return job;
   }
   const [status] = await Promise.allSettled([statusValue(queue, responsible)]);
   if (status.status !== "fulfilled") {
-    return;
+    return job;
   }
   const details = await snapshot(status.value, textField(status.value.state_root));
-  job.stage = details.stage;
-  job.diagnosticPath = details.diagnosticPath;
-  job.detail = details.detail ?? job.detail;
+  return { ...job, detail: details.detail ?? job.detail, diagnosticPath: details.diagnosticPath, stage: details.stage };
 };
 
 const memberIds = (value: unknown): (string | undefined)[] => {
@@ -246,73 +250,8 @@ const memberIds = (value: unknown): (string | undefined)[] => {
 
 const jobStatus = async (queue: Readonly<TeleteQueue>, id: string): Promise<JobStatus> => {
   const value = await statusValue(queue, id);
-  const job = await snapshot(value, textField(value.state_root));
-  await repairDetails(queue, job);
+  const job = await repairDetails(queue, await snapshot(value, textField(value.state_root)));
   return { job, members: memberIds(objectField(value.release).members), retryOf: jobIdField(value.retry_of) };
 };
 
-interface RetryMember {
-  readonly id: string;
-  readonly members: readonly (string | undefined)[];
-  readonly retryId: string;
-}
-const memberRadius = 2;
-const missingPosition = -1;
-const fallbackMembers = 4;
-const endOffset = 3;
-
-const nearbyMembers = (members: readonly (string | undefined)[], index: number): (string | undefined)[] => {
-  if (index === missingPosition) {
-    return members.slice(0, fallbackMembers);
-  }
-  return members.slice(Math.max(0, index - memberRadius), index + endOffset);
-};
-
-const findRetry = async (queue: Readonly<TeleteQueue>, ids: readonly string[], original: string): Promise<ManagedCiJob | undefined> => {
-  const results = await Promise.allSettled(ids.map(async (id) => jobStatus(queue, id)));
-  for (const result of results) {
-    if (result.status === "fulfilled" && result.value.retryOf === original) {
-      return result.value.job;
-    }
-  }
-  // oxlint-disable-next-line no-undefined -- The caller searches nearby members when the exact member is absent.
-  return undefined;
-};
-
-const linkedRetry = async (queue: Readonly<TeleteQueue>, { id, members, retryId }: RetryMember): Promise<ManagedCiJob> => {
-  const retry = await jobStatus(queue, retryId);
-  if (retry.retryOf === id) {
-    return retry.job;
-  }
-  const index = members.indexOf(id);
-  const next = retry.members[index];
-  if (isDefined(next) && next !== retryId) {
-    const found = await findRetry(queue, [next], id);
-    if (found) {
-      return found;
-    }
-  }
-  // Compacted releases can lose earlier member markers and shift the reported positions.
-  const nearby = nearbyMembers(retry.members, index).filter(
-    (member): member is string => isDefined(member) && member !== next && member !== retryId,
-  );
-  const found = await findRetry(queue, nearby, id);
-  if (!found) {
-    throw new Error("Telete’s linked retry member is no longer available.");
-  }
-  return found;
-};
-
-export {
-  jobByReference,
-  jobId,
-  jobIdField,
-  jobStatus,
-  linkedRetry,
-  queueCommand,
-  snapshot,
-  succeeded,
-  terminal,
-  textField,
-  type TeleteQueue,
-};
+export { jobByReference, jobId, jobIdField, jobStatus, queueCommand, snapshot, succeeded, terminal, textField, type TeleteQueue };

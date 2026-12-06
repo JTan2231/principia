@@ -1,6 +1,6 @@
-import type { DeepReadonly } from "#src/shared/readonly";
 import type { AppRequests, ApprovalRequest, ChatSummary, PermissionMode } from "#src/shared/rpc";
 import type { AshtrayStorage } from "./ashtray";
+import type { DeepReadonly } from "#src/shared/readonly";
 import type { IncomingMessage } from "./transport";
 import type { LiveTranscript } from "./transcript";
 import type { ManagedCiScope } from "#src/shared/managed-ci";
@@ -12,20 +12,22 @@ interface CodexServiceOptions {
   readonly cwd: string;
   readonly openSignInUrl: (url: string) => void;
   readonly chatPermissions?: {
-    readonly read: (threadId: string) =>  Promise<PermissionMode | undefined>;
-    readonly write: (threadId: string, value: PermissionMode) =>  Promise<void>;
-    readonly remove: (threadId: string) =>  Promise<void>;
+    readonly read: (threadId: string) => Promise<PermissionMode | undefined>;
+    readonly write: (threadId: string, value: PermissionMode) => Promise<void>;
+    readonly remove: (threadId: string) => Promise<void>;
   };
   readonly ashtray?: AshtrayStorage;
   readonly readAshtrayGuidelines?: () => Promise<string | null>;
   readonly managedCi?: {
-    readonly begin: (threadId: string, clientId: string, cwd: string, scope: DeepReadonly<ManagedCiScope>) =>  Promise<{ worktree: string }>;
-    readonly finish: (threadId: string, clientId: string, completed: boolean) =>  void;
-    readonly pendingImplementations: () =>  Promise<{ threadId: string; clientId: string }[]>;
-    readonly remove: (threadId: string) =>  Promise<void>;
+    readonly begin: (
+      request: DeepReadonly<{ threadId: string; clientId: string; cwd: string; scope: ManagedCiScope }>,
+    ) => Promise<{ worktree: string }>;
+    readonly finish: (threadId: string, clientId: string, completed: boolean) => void;
+    readonly pendingImplementations: () => Promise<{ threadId: string; clientId: string }[]>;
+    readonly remove: (threadId: string) => Promise<void>;
   };
 }
-type Params<Method extends keyof AppRequests>  = DeepReadonly<AppRequests[Method]["params"]>;
+type Params<Method extends keyof AppRequests> = DeepReadonly<AppRequests[Method]["params"]>;
 type ServerRequest = Extract<IncomingMessage, { type: "request" }>;
 type ApprovalItem = Extract<ThreadItem, { type: "commandExecution" | "fileChange" }>;
 interface FreshChat {

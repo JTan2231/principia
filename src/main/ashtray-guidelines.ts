@@ -12,14 +12,14 @@ interface GuidelinesStore {
 const readGuidelines = (value: unknown): string | null => {
   if (!isJsonObject(value)) {
     // oxlint-disable-next-line unicorn/no-null -- The guidelines RPC returns null when no valid text was saved.
-return null;
+    return null;
   }
   const { guidelines } = value;
   if (typeof guidelines === "string" && guidelines.length <= ASHTRAY_GUIDELINES_MAX_LENGTH && guidelines.trim()) {
     return guidelines;
   }
   // oxlint-disable-next-line unicorn/no-null -- The guidelines RPC returns null when no valid text was saved.
-return null;
+  return null;
 };
 
 const ashtrayGuidelines = (dataDirectory: string): GuidelinesStore => {
@@ -36,7 +36,7 @@ const ashtrayGuidelines = (dataDirectory: string): GuidelinesStore => {
       } catch (error) {
         if (error instanceof SyntaxError || isMissingFile(error)) {
           // oxlint-disable-next-line unicorn/no-null -- The guidelines RPC returns null when no valid text was saved.
-return null;
+          return null;
         }
         throw error;
       }

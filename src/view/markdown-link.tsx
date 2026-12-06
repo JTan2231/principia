@@ -7,10 +7,10 @@ type LinkProps = Readonly<Pick<React.ComponentProps<"a">,
   "href" | "children" | "title" | "id" | "aria-label" | "aria-describedby">>;
 
 const scrollToFootnote = (event: React.MouseEvent<HTMLAnchorElement>): void => {
-    event.preventDefault();
-    const fragment = event.currentTarget.hash.replace(/^#/u, "");
-    document.querySelector(`#${CSS.escape(fragment)}`)?.scrollIntoView({ block: "nearest" });
-  };
+  event.preventDefault();
+  const fragment = event.currentTarget.hash.replace(/^#/u, "");
+  document.querySelector(`#${CSS.escape(fragment)}`)?.scrollIntoView({ block: "nearest" });
+};
 
 const footnoteDescription = (description: string | undefined, prefix: string): string | undefined => {
   if (hasText(description)) {

@@ -1,139 +1,233 @@
-import { spawn } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { createInterface } from "node:readline";
-import type { TeleteDryRun, TeleteDryRunStage } from "../shared/telete-configuration";
-import { isJsonObject } from "./private-json";
-import { commitPattern } from "./telete-project";
+import type { TeleteDryRun, TeleteDryRunStage } from "#src/shared/telete-configuration";
 import { commandError, readObject, runCommand, teleteEnvironment } from "./telete-runtime";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import type { DeepReadonly } from "#src/shared/readonly";
+import { commitPattern } from "./telete-project";
+import { createInterface } from "node:readline";
+import { isJsonObject } from "./private-json";
+import nodePath from "node:path";
+import { spawn } from "node:child_process";
+import { tmpdir } from "node:os";
 
-async function withConfig<Result>(path: string, source: string, run: (args: string[], directory: string) => Promise<Result>): Promise<Result> {
-  const directory = await mkdtemp(join(tmpdir(), "principia-telete-"));
-  const config = join(directory, "config.json");
+const withConfig = async <Result>(
+  path: string,
+  source: string,
+  run: (args: readonly string[], directory: string) => Promise<Result>,
+): Promise<Result> => {
+  const directory = await mkdtemp(nodePath.join(tmpdir(), "principia-telete-"));
+  const config = nodePath.join(directory, "config.json");
   try {
     await writeFile(config, source, { flag: "wx", mode: 0o600 });
-    return await run(["--config", config, "--config-base", dirname(path), "--json"], directory);
+    return await run(["--config", config, "--config-base", nodePath.dirname(path), "--json"], directory);
   } finally {
-    await rm(directory, { recursive: true, force: true });
+    await rm(directory, { force: true, recursive: true });
   }
-}
+};
 
-export function validateTeleteConfig(binary: string, path: string, source: string): Promise<void> {
-  return withConfig(path, source, async args => {
-    const result = await runCommand(binary, [...args, "validate"], { cwd: dirname(path) });
-    if (result.error) throw commandError(result, "Telete could not validate the configuration.");
+const validateTeleteConfig = async (binary: string, path: string, source: string): Promise<void> =>
+  withConfig(path, source, async (args) => {
+    const result = await runCommand(binary, [...args, "validate"], { cwd: nodePath.dirname(path) });
+    if (result.error) {
+      throw commandError(result, "Telete could not validate the configuration.");
+    }
   });
-}
 
-function checkStage(value: unknown) {
-  if (value === "analyze" || value === "check") return value;
+const checkStage = (value: unknown): TeleteDryRunStage["stage"] => {
+  if (value === "analyze" || value === "check") {
+    return value;
+  }
   throw new Error("Telete returned an invalid dry run stage.");
-}
+};
 
-function stageResult(value: unknown): TeleteDryRunStage {
-  if (!isJsonObject(value)) throw new Error("Telete returned an invalid stage result.");
-  return {
+const outputText = (value: unknown): string => {
+  if (typeof value === "string") {
+    return value;
+  }
+  return "";
+};
+const stageResult = (value: unknown): TeleteDryRunStage => {
+  if (!isJsonObject(value)) {
+    throw new Error("Telete returned an invalid stage result.");
+  }
+  const stage: TeleteDryRunStage = {
+    // oxlint-disable-next-line unicorn/no-null -- A stage with no process exit has a null exit code on the wire.
+    exitCode: null,
     stage: checkStage(value.stage),
-    exitCode: typeof value.exit_code === "number" ? value.exit_code : null,
-    stdout: typeof value.stdout === "string" ? value.stdout : "",
-    stderr: typeof value.stderr === "string" ? value.stderr : "",
+    stderr: outputText(value.stderr),
+    stdout: outputText(value.stdout),
     timedOut: value.timed_out === true,
-    error: typeof value.failure_reason === "string" ? value.failure_reason : undefined,
   };
-}
+  if (typeof value.exit_code === "number") {
+    stage.exitCode = value.exit_code;
+  }
 
-function readUpdate(id: string, line: string): TeleteDryRun {
+  if (typeof value.failure_reason === "string") {
+    stage.error = value.failure_reason;
+  }
+  return stage;
+};
+
+const readUpdate = (id: string, line: string): TeleteDryRun => {
   const value = readObject(line);
   if (typeof value.commit !== "string" || !commitPattern.test(value.commit)) {
     throw new Error("Telete returned an invalid dry run commit.");
   }
   const { commit } = value;
   if (value.event === "stage") {
-    return { id, phase: "running", commit, stage: checkStage(value.stage), stages: [] };
+    return { commit, id, phase: "running", stage: checkStage(value.stage), stages: [] };
   }
   const { phase } = value;
   if (value.event !== "result" || (phase !== "succeeded" && phase !== "failed" && phase !== "cancelled") || !Array.isArray(value.stages)) {
     throw new Error("Telete returned an invalid dry run result.");
   }
-  return { id, phase, commit, stages: value.stages.map(stageResult) };
-}
-
-type DryRunOptions = {
-  id: string;
-  path: string;
-  signal: AbortSignal;
-  update: (run: TeleteDryRun) => void;
+  return { commit, id, phase, stages: value.stages.map(stageResult) };
 };
 
-async function runTelete(binary: string, args: string[], directory: string, { id, path, signal, update }: DryRunOptions) {
-  signal.throwIfAborted();
-  const child = spawn(binary, [...args, "dry-run"], {
-    cwd: dirname(path),
-    env: { ...teleteEnvironment(), TMPDIR: directory },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  let stderr = "";
-  let launchError: Error | undefined;
-  const cancel = () => { child.kill("SIGTERM"); };
-  signal.addEventListener("abort", cancel, { once: true });
-  child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
-    stderr = (stderr + chunk).slice(-8192);
-  });
-  child.on("error", error => { launchError = error; });
-  const closed = new Promise(resolve => { child.once("close", resolve); });
-  const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
-  let result: TeleteDryRun | undefined;
-  try {
-    for await (const line of lines) {
-      const current = readUpdate(id, line);
-      if (current.phase === "running") update(current);
-      else result = current;
-    }
-  } catch (error) {
-    cancel();
-    throw error;
-  } finally {
-    lines.close();
-    await closed;
-    signal.removeEventListener("abort", cancel);
-  }
-  if (result) return result;
-  signal.throwIfAborted();
-  throw commandError({ stdout: "", stderr, error: launchError }, launchError?.message ?? "Telete did not return a dry run result.");
+type RunSignal = Readonly<Pick<AbortSignal, "throwIfAborted" | "aborted" | "addEventListener" | "removeEventListener">>;
+type RunUpdate = (run: DeepReadonly<TeleteDryRun>) => void;
+interface DryRunOptions {
+  readonly id: string;
+  readonly binary: string;
+  readonly path: string;
+  readonly signal: RunSignal;
+  readonly update: RunUpdate;
 }
 
-export class TeleteDryRuns {
+const diagnosticLimit = 8192;
+interface Execution {
+  readonly cancel: () => void;
+  readonly closed: Promise<number | null>;
+  readonly lines: ReturnType<typeof createInterface>;
+  readonly error: () => Error;
+}
+
+const spawnProcess = (
+  binary: string,
+  args: readonly string[],
+  options: { readonly cwd: string; readonly env: Readonly<NodeJS.ProcessEnv> },
+): Execution => {
+  const child = spawn(binary, [...args, "dry-run"], { ...options, stdio: ["ignore", "pipe", "pipe"] });
+  let stderr = "";
+  const launch: { message?: string } = {};
+  child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+    stderr = (stderr + chunk).slice(-diagnosticLimit);
+  });
+  child.on("error", (error: Readonly<Pick<Error, "message">>) => {
+    launch.message = error.message;
+  });
+  // Wait for close after the child and all its streams exit, even if spawn already emitted error.
+  const { promise, resolve } = Promise.withResolvers<number | null>();
+  child.once("close", resolve);
+  return {
+    cancel: (): void => {
+      child.kill("SIGTERM");
+    },
+    closed: promise,
+    error: (): Error => commandError({ stderr }, launch.message ?? "Telete did not return a dry run result."),
+    lines: createInterface({ crlfDelay: Infinity, input: child.stdout }),
+  };
+};
+
+const startProcess = (options: DryRunOptions, args: readonly string[], directory: string): ReturnType<typeof spawnProcess> => {
+  options.signal.throwIfAborted();
+  return spawnProcess(options.binary, args, { cwd: nodePath.dirname(options.path), env: { ...teleteEnvironment(), TMPDIR: directory } });
+};
+
+const collect = async (execution: DeepReadonly<Execution>, options: DryRunOptions): Promise<{ result?: TeleteDryRun }> => {
+  const output: { result?: TeleteDryRun } = {};
+  for await (const line of execution.lines) {
+    const current = readUpdate(options.id, line);
+    if (current.phase === "running") {
+      options.update(current);
+    } else {
+      output.result = current;
+    }
+  }
+  return output;
+};
+
+const readProcess = async (child: DeepReadonly<Execution>, options: DryRunOptions): Promise<{ result?: TeleteDryRun }> => {
+  options.signal.addEventListener("abort", child.cancel, { once: true });
+  try {
+    return await collect(child, options);
+  } catch (error) {
+    child.cancel();
+    throw error;
+  } finally {
+    child.lines.close();
+    await child.closed;
+    options.signal.removeEventListener("abort", child.cancel);
+  }
+};
+
+const runTelete = async (options: DryRunOptions, args: readonly string[], directory: string): Promise<TeleteDryRun> => {
+  const child = startProcess(options, args, directory);
+  const output = await readProcess(child, options);
+  if (output.result) {
+    return output.result;
+  }
+  options.signal.throwIfAborted();
+  throw child.error();
+};
+
+interface CurrentRun {
+  readonly id: string;
+  readonly source: string;
+  readonly signal: RunSignal;
+  readonly resolvePath: () => Promise<string>;
+}
+
+const failure = (current: DeepReadonly<TeleteDryRun>, aborted: boolean, error: unknown): DeepReadonly<TeleteDryRun> => {
+  if (aborted) {
+    return { ...current, phase: "cancelled" };
+  } else if (error instanceof Error) {
+    return { ...current, error: error.message, phase: "failed" };
+  }
+  return { ...current, error: "Telete could not run the configuration.", phase: "failed" };
+};
+
+class TeleteDryRuns {
   private readonly active = new Map<string, { stop: AbortController; done: Promise<void> }>();
   private closing = false;
-
-  constructor(
-    private readonly binary: () => Promise<string>,
-    private readonly publish: (run: TeleteDryRun) => void,
-  ) {}
-
-  start(id: string, source: string, resolvePath: () => Promise<string>) {
-    if (this.closing) throw new Error("Principia is closing.");
-    if (this.active.has(id)) throw new Error("This dry run is already active.");
-    const stop = new AbortController();
-    const done = this.run(id, source, stop.signal, resolvePath).finally(() => { this.active.delete(id); });
-    this.active.set(id, { stop, done });
+  private readonly binary: () => Promise<string>;
+  private readonly publish: RunUpdate;
+  public constructor(binary: () => Promise<string>, publish: RunUpdate) {
+    this.binary = binary;
+    this.publish = publish;
   }
-
-  cancel(id: string) {
+  public start(id: string, source: string, resolvePath: () => Promise<string>): void {
+    if (this.closing) {
+      throw new Error("Principia is closing.");
+    }
+    if (this.active.has(id)) {
+      throw new Error("This dry run is already active.");
+    }
+    const stop = new AbortController();
+    const done = this.track({ id, resolvePath, signal: stop.signal, source });
+    this.active.set(id, { done, stop });
+  }
+  public cancel(id: string): void {
     this.active.get(id)?.stop.abort();
   }
-
-  async close() {
+  public async close(): Promise<void> {
     this.closing = true;
-    const runs = [...this.active.values()];
-    for (const { stop } of runs) stop.abort();
-    await Promise.allSettled(runs.map(({ done }) => done));
+    const operations: Promise<void>[] = [];
+    for (const { stop, done } of this.active.values()) {
+      stop.abort();
+      operations.push(done);
+    }
+    await Promise.allSettled(operations);
   }
-
-  private async run(id: string, source: string, signal: AbortSignal, resolvePath: () => Promise<string>) {
-    let current: TeleteDryRun = { id, phase: "running", stages: [] };
-    const update = (next: TeleteDryRun) => {
+  private async track(run: CurrentRun): Promise<void> {
+    try {
+      await this.run(run);
+    } finally {
+      this.active.delete(run.id);
+    }
+  }
+  private async run({ id, source, signal, resolvePath }: CurrentRun): Promise<void> {
+    let current: DeepReadonly<TeleteDryRun> = { id, phase: "running", stages: [] };
+    const update: RunUpdate = (next) => {
       current = next;
       this.publish(next);
     };
@@ -142,14 +236,14 @@ export class TeleteDryRuns {
       const path = await resolvePath();
       signal.throwIfAborted();
       const binary = await this.binary();
-      const result = await withConfig(path, source, (args, directory) => runTelete(binary, args, directory, { id, path, signal, update }));
+      const result = await withConfig(path, source, async (args, directory) =>
+        runTelete({ binary, id, path, signal, update }, args, directory),
+      );
       update(result);
     } catch (error) {
-      update({
-        ...current,
-        phase: signal.aborted ? "cancelled" : "failed",
-        error: signal.aborted ? undefined : error instanceof Error ? error.message : "Telete could not run the configuration.",
-      });
+      update(failure(current, signal.aborted, error));
     }
   }
 }
+
+export { TeleteDryRuns, validateTeleteConfig };

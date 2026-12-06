@@ -1,5 +1,5 @@
 import { BrowserView, Utils } from "electrobun/main";
-import type { RequestHandlers, RpcHost } from "./rpc-host";
+import type { Reply, RequestHandlers, RpcHost } from "./rpc-host";
 import { chatActions, draftActions, sessionActions } from "./chat-rpc";
 import { maxIdentifierLength, maxSettingLength, text, validateChatDefaults, validateThread } from "./rpc-validation";
 import { ASHTRAY_GUIDELINES_MAX_LENGTH } from "#src/shared/ashtray";
@@ -8,43 +8,47 @@ import { chatLinkUrl } from "#src/shared/chat-link";
 import { isDefined } from "#src/shared/optional";
 import { isJsonObject } from "./private-json";
 
+const validateAction = (action: string, revision?: string): void => {
+  switch (action) {
+    case "refresh":
+    case "submit":
+    case "recover":
+    case "merge":
+    case "retry":
+    case "cancel": {
+      if (isDefined(revision)) {
+        throw new Error("Only repair accepts a committed revision.");
+      }
+      break;
+    }
+    case "repair": {
+      text(revision, "repair commit", maxSettingLength);
+      if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(revision)) {
+        throw new Error("Enter the full repair commit SHA.");
+      }
+      break;
+    }
+    default: {
+      throw new Error("Select a CI action.");
+    }
+  }
+};
+
 const ciActions = (host: RpcHost): RequestHandlers<"getManagedCiOptions" | "listManagedCi" | "managedCiAction"> => ({
-  getManagedCiOptions: async (params) => {
+  getManagedCiOptions: async (params): Reply<"getManagedCiOptions"> => {
     text(params.projectId, "project ID", maxIdentifierLength);
     return host.managedCi.options(await host.codex().managedCiProjectPath(params.projectId));
   },
   listManagedCi: async () => host.managedCi.list(),
-  managedCiAction: async (params) => {
+  managedCiAction: async (params): Reply<"managedCiAction"> => {
     if (host.isClosing()) {
       throw new Error("Principia is closing.");
     }
     validateThread(params);
     text(params.clientId, "implementation attempt ID", maxIdentifierLength);
     const { action, revision } = params;
-    switch (action) {
-      case "refresh":
-      case "submit":
-      case "recover":
-      case "merge":
-      case "retry":
-      case "cancel": {
-        if (isDefined(revision)) {
-          throw new Error("Only repair accepts a committed revision.");
-        }
-        break;
-      }
-      case "repair": {
-        text(revision, "repair commit", maxSettingLength);
-        if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(revision)) {
-          throw new Error("Enter the full repair commit SHA.");
-        }
-        break;
-      }
-      default: {
-        throw new Error("Select a CI action.");
-      }
-    }
-    return host.managedCi.action(params.threadId, params.clientId, action, revision);
+    validateAction(action, revision);
+    return host.managedCi.action(params);
   },
 });
 
@@ -53,7 +57,7 @@ const settingActions = (
 ): RequestHandlers<"getAshtrayGuidelines" | "getNewChatDefaults" | "setAshtrayGuidelines" | "setNewChatDefaults"> => ({
   getAshtrayGuidelines: async () => host.guidelines.read(),
   getNewChatDefaults: async () => host.defaults.read(),
-  setAshtrayGuidelines: async (params) => {
+  setAshtrayGuidelines: async (params): Reply<"setAshtrayGuidelines"> => {
     if (host.isClosing()) {
       throw new Error("Principia is closing.");
     }
@@ -62,7 +66,7 @@ const settingActions = (
     }
     return host.guidelines.write(params.guidelines);
   },
-  setNewChatDefaults: async (params) => {
+  setNewChatDefaults: async (params): Reply<"setNewChatDefaults"> => {
     if (host.isClosing()) {
       throw new Error("Principia is closing.");
     }
@@ -72,7 +76,7 @@ const settingActions = (
 });
 
 const navigationActions = (host: RpcHost): RequestHandlers<"addProjectFolder" | "listProjects" | "openChatLink"> => ({
-  addProjectFolder: async () => {
+  addProjectFolder: async (): Reply<"addProjectFolder"> => {
     const client = host.codex();
     const paths = await Utils.openFileDialog({
       allowsMultipleSelection: false,
@@ -84,10 +88,10 @@ const navigationActions = (host: RpcHost): RequestHandlers<"addProjectFolder" | 
       return client.addProjectFolder(path);
     }
     // oxlint-disable-next-line unicorn/no-null -- The folder picker returns null when the user cancels.
-return null;
+    return null;
   },
   listProjects: async () => host.codex().listProjects(),
-  openChatLink: (params: { readonly url?: unknown } | null | undefined) => {
+  openChatLink: (params: { readonly url?: unknown } | null | undefined): void => {
     if (!params) {
       throw new Error("Enter a valid web link.");
     }
@@ -109,6 +113,7 @@ const desktopRpc = (host: RpcHost): ReturnType<typeof BrowserView.defineRPC<Desk
         ...draftActions(host),
         ...sessionActions(host),
         ...ciActions(host),
+        ...host.editor.requests,
         ...settingActions(host),
         ...navigationActions(host),
       },

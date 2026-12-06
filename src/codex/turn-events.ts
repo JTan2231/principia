@@ -1,52 +1,66 @@
-import type { ConversationState } from "./conversation-state";
-import type { ApprovalRequest } from "#src/shared/rpc";
-import type { Message } from "#src/shared/rpc";
-import type { ItemNotification } from "./notifications";
+import type { AshtrayChat, Generation, Message } from "#src/shared/rpc";
+import type { Params, Submission } from "./service-types";
+import { displayActivity, settleActivity } from "./activity-message";
+import { nullable, optional } from "./protocol-fields";
 import { readItemNotification, readTurnNotification } from "./notifications";
+import { ApprovalEvents } from "./approval-events";
 import type { DeepReadonly } from "#src/shared/readonly";
-import type { AppEventListener, AshtrayChat, Generation } from "#src/shared/rpc";
-import type { FreshChat, Params, ServerRequest, Submission } from "./service-types";
-import { displayActivity, settleActivity } from "./activity";
-import { makeApprovalRequest, rejectServerRequest } from "./turn-approvals";
-import type { AshtrayRevisions } from "./ashtray-revisions";
+import { HistoryNotifications } from "./history-notifications";
 import type { IncomingMessage } from "./transport";
+import type { ItemNotification } from "./notifications";
+import type { Options } from "./turn-event-options";
+import { SubmissionLookup } from "./submission-lookup";
 import type { Turn } from "./generated/v2/Turn";
 import { finalDraftText } from "./ashtray";
-import { hasText } from "#src/shared/text";
-import { isDefined } from "#src/shared/optional";
-import { isObject } from "./transport";
+import { isObject } from "./rpc-requests";
+import { rejectServerRequest } from "./reject-server-request";
 import { upsert } from "./transcript";
 
-interface Options {
-  readonly conversation: ConversationState;
-  readonly revisions: Pick<AshtrayRevisions, "notify">;
-  readonly emit: AppEventListener;
-  readonly interrupt: (clientId: string) => Promise<void>;
-  readonly interruptDelegate: (threadId: string, turnId: string) => Promise<void>;
-  readonly completeDraft: (threadId: string, attempt: DeepReadonly<AshtrayChat>, output: string | undefined) => Promise<AshtrayChat>;
-  readonly finishImplementation: (threadId: string, clientId: string, completed: boolean) => void;
-  readonly notifyAccount: (method: string, params: Readonly<Record<string, unknown>>) => boolean;
-}
+const turnMessages = (submission: Submission, previous: DeepReadonly<readonly Message[]>, turn: Turn): readonly Message[] => {
+  const terminal = turn.status !== "inProgress";
+  let messages = previous;
+  for (const item of turn.items) {
+    const message = submission.transcript.item(messages, item, {
+      completed: terminal,
+      fullSnapshot: terminal && turn.itemsView === "full",
+    });
+    if (message) {
+      messages = upsert(messages, message);
+    }
+  }
+  if (terminal) {
+    return messages.map((message) => settleActivity(message, turn.status));
+  }
+  return messages;
+};
 
-const HISTORY_NOTIFICATIONS = new Set([
-  "thread/name/updated",
-  "thread/archived",
-  "thread/unarchived",
-  "thread/deleted",
-  "thread/reverted",
-]);
+const nextPhase = (status: Turn["status"], phase: Generation["phase"]): Generation["phase"] => {
+  if (status !== "inProgress") {
+    return status;
+  }
+  if (phase === "stopping") {
+    return phase;
+  }
+  return "running";
+};
 
 class TurnEvents {
   private readonly options: Options;
+  private readonly lookup: SubmissionLookup;
+  private readonly history: HistoryNotifications;
+  private readonly approvals: ApprovalEvents;
 
   // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The service shares live session state with its owner.
   public constructor(options: Options) {
     this.options = options;
+    this.lookup = new SubmissionLookup(options);
+    this.history = new HistoryNotifications(options);
+    this.approvals = new ApprovalEvents(options, this.lookup);
   }
 
   public receive(message: DeepReadonly<IncomingMessage>): void {
     if (message.type === "request") {
-      if (!this.requestApproval(message)) {
+      if (!this.approvals.request(message)) {
         rejectServerRequest(message);
       }
       return;
@@ -55,13 +69,17 @@ class TurnEvents {
     if (!isObject(params) || this.options.revisions.notify(method, params)) {
       return;
     }
-    if (this.options.notifyAccount(method, params) || this.handleHistoryNotification(method, params)) {
+    if (this.options.notifyAccount(method, params) || this.history.receive(method, params)) {
       return;
     }
 
+    this.notifyTurn(method, params);
+  }
+
+  private notifyTurn(method: string, params: Readonly<Record<string, unknown>>): void {
     switch (method) {
       case "serverRequest/resolved": {
-        this.resolveApproval(params);
+        this.approvals.resolve(params);
         break;
       }
       case "turn/started":
@@ -82,156 +100,126 @@ class TurnEvents {
   }
 
   public async handleTurn(threadId: string, turn: Turn): Promise<void> {
-    const { options } = this;
-    const submission = this.rootSubmission(threadId, turn.id);
-    const generation = submission && options.conversation.getGeneration(submission.clientId);
-    const terminal = turn.status !== "inProgress";
+    const submission = this.lookup.rootSubmission(threadId, turn.id);
+    const generation = submission && this.options.conversation.getGeneration(submission.clientId);
     if (!submission || !generation) {
-      this.handleDelegatedTurn(threadId, turn, terminal);
+      this.handleDelegatedTurn(threadId, turn, turn.status !== "inProgress");
       return;
     }
-    const { clientId } = submission;
-    let { messages } = generation;
-    for (const item of turn.items) {
-      const message = submission.transcript.item(messages, item, terminal, terminal && turn.itemsView === "full");
-      if (message) {
-        messages = upsert(messages, message);
-      }
-    }
-    if (terminal) {
-      messages = messages.map((message: DeepReadonly<Message>) => settleActivity(message, turn.status));
+    return this.handleRootTurn({ generation, submission, threadId }, turn);
+  }
+
+  private async handleRootTurn(
+    {
+      generation,
+      submission,
+      threadId,
+    }: { readonly generation: DeepReadonly<Generation>; readonly submission: Submission; readonly threadId: string },
+    turn: Turn,
+  ): Promise<void> {
+    const messages = turnMessages(submission, generation.messages, turn);
+    if (turn.status !== "inProgress") {
       this.settleSubmission(threadId, submission);
     }
     if (turn.status === "completed" && generation.ashtray && submission.transcript.draftItems) {
-      options.conversation.patchGeneration(clientId, {
-        approvals: undefined,
-        error: null,
+      this.options.conversation.patchGeneration(submission.clientId, {
+        approvals: optional(),
+        error: nullable(),
         messages,
         phase: "saving",
         turnId: turn.id,
       });
-      // Notifications can omit turn items. Completed item events and saved history can supply the full text.
-      const output = finalDraftText(submission.transcript.draftItems.values());
-      const ashtray = await options.completeDraft(threadId, generation.ashtray, output);
-      options.conversation.patchGeneration(clientId, { ashtray, phase: "completed" });
-      options.conversation.historyChanged(threadId);
-      return;
+      // Completed item events and saved history can supply text omitted by notifications.
+      return this.saveDraft(
+        submission,
+        { attempt: generation.ashtray, threadId },
+        finalDraftText(submission.transcript.draftItems.values()),
+      );
     }
-    const phase =
-      turn.status === "inProgress" ? (generation.phase === "stopping" ? "stopping" : "running") : turn.status;
-    options.conversation.patchGeneration(clientId, {
-      error: turn.error?.message ?? null,
+    this.updateTurn({ generation, messages, submission, threadId }, turn);
+  }
+
+  private async saveDraft(
+    submission: Submission,
+    { attempt, threadId }: DeepReadonly<{ attempt: AshtrayChat; threadId: string }>,
+    output: string | undefined,
+  ): Promise<void> {
+    const ashtray = await this.options.completeDraft(threadId, attempt, output);
+    this.options.conversation.patchGeneration(submission.clientId, { ashtray, phase: "completed" });
+    this.options.conversation.historyChanged(threadId);
+  }
+
+  private updateTurn(
+    {
+      generation,
+      messages,
+      submission,
+      threadId,
+    }: {
+      readonly generation: DeepReadonly<Generation>;
+      readonly messages: DeepReadonly<readonly Message[]>;
+      readonly submission: Submission;
+      readonly threadId: string;
+    },
+    turn: Turn,
+  ): void {
+    const { clientId } = submission;
+    const phase = nextPhase(turn.status, generation.phase);
+    this.options.conversation.patchGeneration(clientId, {
+      error: nullable(turn.error?.message),
       messages,
       phase,
       turnId: turn.id,
-      ...(terminal && { approvals: undefined }),
+      ...(turn.status !== "inProgress" && { approvals: optional() }),
     });
-    if (terminal) {
+    if (turn.status !== "inProgress") {
       if (generation.ashtray?.draft) {
-        options.finishImplementation(threadId, clientId, turn.status === "completed");
+        this.options.finishImplementation(threadId, clientId, turn.status === "completed");
       }
-      options.conversation.historyChanged(threadId);
+      this.options.conversation.historyChanged(threadId);
     }
     if (phase === "stopping") {
-      void options.interrupt(clientId).catch(() => {
-        // The failed interrupt already updates the generation state.
-      });
+      void this.interrupt(clientId);
     }
   }
 
-  public async respondToApproval({ id, decision }: Params<"respondToApproval">): Promise<void> {
-    const submission = [...this.options.conversation.submissions.values()].find((current) => current.approvals?.has(id) === true);
-    const approvals = submission?.approvals;
-    const phase = submission && this.options.conversation.getGeneration(submission.clientId)?.phase;
-    const pending = approvals?.get(id);
-    if (!submission || !approvals || !pending || (phase !== "sending" && phase !== "running")) {
-      throw new Error("This approval request is no longer pending.");
+  private async interrupt(clientId: string): Promise<void> {
+    try {
+      await this.options.interrupt(clientId);
+    } catch {
+      // The failed interrupt already updates the generation state.
     }
-    pending.message.respond({ result: { decision } });
-    approvals.delete(id);
-    this.updateApprovals(submission);
   }
 
-  private handleHistoryNotification(method: string, params: Readonly<Record<string, unknown>>): boolean {
-    const { options } = this;
-    if (method === "thread/closed" && typeof params.threadId === "string") {
-      options.conversation.fresh.delete(params.threadId);
-      return true;
-    }
-    if (method === "project/changed") {
-      options.emit({ type: "projectsChanged" });
-      return true;
-    }
-    if (
-      method === "thread/project/updated" &&
-      typeof params.threadId === "string" &&
-      (typeof params.projectId === "string" || params.projectId === null)
-    ) {
-      this.updateThreadProject(params.threadId, params.projectId);
-      return true;
-    }
-    if (!HISTORY_NOTIFICATIONS.has(method)) {
-      return false;
-    }
-    const threadId =
-      typeof params.threadId === "string"
-        ? params.threadId
-        : (isObject(params.thread) && typeof params.thread.id === "string"
-          ? params.thread.id
-          : undefined);
-    if (hasText(threadId) && (method === "thread/deleted" || method === "thread/archived")) {
-      options.conversation.fresh.delete(threadId);
-      const current = options.conversation.findGeneration(threadId);
-      if (current?.[1].chat) {
-        options.conversation.patchGeneration(current[0], { chat: undefined });
-      }
-    }
-    options.conversation.historyChanged(threadId);
-    return true;
+  // oxlint-disable-next-line typescript/require-await -- Keep validation errors as rejected promises at this RPC boundary.
+  public async respondToApproval(input: Params<"respondToApproval">): Promise<void> {
+    this.approvals.respond(input);
   }
 
-  private updateThreadProject(threadId: string, projectId: string | null): void {
-    const { options } = this;
-    const fresh = options.conversation.fresh.get(threadId);
-    if (fresh) {
-      fresh.chat = { ...fresh.chat, projectId };
-    }
-    const current = options.conversation.findGeneration(threadId);
-    if (current?.[1].chat) {
-      options.conversation.patchGeneration(current[0], { chat: { ...current[1].chat, projectId } });
-    }
-    options.conversation.historyChanged(threadId);
-  }
-
-  private handleItem(
-    { threadId, turnId, item }: ItemNotification,
-    completed: boolean,
-  ): void {
-    const submission = this.rootSubmission(threadId, turnId);
+  private handleItem(notification: ItemNotification, completed: boolean): void {
+    const { threadId, turnId, item } = notification;
+    const submission = this.lookup.rootSubmission(threadId, turnId);
     const generation = submission && this.options.conversation.getGeneration(submission.clientId);
-    const approvalItems = (submission ?? this.delegatedSubmission(threadId, turnId))?.approvalItems;
-    if (approvalItems && (item.type === "commandExecution" || item.type === "fileChange")) {
-      const key = `${threadId}/${turnId}/${item.id}`;
-      if (completed) {
-        approvalItems.delete(key);
-      } else {
-        approvalItems.set(key, item);
-      }
-    }
+    this.approvals.recordItem(submission, notification, completed);
     // A subagent can finish after the parent turn completes, even during the next submission.
     if (completed && item.type === "subAgentActivity" && generation?.turnId !== turnId) {
-      const activity = displayActivity(item, true);
-      if (activity) {
-        this.options.emit({ message: activity, threadId, turnId, type: "chatActivity" });
-      }
+      this.emitActivity(notification);
       return;
     }
     if (!submission || !generation) {
       return;
     }
-    const entry = submission.transcript.item(generation.messages, item, completed);
-    if (entry) {
-      this.options.conversation.patchGeneration(submission.clientId, { messages: upsert(generation.messages, entry), turnId });
+    this.updateMessage(
+      { clientId: submission.clientId, turnId },
+      generation.messages,
+      submission.transcript.item(generation.messages, item, { completed }),
+    );
+  }
+
+  private emitActivity({ item, threadId, turnId }: ItemNotification): void {
+    const activity = displayActivity(item, true);
+    if (activity) {
+      this.options.emit({ message: activity, threadId, turnId, type: "chatActivity" });
     }
   }
 
@@ -240,42 +228,55 @@ class TurnEvents {
     if (typeof threadId !== "string" || typeof turnId !== "string") {
       return;
     }
-    const submission = this.rootSubmission(threadId, turnId);
+    const submission = this.lookup.rootSubmission(threadId, turnId);
     const generation = submission && this.options.conversation.getGeneration(submission.clientId);
     if (!submission || !generation) {
       return;
     }
-    const message = submission.transcript.notify(generation.messages, method, params);
+    this.updateMessage(
+      { clientId: submission.clientId, turnId },
+      generation.messages,
+      submission.transcript.notify(generation.messages, method, params),
+    );
+  }
+
+  private updateMessage(
+    { clientId, turnId }: Readonly<{ clientId: string; turnId: string }>,
+    messages: DeepReadonly<readonly Message[]>,
+    message: DeepReadonly<Message> | undefined,
+  ): void {
     if (message) {
-      this.options.conversation.patchGeneration(submission.clientId, { messages: upsert(generation.messages, message), turnId });
+      this.options.conversation.patchGeneration(clientId, { messages: upsert(messages, message), turnId });
     }
   }
 
   private handleDelegatedTurn(threadId: string, turn: Turn, terminal: boolean): void {
-    const { options } = this;
-    const root = hasText(turn.rootTurnId)
-      ? [...options.conversation.submissions.values()].find(({ clientId }) => {
-          const current = options.conversation.getGeneration(clientId);
-          return isDefined(current) && current.turnId === turn.rootTurnId && current.threadId !== threadId;
-        })
-      : undefined;
+    const root = this.lookup.parent(threadId, turn.rootTurnId);
     if (!root) {
       if (terminal) {
-        options.conversation.historyChanged(threadId);
+        this.options.conversation.historyChanged(threadId);
       }
       return;
     }
     if (!terminal) {
-      root.delegatedTurns.set(threadId, turn.id);
-      if (options.conversation.getGeneration(root.clientId)?.phase === "stopping") {
-        void options.interruptDelegate(threadId, turn.id);
-      }
+      this.startDelegate(root, threadId, turn.id);
       return;
     }
-    if (root.delegatedTurns.get(threadId) === turn.id) {
+    this.finishDelegate(root, threadId, turn.id);
+  }
+
+  private finishDelegate(root: Submission, threadId: string, turnId: string): void {
+    if (root.delegatedTurns.get(threadId) === turnId) {
       root.delegatedTurns.delete(threadId);
     }
-    this.clearDelegatedApprovals(root, threadId, turn.id);
+    this.approvals.clearDelegated(root, threadId, turnId);
+  }
+
+  private startDelegate(root: Submission, threadId: string, turnId: string): void {
+    root.delegatedTurns.set(threadId, turnId);
+    if (this.options.conversation.getGeneration(root.clientId)?.phase === "stopping") {
+      void this.options.interruptDelegate(threadId, turnId);
+    }
   }
 
   private settleSubmission(threadId: string, submission: Submission): void {
@@ -286,93 +287,6 @@ class TurnEvents {
         rejectServerRequest(message);
       }
     }
-  }
-
-  private rootSubmission(threadId: string, turnId: string): Submission | undefined {
-    const current = this.options.conversation.findGeneration(threadId);
-    if (!current) {
-      return undefined;
-    }
-    const [clientId, generation] = current;
-    const submission = this.options.conversation.submissions.get(clientId);
-    if (
-      submission?.turnRequested === true &&
-      submission.previousTurnId !== turnId &&
-      (!hasText(generation.turnId) || generation.turnId === turnId)
-    ) {
-      return submission;
-    }
-    return undefined;
-  }
-
-  private delegatedSubmission(threadId: string, turnId: string): Submission | undefined {
-    return [...this.options.conversation.submissions.values()].find(
-      (submission) => submission.delegatedTurns.get(threadId) === turnId,
-    );
-  }
-
-  private requestApproval(message: ServerRequest): boolean {
-    const { method, params } = message;
-    if (!isObject(params) || typeof params.threadId !== "string" || typeof params.turnId !== "string") {
-      return false;
-    }
-    const { threadId, turnId, itemId } = params;
-    const root = this.rootSubmission(threadId, turnId);
-    const submission = root ?? this.delegatedSubmission(threadId, turnId);
-    const generation = submission && this.options.conversation.getGeneration(submission.clientId);
-    if (!submission?.approvals || !generation || (generation.phase !== "sending" && generation.phase !== "running")) {
-      return false;
-    }
-
-    const item =
-      typeof itemId === "string" ? submission.approvalItems?.get(`${threadId}/${turnId}/${itemId}`) : undefined;
-    const request = makeApprovalRequest(method, params, item);
-    if (!request) {
-      return false;
-    }
-    if (!root) {
-      request.delegated = true;
-    }
-    submission.approvals.set(request.id, { message, request, threadId, turnId });
-    this.updateApprovals(submission);
-    return true;
-  }
-
-  private resolveApproval(params: Readonly<Record<string, unknown>>): void {
-    for (const submission of this.options.conversation.submissions.values()) {
-      for (const [id, pending] of submission.approvals ?? []) {
-        if (
-          pending.message.id !== params.requestId ||
-          (Boolean(params.threadId) && pending.threadId !== params.threadId)
-        ) {
-          continue;
-        }
-        submission.approvals?.delete(id);
-        this.updateApprovals(submission);
-        return;
-      }
-    }
-  }
-
-  private clearDelegatedApprovals(submission: Submission, threadId: string, turnId: string): void {
-    let cleared = false;
-    for (const [id, approval] of submission.approvals ?? []) {
-      if (approval.threadId !== threadId || approval.turnId !== turnId) {
-        continue;
-      }
-      submission.approvals?.delete(id);
-      cleared = true;
-    }
-    if (cleared) {
-      this.updateApprovals(submission);
-    }
-  }
-
-  private updateApprovals(submission: Submission): void {
-    const { approvals } = submission;
-    this.options.conversation.patchGeneration(submission.clientId, {
-      approvals: approvals && approvals.size > 0 ? [...approvals.values()].map(({ request }: { readonly request: DeepReadonly<ApprovalRequest> }) => request) : undefined,
-    });
   }
 }
 

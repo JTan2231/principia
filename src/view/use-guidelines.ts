@@ -19,7 +19,7 @@ const guidelinesError = (action: "load" | "save", error: unknown): string => {
   return message;
 };
 
-const useGuidelines = (bridge: GuidelinesBridge) : GuidelinesResult => {
+const useGuidelines = (bridge: GuidelinesBridge): GuidelinesResult => {
   const [value, setValue] = useState<string>();
   const [error, setError] = useState("");
   const lifetime = useRef(new AbortController());

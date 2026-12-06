@@ -1,29 +1,33 @@
-import type { AppBridge, AppEventListener, DesktopRPC } from "#src/shared/rpc";
+import type { AppBridge, AppEvent, AppEventListener, DesktopRPC } from "#src/shared/rpc";
 import { App } from "./app";
+import type { DeepReadonly } from "#src/shared/readonly";
 import { Electroview } from "electrobun/view";
 import React from "react";
 import { createRoot } from "react-dom/client";
 
 const listeners = new Set<AppEventListener>();
-const { rpc } = new Electroview({ rpc: Electroview.defineRPC<DesktopRPC>({
-  handlers: {
-    messages: {
-      appEvent: (event) => {
-        for (const listener of listeners) listener(event);
+const { rpc } = new Electroview({
+  rpc: Electroview.defineRPC<DesktopRPC>({
+    handlers: {
+      messages: {
+        appEvent: (event: DeepReadonly<AppEvent>) => {
+          for (const listener of listeners) { listener(event); }
+        },
       },
     },
-  },
-  maxRequestTime: 60_000,
-}) });
+    maxRequestTime: 60_000,
+  }),
+});
 if (!rpc) { throw new Error("Electroview did not initialize its RPC connection."); }
 const { request } = rpc;
 
 const bridge: AppBridge = {
+  // oxlint-disable-next-line eslint/no-undefined -- Electrobun takes an empty payload before the file picker timeout.
   addProjectFolder: async () => request.addProjectFolder(undefined, { maxRequestTime: Infinity }),
   approveAshtrayDraft: request.approveAshtrayDraft,
-  archiveChat: request.archiveChat,
   branchChat: request.branchChat,
   cancelLogin: request.cancelLogin,
+  cancelTeleteDryRun: request.cancelTeleteDryRun,
   deleteChat: request.deleteChat,
   getAshtrayGuidelines: request.getAshtrayGuidelines,
   getManagedCiOptions: request.getManagedCiOptions,
@@ -33,6 +37,8 @@ const bridge: AppBridge = {
   listManagedCi: request.listManagedCi,
   listModels: request.listModels,
   listProjects: request.listProjects,
+  listTeleteConfigs: request.listTeleteConfigs,
+  loadTeleteConfig: request.loadTeleteConfig,
   login: request.login,
   logout: request.logout,
   managedCiAction: request.managedCiAction,
@@ -41,14 +47,15 @@ const bridge: AppBridge = {
   reconnect: request.reconnect,
   renameChat: request.renameChat,
   respondToApproval: request.respondToApproval,
-  restoreChat: request.restoreChat,
   retryAshtrayRevisionSave: request.retryAshtrayRevisionSave,
   retryAshtraySave: request.retryAshtraySave,
   revertChat: request.revertChat,
   reviseAshtrayDraft: request.reviseAshtrayDraft,
+  saveTeleteConfig: request.saveTeleteConfig,
   send: request.send,
   setAshtrayGuidelines: request.setAshtrayGuidelines,
   setNewChatDefaults: request.setNewChatDefaults,
+  startTeleteDryRun: request.startTeleteDryRun,
   stop: request.stop,
   stopAshtrayRevision: request.stopAshtrayRevision,
   subscribe(listener) {

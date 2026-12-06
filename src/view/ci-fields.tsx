@@ -15,7 +15,7 @@ const renderField = ([label, value, format]: CiField): React.ReactElement | fals
   return <React.Fragment key={label}><dt>{label}</dt><dd>{content}</dd></React.Fragment>;
 };
 
-const CiFields = ({ fields }: { readonly fields: readonly CiField[] }): React.ReactNode =>
+const CiFields = ({ fields }: { readonly fields: readonly CiField[]; }): React.ReactNode =>
   <dl className="ci-fields">{fields.map(field => renderField(field))}</dl>;
 
 export { type CiField, CiFields };

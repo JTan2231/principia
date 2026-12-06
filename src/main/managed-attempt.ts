@@ -1,3 +1,4 @@
+import type { DeepReadonly } from "#src/shared/readonly";
 import type { ManagedCiSummary } from "#src/shared/managed-ci";
 import type { ProjectScope } from "./telete-project";
 
@@ -21,7 +22,7 @@ const message = (error: unknown): string => {
   return "Managed CI could not complete the operation.";
 };
 
-const updateStatus = (record: Attempt, patch: Partial<ManagedCiSummary>): void => {
+const updateStatus = (record: Attempt, patch: DeepReadonly<Partial<ManagedCiSummary>>): void => {
   record.status = { ...record.status, ...patch };
 };
 

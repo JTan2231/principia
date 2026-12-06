@@ -1,0 +1,98 @@
+import type { ManagedCiAction, ManagedCiJob } from "#src/shared/managed-ci";
+import { queueCommand, succeeded, terminal } from "./telete-status";
+import type { Attempt } from "./managed-attempt";
+import type { DeepReadonly } from "#src/shared/readonly";
+import type { ManagedJobs } from "./managed-jobs";
+import { commitPattern } from "./telete-project";
+import { isDefined } from "#src/shared/optional";
+
+const pollInterval = 5000;
+const settledInterval = 60_000;
+const actionArgs = (job: DeepReadonly<ManagedCiJob>, action: ManagedCiAction, revision?: string): string[] => {
+  let target = job.id;
+  if (action === "repair" || action === "recover") {
+    target = job.responsibleJob ?? job.id;
+  }
+  const args = [action, target];
+  if (action === "repair") {
+    if (!isDefined(revision) || !commitPattern.test(revision)) {
+      throw new Error("Enter the full commit ID of the committed repair.");
+    }
+    args.push(revision);
+  }
+  return args;
+};
+
+const observeNow = (record: DeepReadonly<Attempt>, job: DeepReadonly<ManagedCiJob>, elapsed: number): boolean => {
+  const settled = terminal(job.releasePhase ?? job.phase);
+  if (settled && (succeeded(job) || job.phase === "cancelled")) {
+    return succeeded(job) && record.scope.cleanup && record.cleanupComplete !== true && elapsed >= settledInterval;
+  }
+  if (settled) {
+    return elapsed >= settledInterval;
+  }
+  return elapsed >= pollInterval;
+};
+
+const readyToPoll = (record: DeepReadonly<Attempt>, now: number): boolean => {
+  const { phase, job, lastChecked = 0 } = record.status;
+  if (phase === "preparing") {
+    return true;
+  }
+  if (phase === "submitting") {
+    return now - lastChecked >= pollInterval;
+  }
+  if (phase !== "observing" || !job) {
+    return false;
+  }
+  return observeNow(record, job, now - lastChecked);
+};
+
+type JobActions = Readonly<Pick<ManagedJobs, "prepare" | "submitOrReconcile" | "queue" | "observe">>;
+interface ActionRequest {
+  readonly action: ManagedCiAction;
+  readonly revision?: string;
+}
+const runAction = async (jobs: JobActions, record: Attempt, args: readonly string[]): Promise<void> => {
+  const queue = await jobs.queue(record, true);
+
+  try {
+    const { error } = await queueCommand(queue, args, true);
+    if (error) {
+      throw error;
+    }
+  } finally {
+    await jobs.observe(record);
+  }
+};
+const applyJobAction = async (jobs: JobActions, record: Attempt, { action, revision }: ActionRequest): Promise<void> => {
+  if (record.status.phase !== "observing") {
+    throw new Error("This CI job is not available for that action.");
+  }
+  await jobs.observe(record);
+  const { job, unavailable } = record.status;
+  if (action === "refresh") {
+    return;
+  }
+  if (!job || unavailable === true || !job.actions.includes(action)) {
+    throw new Error("Telete no longer offers that action.");
+  }
+  await runAction(jobs, record, actionArgs(job, action, revision));
+};
+const performAction = async (jobs: JobActions, record: Attempt, { action, revision }: ActionRequest): Promise<void> => {
+  if (action === "submit" && record.status.actions.includes(action)) {
+    if (record.preparationFailed === true) {
+      await jobs.prepare(record);
+      return;
+    }
+    await jobs.submitOrReconcile(record, true);
+    return;
+  }
+  if (record.status.phase === "submitting" && action === "refresh") {
+    await jobs.submitOrReconcile(record, false);
+    return;
+  }
+  await applyJobAction(jobs, record, { action, revision });
+};
+
+export { performAction, pollInterval, readyToPoll };

@@ -1,55 +1,79 @@
-import type { AshtrayChat } from "../shared/rpc";
-import { approvalPromptMatchesDraft } from "./ashtray";
+import { ApprovalHistory } from "./approval-history";
+import type { AshtrayChat } from "#src/shared/rpc";
+import type { DeepReadonly } from "#src/shared/readonly";
+import type { LegacyDraft } from "./approval-history";
 import type { Turn } from "./generated/v2/Turn";
-import { displayMessage } from "./transcript";
+import { hasText } from "#src/shared/text";
+import { isDefined } from "#src/shared/optional";
 
-export class AshtrayApprovals {
-  private readonly legacy = new Map<string, { draftName: string; clientId: string; approved: Promise<boolean> }>();
+const LAST_ID = -1;
 
-  constructor(private readonly findTurn: (threadId: string, matches: (turn: Turn) => boolean) => Promise<Turn | undefined>) {}
+type FindTurn = (threadId: string, matches: (turn: Turn) => boolean) => Promise<Turn | undefined>;
+class AshtrayApprovals {
+  private readonly legacy = new Map<
+    string,
+    {
+      readonly draftName: string;
+      readonly clientId: string;
+      readonly approved: Promise<boolean>;
+      readonly history: ApprovalHistory;
+    }
+  >();
+  private readonly findTurn: FindTurn;
 
-  forget(threadId: string) {
+  public constructor(findTurn: FindTurn) {
+    this.findTurn = findTurn;
+  }
+
+  public forget(threadId: string): void {
     this.legacy.delete(threadId);
   }
 
-  clear() {
+  public clear(): void {
     this.legacy.clear();
   }
 
-  async isApproved(threadId: string, { draft, approvedDraftName, clientId, implementationClientIds }: AshtrayChat) {
-    if (!draft) return false;
-    if (approvedDraftName !== undefined) return approvedDraftName === draft.name;
-    const lastApprovalId = implementationClientIds?.at(-1);
-    if (!clientId || !implementationClientIds || !lastApprovalId) return false;
-    const cached = this.legacy.get(threadId);
-    if (cached?.draftName === draft.name && cached.clientId === lastApprovalId) return cached.approved;
-
-    const approved = this.recover(threadId, draft.name, clientId, new Set(implementationClientIds)).catch(() => {
-      // Keep history available and retry the lookup on a later read.
-      if (this.legacy.get(threadId)?.approved === approved) this.forget(threadId);
+  public async isApproved(threadId: string, chat: DeepReadonly<AshtrayChat>): Promise<boolean> {
+    const { draft, approvedDraftName, clientId, implementationClientIds } = chat;
+    if (!draft) {
       return false;
-    });
-    this.legacy.set(threadId, { draftName: draft.name, clientId: lastApprovalId, approved });
+    }
+    if (isDefined(approvedDraftName)) {
+      return approvedDraftName === draft.name;
+    }
+    const lastId = implementationClientIds?.at(LAST_ID);
+    if (!hasText(clientId) || !hasText(lastId) || !implementationClientIds) {
+      return false;
+    }
+    return this.legacyApproval(
+      threadId,
+      { approvals: new Set(implementationClientIds), clientId, name: draft.name },
+      lastId,
+    );
+  }
+
+  private async legacyApproval(threadId: string, draft: DeepReadonly<LegacyDraft>, lastId: string): Promise<boolean> {
+    const cached = this.legacy.get(threadId);
+    if (cached?.draftName === draft.name && cached.clientId === lastId) {
+      return cached.approved;
+    }
+    const history = new ApprovalHistory(draft);
+    const approved = this.recover(threadId, history);
+    this.legacy.set(threadId, { approved, clientId: lastId, draftName: draft.name, history });
     return approved;
   }
 
-  private async recover(threadId: string, draftName: string, clientId: string, approvalIds: Set<string>) {
-    const prompts: string[] = [];
-    let original: string | undefined;
-    await this.findTurn(threadId, turn => {
-      for (const item of turn.items) {
-        if (item.type !== "userMessage" || !item.clientId) continue;
-        if (item.clientId === clientId) {
-          original = displayMessage(item)?.text;
-        } else if (approvalIds.has(item.clientId)) {
-          const prompt = displayMessage(item)?.text;
-          if (prompt) prompts.push(prompt);
-        }
+  private async recover(threadId: string, history: Readonly<ApprovalHistory>): Promise<boolean> {
+    try {
+      await this.findTurn(threadId, (turn) => history.visit(turn));
+      return history.matches();
+    } catch {
+      if (this.legacy.get(threadId)?.history === history) {
+        this.forget(threadId);
       }
-      // The turns are newest first. Approval turns follow the original request.
-      return original !== undefined;
-    });
-    const request = original;
-    return request !== undefined && prompts.some(prompt => approvalPromptMatchesDraft(prompt, request, draftName));
+      return false;
+    }
   }
 }
+
+export { AshtrayApprovals };

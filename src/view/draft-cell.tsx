@@ -21,7 +21,7 @@ const DraftCell = ({ row, column, layer, operation, entries, openLink, review, o
   readonly review?: DraftReview;
   readonly openCell?: string;
   readonly toggle: (key: string) => void;
-}) : React.ReactNode  => {
+}): React.ReactNode => {
 
   const target = React.useMemo((): CellTarget => ({ kind: operation, layer, pair: [row, column] }), [operation, layer, row, column]);
   const key = ashtrayCellKey(target);

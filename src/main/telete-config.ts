@@ -106,4 +106,4 @@ const prepareConfig = async (scope: Readonly<ProjectScope>, revision: Revision):
   return prepared;
 };
 
-export { prepareConfig, readConfig };
+export { normalizeConfig, prepareConfig, readConfig };

@@ -1,6 +1,6 @@
 import { commandError, runCommand } from "./telete-runtime";
 import { commitPattern, commonDirectory, git, gitValue, selectedScope } from "./telete-project";
-import { writePrivateJson, isMissingFile } from "./private-json";
+import { isMissingFile, writePrivateJson } from "./private-json";
 import type { Attempt } from "./managed-attempt";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { ManagedCiScope } from "#src/shared/managed-ci";

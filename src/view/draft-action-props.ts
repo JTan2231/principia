@@ -16,7 +16,7 @@ interface DraftActionProps {
   readonly approveAgain: boolean;
   readonly onStop: (threadId: string) => Promise<void>;
   readonly onApprove: (threadId: string, scope?: Readonly<ManagedCiScope>) => Promise<void>;
-  readonly ciOptions: ManagedCiOptions | null;
+  readonly ciOptions?: ManagedCiOptions | null;
   readonly ciError?: string;
   readonly ciLoading: boolean;
   readonly onChangeComments: (threadId: string, comments: string) => void;

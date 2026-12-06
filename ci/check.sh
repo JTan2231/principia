@@ -40,7 +40,7 @@ if [[ -n ${TELETE_CONTEXT:-} ]]; then
     (umask 077; mkdir -p "$ci_cache")
     ci_cache=$(cd -- "$ci_cache" && pwd -P)
     # Keep native packages across jobs and invalidate them when their inputs change.
-    package_key=$(git rev-parse HEAD:scripts/prepare-codex.ts HEAD:src/main/pin.ts \
+    package_key=$(git rev-parse HEAD:scripts/prepare-codex.ts HEAD:src/main/pin.ts HEAD:src/main/private-json.ts \
         HEAD:legal/codex HEAD:legal/ripgrep | git hash-object --stdin)
     package_root=$ci_cache/codex/$package_key
     PRINCIPIA_CODEX_BUILD_DIR="$package_root" bun run codex:prepare

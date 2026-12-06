@@ -1,75 +1,97 @@
-import { initialRevision, nextRevision } from "./revision";
 import type { ManagedCiOptions, ManagedCiSummary } from "./snapshots";
-import { hasText } from "#src/shared/text";
-import type { ManagedCiAction } from "#src/shared/managed-ci";
 import { useCallback, useEffect, useState } from "react";
 import type { AppBridge } from "#src/shared/rpc";
+import type { Lifetime } from "./use-async-request";
+import type { ManagedCiAction } from "#src/shared/managed-ci";
 import { ciNeedsAttention } from "./managed-ci";
+import { hasText } from "#src/shared/text";
 import { messageFor } from "./feed";
+import { useAsyncRequest } from "./use-async-request";
 
 interface ManagedCiResult {
   readonly act: (entry: ManagedCiSummary, action: ManagedCiAction, revision?: string) => Promise<void>;
   readonly attention: ReadonlySet<string>;
-  readonly error: string | undefined;
+  readonly error?: string;
   readonly loading: boolean;
-  readonly options: ManagedCiOptions | null;
+  readonly options?: ManagedCiOptions | null;
   readonly readError: string | undefined;
   readonly refreshPreview: () => void;
   readonly runs: readonly ManagedCiSummary[];
 }
 
-const useManagedCi = (
-  bridge: AppBridge, ready: boolean, threadId?: string,
-  projectId?: string | null, draftName?: string,
-)  : ManagedCiResult => {
-  const [runs, setRuns] = useState<ReadonlyMap<string, ManagedCiSummary>>(() => new Map());
-const [readError, setReadError] = useState<string>();
-const [preview, setPreview] = useState<{ readonly key: string; readonly options: ManagedCiOptions | null; readonly error?: string }>();
-const [retry, setRetry] = useState(initialRevision);
-const refreshPreview = useCallback(() =>{  setRetry(nextRevision); }, []);
-const key = hasText(draftName) && hasText(threadId) && hasText(projectId) ? `${threadId}/${draftName}/${projectId}` : undefined;
-
+type ManagedRuns = Readonly<ReadonlyMap<string, ManagedCiSummary>>;
+interface RunList { readonly runs: ManagedRuns; readonly readError?: string; }
+const useRuns = (bridge: AppBridge): RunList => {
+  const [runs, setRuns] = useState<ManagedRuns>(() => new Map());
+  const [readError, setReadError] = useState<string>();
   useEffect(() => {
     let active = true;
     const unsubscribe = bridge.subscribe(event => {
-      if (!active || event.type !== "managedCiChanged") {return;}
+      if (!active || event.type !== "managedCiChanged") { return; }
       const { summary } = event;
       setRuns(previous => new Map(previous).set(summary.clientId, summary));
     });
-    void bridge.listManagedCi().then(starting => {
-      // Keep a live update that arrived while the persisted list was loading.
-      if (active) {setRuns(previous => new Map([...starting.map(entry => [entry.clientId, entry] as const), ...previous]));}
-    }, (error: unknown) => {
-      if (active) {setReadError(messageFor(error));}
-    });
+    const readStartingRuns = async (): Promise<void> => {
+      try {
+        const starting = await bridge.listManagedCi();
+
+        // Keep a live update that arrived while the persisted list was loading.
+        if (active) { setRuns(previous => new Map([...starting.map((entry: ManagedCiSummary) => [entry.clientId, entry] as const), ...previous])); }
+      } catch (error) {
+        if (active) { setReadError(messageFor(error)); }
+      }
+    };
+    void readStartingRuns();
     return (): void => { active = false; unsubscribe(); };
   }, [bridge]);
 
-  useEffect(() => {
-    let active = true;
-    if (hasText(key) && ready && hasText(projectId)) {
-      void bridge.getManagedCiOptions({ projectId }).then(options => {
-        if (active) {setPreview({ key, options });}
-      }, (error: unknown) => {
-        if (active) {setPreview({ key, options: null, error: messageFor(error) });}
-      });
-    }
-    return (): void => { active = false; };
-  }, [bridge, key, projectId, ready, retry]);
+  return { readError, runs };
+};
 
-  const act = useCallback( async (entry: ManagedCiSummary, action: ManagedCiAction, revision?: string) =>
+interface PreviewInput {
+  readonly implementationComplete: boolean;
+  readonly ready: boolean;
+  readonly threadId?: string;
+  readonly projectId?: string | null;
+  readonly draftName?: string;
+}
+interface Preview { readonly key: string; readonly options?: ManagedCiOptions | null; readonly error?: string; }
+
+const previewKey = ({ draftName, threadId, projectId, implementationComplete }: PreviewInput): string => {
+  if (!implementationComplete && hasText(draftName) && hasText(threadId) && hasText(projectId)) { return JSON.stringify([threadId, draftName, projectId]); }
+  return "";
+};
+
+const usePreview = (bridge: AppBridge, input: PreviewInput): Pick<ManagedCiResult, "error" | "loading" | "options" | "refreshPreview"> => {
+  const key = previewKey(input);
+  const { projectId, ready } = input;
+  const [preview, setPreview] = useState<Preview>();
+  const load = useCallback(async (signal: Lifetime): Promise<void> => {
+    if (!hasText(projectId) || !key || !ready) { return; }
+    try {
+      const options = await bridge.getManagedCiOptions({ projectId });
+      if (!signal.aborted) { setPreview({ key, options }); }
+    } catch (error) {
+      if (!signal.aborted) { setPreview({ error: messageFor(error), key }); }
+    }
+  }, [bridge, key, projectId, ready]);
+  const refreshPreview = useAsyncRequest(Boolean(key) && ready, load);
+  if (preview?.key === key) {
+    return { error: preview.error, loading: false, options: preview.options, refreshPreview };
+  }
+  return { loading: Boolean(key) && ready, refreshPreview };
+};
+
+const useManagedCi = (bridge: AppBridge, input: PreviewInput): ManagedCiResult => {
+  const { runs, readError } = useRuns(bridge);
+  const preview = usePreview(bridge, input);
+  const act = useCallback(async (entry: ManagedCiSummary, action: ManagedCiAction, revision?: string) =>
     bridge.managedCiAction({ action, clientId: entry.clientId, revision, threadId: entry.threadId }), [bridge]);
-const entries = [...runs.values()];
-const current = preview?.key === key ? preview : undefined;
+  const entries = [...runs.values()];
   return {
-    act,
+    ...preview, act,
     attention: new Set(entries.filter(entry => ciNeedsAttention(entry)).map(entry => entry.threadId)),
-    error: current?.error,
-    loading: Boolean(hasText(key) && ready && !current),
-    options: current?.options ?? null,
-    readError,
-    refreshPreview,
-    runs: entries.filter(entry => entry.threadId === threadId).toSorted((left, right) => right.created - left.created),
+    readError, runs: entries.filter(entry => entry.threadId === input.threadId).toSorted((left, right) => right.created - left.created),
   };
 };
 

@@ -17,7 +17,7 @@ const checkedAt = (timestamp?: number): React.ReactNode => {
   return <small>{labels.lastChecked}<time dateTime={date.toISOString()}>{date.toLocaleString()}</time></small>;
 };
 
-const LatestCiRun = ({ run, act }: { readonly run: ManagedCiSummary; readonly act: CiActionHandler }): React.ReactNode => {
+const LatestCiRun = ({ run, act }: { readonly run: ManagedCiSummary; readonly act: CiActionHandler; }): React.ReactNode => {
   const attention = ciNeedsAttention(run);
   let statusClass = "";
   if (attention) {

@@ -18,7 +18,7 @@ const runFields = (run: ManagedCiSummary): CiField[] => [
   [labels.committedRevision, !run.job && run.commit, "code"],
 ];
 
-const RunDetails = ({ run, act }: { readonly run: ManagedCiSummary; readonly act: CiActionHandler }): React.ReactNode => {
+const RunDetails = ({ run, act }: { readonly run: ManagedCiSummary; readonly act: CiActionHandler; }): React.ReactNode => {
   const previous = run.previousJobs?.map(job => <details key={job.id}>
     <summary>{labels.earlierJob}{jobPhase(job)}</summary>
     <JobDetails job={job} />

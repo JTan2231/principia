@@ -1,55 +1,76 @@
-import type { DeepReadonly } from "#src/shared/readonly";
 import type { AshtrayChat, ChatSummary, ChatTurn, Message } from "#src/shared/rpc";
-import { TurnActivity, displayActivity, settleActivity } from "./activity";
-import type { AgentMessage } from "./ashtray";
-import type { UserInput } from "./generated/v2/UserInput";
+import { displayActivity, settleActivity } from "./activity-message";
+import type { DeepReadonly } from "#src/shared/readonly";
 import type { Thread } from "./generated/v2/Thread";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
 import type { Turn } from "./generated/v2/Turn";
+import { TurnActivity } from "./activity";
+import type { UserInput } from "./generated/v2/UserInput";
 import { hasText } from "#src/shared/text";
+import { nullable } from "./protocol-fields";
 
+type AgentMessage = Extract<ThreadItem, { type: "agentMessage" }>;
+
+const NO_MATCH = -1;
 const ASHTRAY_APPROVAL_LABEL = "Approved Ashtray draft.";
 
-const summarize = (thread: Thread, ashtray = false): ChatSummary => (
-  {
-    historyMode: thread.historyMode,
-    id: thread.id,
-    model: thread.model ?? null,
-    name: thread.name,
-    preview: thread.preview,
-    projectId: thread.projectId ?? null,
-    reasoningEffort: thread.reasoningEffort ?? null,
-    updatedAt: thread.updatedAt,
-    ...(ashtray && { type: "ashtray" }),
-  }
-);
+const summarize = (thread: Thread, ashtray = false): ChatSummary => ({
+  historyMode: thread.historyMode,
+  id: thread.id,
+  model: nullable(thread.model),
+  name: thread.name,
+  preview: thread.preview,
+  projectId: nullable(thread.projectId),
+  reasoningEffort: nullable(thread.reasoningEffort),
+  updatedAt: thread.updatedAt,
+  ...(ashtray && { type: "ashtray" }),
+});
 
 type TranscriptMode = "chat" | "drafting" | "implementing";
+
+const userText = (content: DeepReadonly<readonly UserInput[]>, mode: TranscriptMode): string => {
+  if (mode === "implementing") {
+    return ASHTRAY_APPROVAL_LABEL;
+  }
+  return content
+    .filter((item) => item.type === "text")
+    .map((item) => item.text)
+    .join("\n");
+};
 
 const displayMessage = (item: ThreadItem, mode: TranscriptMode = "chat"): Message | undefined => {
   if (item.type === "agentMessage") {
     if (mode === "drafting") {
       return displayActivity(item, true);
     }
-    return { id: item.id, kind: "assistant", phase: item.phase ?? undefined, text: item.text };
+    return { id: item.id, kind: "assistant", ...(item.phase && { phase: item.phase }), text: item.text };
   }
   if (item.type === "userMessage") {
     return {
       id: item.id,
       kind: "user",
-      text:
-        mode === "implementing"
-          ? ASHTRAY_APPROVAL_LABEL
-          : item.content.flatMap((content: DeepReadonly<UserInput>) => { if (content.type === "text") { return [content.text]; } return []; }).join("\n"),
+      text: userText(item.content, mode),
       ...(hasText(item.clientId) && { clientId: item.clientId }),
     };
   }
   return displayActivity(item, true);
 };
 
+const matchesClient = (turn: Turn, clientId: string): boolean =>
+  turn.items.some((item) => item.type === "userMessage" && item.clientId === clientId);
+
+const transcriptMode = (turn: Turn, ashtray: DeepReadonly<AshtrayChat | null | undefined>): TranscriptMode => {
+  if (!ashtray) {
+    return "chat";
+  }
+  if (ashtray.implementationClientIds?.some((clientId) => matchesClient(turn, clientId)) === true) {
+    return "implementing";
+  }
+  return "drafting";
+};
+
 const displayTurn = (turn: Turn, ashtray?: DeepReadonly<AshtrayChat | null>): ChatTurn => {
-  const implementing = ashtray?.implementationClientIds?.some((clientId) => matchesClient(turn, clientId)) ?? false;
-  const mode = implementing ? "implementing" : (ashtray ? "drafting" : "chat");
+  const mode = transcriptMode(turn, ashtray);
   const messages: Message[] = [];
   for (const item of turn.items) {
     const message = displayMessage(item, mode);
@@ -60,18 +81,14 @@ const displayTurn = (turn: Turn, ashtray?: DeepReadonly<AshtrayChat | null>): Ch
   return { id: turn.id, messages, status: turn.status };
 };
 
-const matchesClient = (turn: Turn, clientId: string): boolean => 
-  turn.items.some((item) => item.type === "userMessage" && item.clientId === clientId)
-;
-
 const upsert = (messages: DeepReadonly<readonly Message[]>, message: DeepReadonly<Message>): Message[] => {
   const index = messages.findIndex(
     (current) => current.id === message.id || (Boolean(message.clientId) && current.clientId === message.clientId),
   );
-  if (index === -1) {
+  if (index === NO_MATCH) {
     return [...messages, message];
   }
-  return messages.map((current, position) => { if (position === index) { return message; } return current; });
+  return messages.with(index, message);
 };
 
 class LiveTranscript {
@@ -90,22 +107,37 @@ class LiveTranscript {
     }
   }
 
-  public item(messages: DeepReadonly<readonly Message[]>, item: ThreadItem, completed: boolean, fullSnapshot = false): Message | undefined {
-    if (this.completedItems.has(item.id) && !fullSnapshot) {
+  public item(
+    messages: DeepReadonly<readonly Message[]>,
+    item: ThreadItem,
+    update: Readonly<{ completed: boolean; fullSnapshot?: boolean }>,
+  ): Message | undefined {
+    const { completed, fullSnapshot } = update;
+    if (this.completedItems.has(item.id) && fullSnapshot !== true) {
+      // oxlint-disable-next-line eslint/no-undefined -- A duplicate completed item has no transcript update.
       return undefined;
     }
     if (completed) {
       this.completedItems.add(item.id);
     }
-    if (item.type === "agentMessage" && this.draftItems) {
-      if (completed && !this.draftItems.has(item.id)) {
-        this.draftItems.set(item.id, item);
-      }
-      return this.activity.item(item, completed);
+    if (item.type !== "userMessage" && (item.type !== "agentMessage" || this.draftItems)) {
+      return this.activityItem(item, completed);
     }
-    if (item.type !== "agentMessage" && item.type !== "userMessage") {
-      return this.activity.item(item, completed);
+    return this.mergeText(messages, item, completed);
+  }
+
+  private activityItem(item: ThreadItem, completed: boolean): Message | undefined {
+    if (completed && item.type === "agentMessage" && this.draftItems && !this.draftItems.has(item.id)) {
+      this.draftItems.set(item.id, item);
     }
+    return this.activity.item(item, completed);
+  }
+
+  private mergeText(
+    messages: DeepReadonly<readonly Message[]>,
+    item: ThreadItem,
+    completed: boolean,
+  ): Message | undefined {
     const entry = displayMessage(item, this.mode);
     if (completed) {
       return entry;
@@ -117,25 +149,32 @@ class LiveTranscript {
     if (previous.kind === "assistant" && entry?.kind === "assistant" && entry.phase && !previous.phase) {
       return { ...previous, phase: entry.phase };
     }
+    // oxlint-disable-next-line eslint/no-undefined -- The existing incomplete message already contains this phase.
     return undefined;
   }
 
-  public notify(messages: DeepReadonly<readonly Message[]>, method: string, params: Readonly<Record<string, unknown>>): Message | undefined {
+  public notify(
+    messages: DeepReadonly<readonly Message[]>,
+    method: string,
+    params: Readonly<Record<string, unknown>>,
+  ): Message | undefined {
     const { itemId, delta } = params;
     if (typeof itemId === "string" && this.completedItems.has(itemId)) {
+      // oxlint-disable-next-line eslint/no-undefined -- A completed item ignores later deltas.
       return undefined;
     }
     if (method !== "item/agentMessage/delta" || this.draftItems) {
       return this.activity.notify(method, params);
     }
     if (typeof itemId !== "string" || typeof delta !== "string") {
+      // oxlint-disable-next-line eslint/no-undefined -- A malformed delta has no display message.
       return undefined;
     }
     const previous = messages.find((message) => message.id === itemId);
     return {
       id: itemId,
       kind: "assistant",
-      phase: previous?.kind === "assistant" ? previous.phase : undefined,
+      ...(previous?.kind === "assistant" && { phase: previous.phase }),
       text: (previous?.text ?? "") + delta,
     };
   }

@@ -60,7 +60,7 @@ interface ChatSummary {
   projectId?: string | null;
 }
 
-interface ProjectFolder { id: string; name: string; path: string }
+interface ProjectFolder { id: string; name: string; path: string; }
 
 interface ModelOption {
   model: string;
@@ -86,7 +86,7 @@ type ActivityMessage = MessageContent & {
 };
 
 type Message = ActivityMessage | (MessageContent & (
-  { kind: "user" } | { kind: "assistant"; phase?: "commentary" | "partial_answer" | "final_answer" | null }
+  { kind: "user"; } | { kind: "assistant"; phase?: "commentary" | "partial_answer" | "final_answer" | null; }
 ));
 
 interface ChatTurn {
@@ -95,9 +95,9 @@ interface ChatTurn {
   messages: readonly Message[];
 }
 
-interface Page<Item> { data: Item[]; nextCursor: string | null }
+interface Page<Item> { data: Item[]; nextCursor: string | null; }
 
-type ChatPage = Page<ChatTurn> & { chat: ChatSummary; ashtray?: AshtrayChat };
+type ChatPage = Page<ChatTurn> & { chat: ChatSummary; ashtray?: AshtrayChat; };
 
 interface Generation {
   threadId: string | null;
@@ -121,21 +121,21 @@ interface AppState {
 }
 
 type AppEvent =
-  | { type: "state"; state: AppState }
-  | { type: "historyChanged"; threadId?: string }
-  | { type: "chatActivity"; threadId: string; turnId: string; message: ActivityMessage }
-  | { type: "projectsChanged" }
-  | { type: "managedCiChanged"; summary: ManagedCiSummary }
-  | { type: "teleteDryRunChanged"; run: TeleteDryRun };
+  | { type: "state"; state: AppState; }
+  | { type: "historyChanged"; threadId?: string; }
+  | { type: "chatActivity"; threadId: string; turnId: string; message: ActivityMessage; }
+  | { type: "projectsChanged"; }
+  | { type: "managedCiChanged"; summary: ManagedCiSummary; }
+  | { type: "teleteDryRunChanged"; run: TeleteDryRun; };
 
-interface Request<Params, Response> { params: Params; response: Response }
+interface Request<Params, Response> { params: Params; response: Response; }
 
 interface AppRequests {
   getState: Request<undefined, AppState>;
   getNewChatDefaults: Request<undefined, NewChatDefaults>;
   setNewChatDefaults: Request<NewChatDefaults, void>;
   getAshtrayGuidelines: Request<undefined, string | null>;
-  setAshtrayGuidelines: Request<{ guidelines: string }, void>;
+  setAshtrayGuidelines: Request<{ guidelines: string; }, void>;
   reconnect: Request<undefined, AppState>;
   login: Request<undefined, void>;
   cancelLogin: Request<undefined, void>;
@@ -143,9 +143,9 @@ interface AppRequests {
   listModels: Request<undefined, ModelOption[]>;
   listProjects: Request<undefined, ProjectFolder[]>;
   addProjectFolder: Request<undefined, ProjectFolder | null>;
-  openChatLink: Request<{ url: string }, void>;
-  listChats: Request<{ cursor?: string }, Page<ChatSummary>>;
-  readChat: Request<{ threadId: string; cursor?: string }, ChatPage>;
+  openChatLink: Request<{ url: string; }, void>;
+  listChats: Request<{ cursor?: string; }, Page<ChatSummary>>;
+  readChat: Request<{ threadId: string; cursor?: string; }, ChatPage>;
   send: Request<{
     clientId?: string;
     threadId?: string;
@@ -155,36 +155,36 @@ interface AppRequests {
     effort?: string;
     permissions?: PermissionMode;
     type?: ChatType;
-  }, { threadId: string }>;
-  respondToApproval: Request<{ id: string; decision: "accept" | "decline" }, void>;
-  getManagedCiOptions: Request<{ projectId: string }, ManagedCiOptions | null>;
+  }, { threadId: string; }>;
+  respondToApproval: Request<{ id: string; decision: "accept" | "decline"; }, void>;
+  getManagedCiOptions: Request<{ projectId: string; }, ManagedCiOptions | null>;
   listManagedCi: Request<undefined, ManagedCiSummary[]>;
-  listTeleteConfigs: Request<{ projectId: string }, TeleteConfigFile[]>;
-  loadTeleteConfig: Request<{ projectId: string; path: string }, TeleteConfigDocument>;
-  saveTeleteConfig: Request<TeleteConfigDocument & { projectId: string }, TeleteConfigSaveResult>;
-  startTeleteDryRun: Request<{ projectId: string; path: string; source: string; runId: string }, void>;
-  cancelTeleteDryRun: Request<{ runId: string }, void>;
-  managedCiAction: Request<{ threadId: string; clientId: string; action: ManagedCiAction; revision?: string }, void>;
+  listTeleteConfigs: Request<{ projectId: string; }, TeleteConfigFile[]>;
+  loadTeleteConfig: Request<{ projectId: string; path: string; }, TeleteConfigDocument>;
+  saveTeleteConfig: Request<TeleteConfigDocument & { projectId: string; }, TeleteConfigSaveResult>;
+  startTeleteDryRun: Request<{ projectId: string; path: string; source: string; runId: string; }, void>;
+  cancelTeleteDryRun: Request<{ runId: string; }, void>;
+  managedCiAction: Request<{ threadId: string; clientId: string; action: ManagedCiAction; revision?: string; }, void>;
   approveAshtrayDraft: Request<{
     threadId: string;
     draftName: string;
     permissions?: PermissionMode;
     comments?: string;
     ciScope?: ManagedCiScope;
-  }, { threadId: string }>;
+  }, { threadId: string; }>;
   reviseAshtrayDraft: Request<{
     threadId: string;
     draftName: string;
     comments: readonly AshtrayCellComment[];
   }, void>;
-  stopAshtrayRevision: Request<{ threadId: string }, void>;
-  retryAshtrayRevisionSave: Request<{ threadId: string }, void>;
-  retryAshtraySave: Request<{ threadId: string }, void>;
-  stop: Request<{ threadId: string }, void>;
-  renameChat: Request<{ threadId: string; name: string }, void>;
-  deleteChat: Request<{ threadId: string }, void>;
-  branchChat: Request<{ threadId: string; beforeTurnId: string }, { threadId: string }>;
-  revertChat: Request<{ threadId: string; beforeTurnId: string }, void>;
+  stopAshtrayRevision: Request<{ threadId: string; }, void>;
+  retryAshtrayRevisionSave: Request<{ threadId: string; }, void>;
+  retryAshtraySave: Request<{ threadId: string; }, void>;
+  stop: Request<{ threadId: string; }, void>;
+  renameChat: Request<{ threadId: string; name: string; }, void>;
+  deleteChat: Request<{ threadId: string; }, void>;
+  branchChat: Request<{ threadId: string; beforeTurnId: string; }, { threadId: string; }>;
+  revertChat: Request<{ threadId: string; beforeTurnId: string; }, void>;
 }
 
 type AppEventListener = (event: DeepReadonly<AppEvent>) => void;
@@ -193,11 +193,11 @@ type AppBridge = {
   readonly [Method in keyof AppRequests]: (
     ...args: AppRequests[Method]["params"] extends undefined ? [] : [AppRequests[Method]["params"]]
   ) => Promise<AppRequests[Method]["response"]>;
-} & { readonly subscribe: (listener: AppEventListener) => () => void };
+} & { readonly subscribe: (listener: AppEventListener) => () => void; };
 
 interface DesktopRPC {
-  bun: RPCSchema<{ requests: Pick<AppRequests, keyof AppRequests> }>;
-  webview: RPCSchema<{ messages: { appEvent: AppEvent } }>;
+  bun: RPCSchema<{ requests: Pick<AppRequests, keyof AppRequests>; }>;
+  webview: RPCSchema<{ messages: { appEvent: AppEvent; }; }>;
 }
 
 export type {

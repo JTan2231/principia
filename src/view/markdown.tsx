@@ -13,7 +13,7 @@ type ContentProps = Readonly<Pick<React.ComponentProps<"pre">, "children">>;
 const markdownComponents: Components = {
   "a": MarkdownLink,
   h2: MarkdownHeading,
-  img: ({ alt }: { readonly alt?: string }) => {
+  img: ({ alt }: { readonly alt?: string; }) => {
     if (alt === "") {
       return "Image";
     }
@@ -25,9 +25,15 @@ const markdownComponents: Components = {
   table: ({ children }: ContentProps) => <div className="markdown-table" tabIndex={0}><table>{children}</table></div>,
 };
 
-const MarkdownContent = ({ text, className = "", lineBreaks = false, openLink }: {
+const variantClasses = {
+  message: "markdown message-text",
+  plain: "markdown",
+  user: "markdown message-text user-bubble",
+} as const;
+
+const MarkdownContent = ({ text, variant = "plain", lineBreaks = false, openLink }: {
   readonly text: string;
-  readonly className?: string;
+  readonly variant?: keyof typeof variantClasses;
   readonly lineBreaks?: boolean;
   readonly openLink: (url: string) => void;
 }): React.ReactNode => {
@@ -38,7 +44,7 @@ const MarkdownContent = ({ text, className = "", lineBreaks = false, openLink }:
   if (lineBreaks) {
     plugins = gfmWithBreaks;
   }
-  return <div className={`markdown ${className}`.trimEnd()}>
+  return <div className={variantClasses[variant]}>
     <MarkdownContext value={context}>
       <ReactMarkdown components={markdownComponents} remarkPlugins={plugins}
         remarkRehypeOptions={rehypeOptions}>{text}</ReactMarkdown>

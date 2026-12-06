@@ -5,9 +5,10 @@ import type { useWorkspaceNavigation } from "./use-workspace-navigation";
 interface SidebarProps {
   readonly connection: Pick<ReturnType<typeof useWorkspaceConnection>, "appState" | "online" | "ready">;
   readonly navigation: Pick<ReturnType<typeof useWorkspaceNavigation>,
-    "archived" | "changeHistory" | "newChat" | "selectChat" | "selectedId" | "sidebarOpen" | "setSidebarOpen">;
+    "newChat" | "openChat" | "selectedId" | "sidebarOpen" | "setSidebarOpen">;
   readonly feeds: Pick<ReturnType<typeof useChatFeeds>,
-    "chats" | "folders" | "history" | "historyCursor" | "otherChats" | "projectChats" | "projectId" | "projects">;
+    "folders" | "history" | "historyCursor" | "otherChats" | "projectChats" | "projectId" | "projects" |
+    "historyType" | "setHistoryType" | "draftApproval" | "setDraftApproval" | "hasVisibleChats">;
   readonly ciAttention: ReadonlySet<string>;
   readonly busy: boolean;
   readonly anyGenerating: boolean;
@@ -15,10 +16,13 @@ interface SidebarProps {
   readonly accountAction: () => void;
   readonly addProjectFolder: () => void;
   readonly openGuidelines: () => void;
+  readonly openTelete: (projectId: string) => void;
 }
 
-type HistoryProps = Pick<SidebarProps, "navigation" | "feeds" | "ciAttention" | "busy" | "addProjectFolder"> & {
+type HistoryProps = Pick<SidebarProps, "navigation" | "feeds" | "ciAttention" | "busy" | "addProjectFolder" | "openTelete"> & {
   readonly ready: boolean;
+  readonly collapsedProjects: ReadonlySet<string>;
+  readonly toggleProject: (projectId: string) => void;
 };
 
 export { type HistoryProps, type SidebarProps };

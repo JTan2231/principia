@@ -1,0 +1,40 @@
+import type { AppBridge } from "#src/shared/rpc";
+import type { ChatWorkspace } from "./use-chat-workspace";
+import { conversationOptions } from "./message-options";
+import { hasText } from "#src/shared/text";
+
+const modelOptions = (
+  { modelValue, modelOverride, effortValue, pendingEffort, selectedModel }: ChatWorkspace["settings"],
+  selected: boolean
+): ReturnType<typeof conversationOptions> => {
+  let model: string | undefined = modelValue;
+  if (selected) {
+    model = modelOverride;
+  }
+  let effort = pendingEffort;
+  if (!selected || selectedModel) {
+    effort = effortValue;
+  }
+  return conversationOptions(model, effort);
+};
+
+const composerMessage = (
+  { navigation, settings }: Pick<ChatWorkspace, "navigation" | "settings">,
+  text: string
+): Parameters<AppBridge["send"]>[0] => {
+  const { selected, composerProjectId } = navigation;
+  const message: Parameters<AppBridge["send"]>[0] = {
+    ...modelOptions(settings, Boolean(selected)),
+    permissions: settings.permissionValue,
+    text,
+    threadId: selected?.id,
+  };
+  if (!selected && settings.newChatType === "ashtray") {
+    message.type = "ashtray";
+  }
+  if (!selected && hasText(composerProjectId)) {
+    message.projectId = composerProjectId;
+  }
+  return message;
+};
+export { composerMessage };

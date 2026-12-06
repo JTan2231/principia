@@ -1,31 +1,49 @@
-import type { AppEventListener, AppState, Generation } from "#src/shared/rpc";
-import type { DeepReadonly } from "#src/shared/readonly";
+import type { AppEventListener, AppState, AshtrayChat, Generation } from "#src/shared/rpc";
 import type { FreshChat, Submission } from "./service-types";
+import type { AshtrayStorage } from "./ashtray";
+import type { DeepReadonly } from "#src/shared/readonly";
+import { DraftSaves } from "./draft-saves";
 import { isDefined } from "#src/shared/optional";
 
-const RETAINED_TURNS = 10;
+const OTHER_RETAINED_TURNS = 9;
 type GenerationEntry = readonly [string, DeepReadonly<Generation>];
 
-const omitGenerations = (generations: DeepReadonly<AppState["generations"]>, clientIds: readonly string[]): AppState["generations"] => {
+const omitGenerations = (
+  generations: DeepReadonly<AppState["generations"]>,
+  clientIds: readonly string[],
+): AppState["generations"] => {
   const omitted = new Set(clientIds);
   return Object.fromEntries(Object.entries(generations).filter(([id]: GenerationEntry) => !omitted.has(id)));
 };
 
 class ConversationState {
+  public readonly drafts: DraftSaves;
   public readonly fresh = new Map<string, FreshChat>();
   public readonly submissions = new Map<string, Submission>();
+  // oxlint-disable-next-line unicorn/no-null -- The initial RPC state has no displayed error.
   private state: AppState = { account: "unknown", connection: "offline", error: null, generations: {} };
   private readonly emit: AppEventListener;
-  public constructor(emit: AppEventListener) { this.emit = emit; }
+  public constructor(emit: AppEventListener, storage?: AshtrayStorage) {
+    this.drafts = new DraftSaves(storage);
+    this.emit = emit;
+  }
 
-  public get snapshot(): AppState { return this.state; }
+  public get snapshot(): AppState {
+    return this.state;
+  }
 
   public getGeneration(clientId: string): Generation | undefined {
-    if (Object.hasOwn(this.state.generations, clientId)) { return this.state.generations[clientId]; } return undefined;
+    if (Object.hasOwn(this.state.generations, clientId)) {
+      return this.state.generations[clientId];
+    }
+    // oxlint-disable-next-line eslint/no-undefined -- Inherited object keys do not identify a live generation.
+    return undefined;
   }
 
   public findGeneration(threadId: string): [string, Generation] | undefined {
-    return Object.entries(this.state.generations).find(([, generation]: GenerationEntry) => generation.threadId === threadId);
+    return Object.entries(this.state.generations).find(
+      ([, generation]: GenerationEntry) => generation.threadId === threadId,
+    );
   }
 
   public registerSubmission(
@@ -34,11 +52,9 @@ class ConversationState {
     previousClientId: string | undefined,
   ): void {
     this.submissions.set(submission.clientId, submission);
-    const generations =
-      isDefined(previousClientId)
-        ? omitGenerations(this.state.generations, [previousClientId])
-        : this.state.generations;
+    let { generations } = this.state;
     if (isDefined(previousClientId)) {
+      generations = omitGenerations(generations, [previousClientId]);
       this.submissions.delete(previousClientId);
     }
     this.update({ generations: { ...generations, [submission.clientId]: generation } });
@@ -62,7 +78,9 @@ class ConversationState {
           Boolean(current.turnId) &&
           (current.phase === "completed" || current.phase === "interrupted"),
       );
-      const discarded = settled.slice(0, Math.max(0, settled.length - RETAINED_TURNS + 1)).map(([id]: GenerationEntry) => id);
+      const discarded = settled
+        .slice(0, Math.max(0, settled.length - OTHER_RETAINED_TURNS))
+        .map(([id]: GenerationEntry) => id);
       if (discarded.length > 0) {
         generations = omitGenerations(generations, discarded);
       }
@@ -78,6 +96,14 @@ class ConversationState {
     const [clientId] = current;
     this.submissions.delete(clientId);
     this.update({ generations: omitGenerations(this.state.generations, [clientId]) });
+  }
+
+  public promote(threadId: string, ashtray: DeepReadonly<AshtrayChat>): void {
+    const current = this.findGeneration(threadId);
+    if (current) {
+      this.patchGeneration(current[0], { ashtray });
+    }
+    this.historyChanged(threadId);
   }
 
   public historyChanged(threadId?: string): void {

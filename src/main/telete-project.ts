@@ -82,6 +82,16 @@ const fingerprintScope = async ({ id, value, repository, config, prepare, prefli
   return digest.digest("hex");
 };
 
+const cleanupSetting = (value: unknown): boolean => {
+  if (!isDefined(value)) {
+    return false;
+  }
+  if (typeof value !== "boolean") {
+    throw new TypeError("Set a valid worktree parent and cleanup choice for managed CI.");
+  }
+  return value;
+};
+
 const projectScope = async (repository: string, id: string, value: unknown): Promise<ProjectScope> => {
   if (
     !/^[a-z0-9][a-z0-9_-]{0,63}$/u.test(id) ||
@@ -94,16 +104,17 @@ const projectScope = async (repository: string, id: string, value: unknown): Pro
     throw new Error("Set a valid ID, label, and endpoint for each managed CI scope.");
   }
   const parent = value.worktreeParent ?? "..";
-  if (typeof parent !== "string" || !parent || (isDefined(value.cleanup) && typeof value.cleanup !== "boolean")) {
+  if (typeof parent !== "string" || !parent) {
     throw new Error("Set a valid worktree parent and cleanup choice for managed CI.");
   }
+  const cleanup = cleanupSetting(value.cleanup);
   const [config, prepare, preflight] = await Promise.all([
     repositoryFile(repository, value.config, "config"),
     optionalFile(repository, value.prepare, "prepare"),
     optionalFile(repository, value.preflight, "preflight"),
   ]);
   return {
-    cleanup: Boolean(value.cleanup),
+    cleanup,
     config,
     endpoint: value.endpoint,
     fingerprint: await fingerprintScope({ config, id, preflight, prepare, repository, value }),
@@ -133,12 +144,16 @@ const readDescriptor = async (path: string): Promise<string | undefined> => {
   }
 };
 
-const descriptorScopes = async (repository: string, descriptor: string): Promise<ProjectScope[]> => {
+const projectScopes = async (repository: string): Promise<Record<string, unknown> | undefined> => {
+  const descriptor = await readDescriptor(nodePath.join(repository, "principia-ci.json"));
+  if (!isDefined(descriptor)) {
+    return descriptor;
+  }
   const { scopes } = readObject(descriptor);
   if (!isJsonObject(scopes) || Object.keys(scopes).length === 0 || Object.keys(scopes).length > maxScopes) {
     throw new Error("Declare one to sixteen workflow scopes in principia-ci.json.");
   }
-  return Promise.all(Object.entries(scopes).map(async ([id, value]: readonly [string, unknown]) => projectScope(repository, id, value)));
+  return scopes;
 };
 
 const defaultScope = async (repository: string, config: string): Promise<ProjectScope> => {
@@ -152,13 +167,25 @@ const defaultScope = async (repository: string, config: string): Promise<Project
   return projectScope(repository, "default", { label, config: "telete.json", endpoint: selectedEndpoint });
 };
 
-const project = async (cwd: string): Promise<Project | undefined> => {
+const projectRepository = async (cwd: string): Promise<string | undefined> => {
   const checkout = await runCommand(git, ["rev-parse", "--show-toplevel"], { cwd });
   if (!checkout.error) {
-    const repository = await realpath(checkout.stdout.replace(/\n$/u, ""));
-    const descriptor = await readDescriptor(nodePath.join(repository, "principia-ci.json"));
-    if (isDefined(descriptor)) {
-      return { repository, scopes: await descriptorScopes(repository, descriptor) };
+    return realpath(checkout.stdout.replace(/\n$/u, ""));
+  }
+  // oxlint-disable-next-line no-undefined -- The directory can be outside a Git repository.
+  return undefined;
+};
+const project = async (cwd: string): Promise<Project | undefined> => {
+  const repository = await projectRepository(cwd);
+  if (isDefined(repository)) {
+    const scopes = await projectScopes(repository);
+    if (scopes) {
+      return {
+        repository,
+        scopes: await Promise.all(
+          Object.entries(scopes).map(async ([id, value]: readonly [string, unknown]) => projectScope(repository, id, value)),
+        ),
+      };
     }
     const config = await readDescriptor(nodePath.join(repository, "telete.json"));
     if (isDefined(config)) {
@@ -199,4 +226,14 @@ const selectedScope = async (cwd: string, selected: Readonly<ManagedCiScope>): P
   return scope;
 };
 
-export { commitPattern, commonDirectory, git, gitValue, projectOptions, selectedScope, type ProjectScope };
+export {
+  commitPattern,
+  commonDirectory,
+  git,
+  gitValue,
+  projectOptions,
+  projectRepository,
+  projectScopes,
+  selectedScope,
+  type ProjectScope,
+};

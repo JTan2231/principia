@@ -4,20 +4,23 @@ import type { TranscriptProps } from "./chat-transcript-types";
 import { TranscriptTurn } from "./transcript-turn";
 import { hasText } from "#src/shared/text";
 
-const insertOnly = 0;
+const missingTurnIndex = -1;
+const revisionPosition = (turns: TranscriptProps["workspace"]["conversation"]["turns"], ids?: readonly string[]): number => {
+  const revisionBefore = turns.findIndex(turn => turn.messages.some(message =>
+    Boolean(hasText(message.clientId) && ids?.includes(message.clientId))));
+  if (revisionBefore === missingTurnIndex) { return turns.length; }
+  return revisionBefore;
+};
 
-const missingIndex = -1;
-
-const TranscriptTurns = ({ workspace, openConfirmation }: TranscriptProps) : React.ReactNode  => {
+const TranscriptTurns = ({ workspace, openConfirmation }: TranscriptProps): React.ReactNode => {
   const { turns, ashtrayDraft, review } = workspace.conversation;
-const { ashtray } = workspace.feeds;
-const entries = turns.map(turn =>
+  const { ashtray } = workspace.feeds;
+  const entries = turns.map(turn =>
     <TranscriptTurn key={turn.id} turn={turn} workspace={workspace} openConfirmation={openConfirmation} />);
-const displayedRevision = review.controls.revision;
+  const displayedRevision = review.controls.revision;
   if (ashtrayDraft && displayedRevision) {
-    const revisionBefore = turns.findIndex(turn => turn.messages.some(message =>
-      Boolean(hasText(message.clientId) && ashtray?.implementationClientIds?.includes(message.clientId))));
-    entries.splice(revisionBefore === missingIndex ? entries.length : revisionBefore, insertOnly,
+    const position = revisionPosition(turns, ashtray?.implementationClientIds);
+    entries.splice(position, 0,
       <RevisionActivity key={`revision:${displayedRevision.revisionId ?? displayedRevision.draftName}`} revision={displayedRevision} />);
   }
   return entries;

@@ -1,6 +1,6 @@
 import type { ItemStartedNotification } from "./generated/v2/ItemStartedNotification";
 import type { TurnStartedNotification } from "./generated/v2/TurnStartedNotification";
-import { isObject } from "./transport";
+import { isObject } from "./rpc-requests";
 
 type ItemNotification = Pick<ItemStartedNotification, "threadId" | "turnId" | "item">;
 
@@ -15,7 +15,13 @@ const readTurnNotification = (params: Readonly<Record<string, unknown>>): TurnSt
 
 const readItemNotification = (params: Readonly<Record<string, unknown>>): ItemNotification => {
   const { threadId, turnId, item } = params;
-  if (typeof threadId !== "string" || typeof turnId !== "string" || !isObject(item) || typeof item.type !== "string" || typeof item.id !== "string") {
+  if (
+    typeof threadId !== "string" ||
+    typeof turnId !== "string" ||
+    !isObject(item) ||
+    typeof item.type !== "string" ||
+    typeof item.id !== "string"
+  ) {
     throw new Error("Codex returned an invalid item notification.");
   }
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The pinned server selects the nested payload by item type.

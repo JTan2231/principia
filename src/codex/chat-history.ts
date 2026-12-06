@@ -1,18 +1,20 @@
-import type { ConversationState } from "./conversation-state";
-import type { DeepReadonly } from "#src/shared/readonly";
 import type { AshtrayChat, ChatPage, ChatSummary, Generation, Page, ProjectFolder } from "#src/shared/rpc";
 import type { CodexServiceOptions, FreshChat, Params } from "./service-types";
+import { PAGE_SIZE, TurnHistory } from "./turn-history";
 import { ashtrayDeveloperInstructions, finalDraftText } from "./ashtray";
 import { displayTurn, matchesClient, summarize } from "./transcript";
+import { nullable, optional } from "./protocol-fields";
+import type { AshtrayApprovals } from "./ashtray-approvals";
 import type { CodexProjects } from "./projects";
 import type { CodexTransport } from "./transport";
-import type { ThreadTurnsListResponse } from "./generated/v2/ThreadTurnsListResponse";
+import type { ConversationState } from "./conversation-state";
+import type { DeepReadonly } from "#src/shared/readonly";
 import type { Turn } from "./generated/v2/Turn";
 import { hasText } from "#src/shared/text";
-import { pages } from "./pages";
 import { verifyProjectCwd } from "./projects";
 
 interface Options {
+  readonly ashtrayApprovals: Readonly<Pick<AshtrayApprovals, "forget" | "isApproved">>;
   readonly conversation: ConversationState;
   readonly transport: CodexTransport;
   readonly settings: Pick<CodexServiceOptions, "ashtray" | "chatPermissions" | "cwd" | "managedCi">;
@@ -22,28 +24,49 @@ interface Options {
   readonly completeDraft: (threadId: string, attempt: DeepReadonly<AshtrayChat>, output: string | undefined) => Promise<AshtrayChat>;
 }
 
-const PAGE_SIZE = 25;
+const inProgress = (generation: DeepReadonly<Generation | undefined>): boolean =>
+  generation?.phase === "sending" || generation?.phase === "running" || generation?.phase === "stopping" || generation?.phase === "saving";
 
-const inProgress = (generation: DeepReadonly<Generation | undefined>): boolean => 
-  (
-    generation?.phase === "sending" ||
-    generation?.phase === "running" ||
-    generation?.phase === "stopping" ||
-    generation?.phase === "saving"
-  )
-;
+const verifyFolder = (
+  { cwd, projectId }: Readonly<{ cwd: string; projectId: string | null }>,
+  folder: DeepReadonly<ProjectFolder> | undefined,
+  mismatch: string,
+): void => {
+  if (folder) {
+    verifyProjectCwd(cwd, folder);
+    if (projectId !== folder.id) {
+      throw new Error(mismatch);
+    }
+  }
+};
 
-class ChatHistory {
+const defaultCwd = (projectId: string | null, cwd: string): string | undefined => {
+  if (hasText(projectId)) {
+    return optional();
+  }
+  return cwd;
+};
+
+const chatTitle = (name: string): string => {
+  const title = name.trim();
+  if (!title) {
+    throw new Error("Enter a chat name.");
+  }
+  return title;
+};
+
+class ChatHistory extends TurnHistory {
   private readonly options: Options;
 
   // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The service shares live session state with its owner.
   public constructor(options: Options) {
+    super(options.transport);
     this.options = options;
   }
 
-  public async listChats({ archived, cursor }: Params<"listChats">): Promise<Page<ChatSummary>> {
+  public async listChats({ cursor }: Params<"listChats">): Promise<Page<ChatSummary>> {
     const { data, nextCursor } = await this.options.transport.request("thread/list", {
-      archived,
+      archived: false,
       cursor,
       limit: PAGE_SIZE,
       modelProviders: [],
@@ -55,22 +78,25 @@ class ChatHistory {
       data
         .filter((thread) => !thread.ephemeral)
         .map(async (thread) => {
-          const fresh = archived ? undefined : this.options.conversation.fresh.get(thread.id)?.chat;
+          const fresh = this.options.conversation.fresh.get(thread.id)?.chat;
           const ashtray = await this.options.settings.ashtray?.read(thread.id);
           const chat = summarize(thread, Boolean(ashtray) || fresh?.type === "ashtray");
           if (fresh && !chat.preview) {
-            return { ...fresh, name: chat.name ?? fresh.name };
+            return this.withChatMetadata({ ...fresh, name: chat.name ?? fresh.name }, ashtray);
           }
-          return this.withPermissions(chat, ashtray);
+          return this.withChatMetadata(chat, ashtray);
         }),
     );
-    if (archived || hasText(cursor)) {
+    if (hasText(cursor)) {
       return { data: listed, nextCursor };
     }
     const listedIds = new Set(listed.map((chat: Readonly<ChatSummary>) => chat.id));
-    const pending = [...this.options.conversation.fresh.values()]
-      .toReversed()
-      .flatMap(({ chat }: DeepReadonly<FreshChat>) => { if (chat.preview && !listedIds.has(chat.id)) { return [chat]; } return []; });
+    const pending = [...this.options.conversation.fresh.values()].toReversed().flatMap(({ chat }: DeepReadonly<FreshChat>) => {
+      if (chat.preview && !listedIds.has(chat.id)) {
+        return [chat];
+      }
+      return [];
+    });
     return { data: [...pending, ...listed], nextCursor };
   }
 
@@ -80,9 +106,9 @@ class ChatHistory {
       const ashtray =
         (await this.options.settings.ashtray?.read(threadId)) ?? this.options.conversation.findGeneration(threadId)?.[1].ashtray;
       return {
-        chat: await this.withPermissions(fresh.chat, ashtray),
+        chat: await this.withChatMetadata(fresh.chat, ashtray),
         data: [],
-        nextCursor: null,
+        nextCursor: nullable(),
         ...(ashtray && { ashtray }),
       };
     }
@@ -91,36 +117,48 @@ class ChatHistory {
       this.listTurns(threadId, cursor),
       this.options.settings.ashtray?.read(threadId),
     ]);
-    let ashtray = stored;
-    const pending = this.options.draftSaves.get(threadId);
-    if (pending) {
-      ashtray = await pending;
-    } else if (
-      !hasText(cursor) &&
-      hasText(ashtray?.clientId) &&
-      !ashtray.draft &&
-      !hasText(ashtray.error) &&
-      !inProgress(this.options.conversation.findGeneration(threadId)?.[1])
-    ) {
-      const { clientId } = ashtray;
-      const turn = data.find((item) => matchesClient(item, clientId));
-      if (turn?.status === "completed") {
-        ashtray = await this.options.completeDraft(threadId, ashtray, finalDraftText(turn.items));
-      }
-    }
+    const ashtray = await this.resolveDraft({ cursor, data, stored, threadId });
     return {
-      chat: await this.withPermissions(summarize(thread, Boolean(ashtray)), ashtray),
+      chat: await this.withChatMetadata(summarize(thread, Boolean(ashtray)), ashtray),
       data: data.toReversed().map((turn) => displayTurn(turn, ashtray)),
       nextCursor,
       ...(ashtray && { ashtray }),
     };
   }
 
-  public async renameChat({ threadId, name }: Params<"renameChat">): Promise<void> {
-    const title = name.trim();
-    if (!title) {
-      throw new Error("Enter a chat name.");
+  private async resolveDraft({
+    cursor,
+    data,
+    stored,
+    threadId,
+  }: {
+    readonly cursor?: string;
+    readonly data: readonly Turn[];
+    readonly stored: DeepReadonly<AshtrayChat> | null | undefined;
+    readonly threadId: string;
+  }): Promise<AshtrayChat | null | undefined> {
+    const pending = this.options.draftSaves.get(threadId);
+    if (pending) {
+      return pending;
     }
+    if (
+      !hasText(cursor) &&
+      hasText(stored?.clientId) &&
+      !stored.draft &&
+      !hasText(stored.error) &&
+      !inProgress(this.options.conversation.findGeneration(threadId)?.[1])
+    ) {
+      const { clientId } = stored;
+      const turn = data.find((item) => matchesClient(item, clientId));
+      if (turn?.status === "completed") {
+        return this.options.completeDraft(threadId, stored, finalDraftText(turn.items));
+      }
+    }
+    return stored;
+  }
+
+  public async renameChat({ threadId, name }: Params<"renameChat">): Promise<void> {
+    const title = chatTitle(name);
     await this.options.transport.request("thread/name/set", { name: title, threadId });
     const fresh = this.options.conversation.fresh.get(threadId);
     if (fresh) {
@@ -137,11 +175,10 @@ class ChatHistory {
     if (await this.options.settings.ashtray?.read(threadId)) {
       throw new Error("Start a new chat to make another Ashtray draft.");
     }
-    const { thread: parent } = await this.options.transport.request("thread/read", { threadId });
-    const folder = hasText(parent.projectId) ? await this.options.projects.requireFolder(parent.projectId) : undefined;
+    const folder = await this.parentFolder(threadId);
     const previous = await this.previousTurn(threadId, beforeTurnId);
     if (!previous) {
-      return { threadId: await this.startEmpty(undefined, false, folder) };
+      return { threadId: await this.startEmpty({ folder }) };
     }
     const { thread, cwd } = await this.options.transport.request("thread/fork", {
       approvalPolicy: "never",
@@ -152,12 +189,7 @@ class ChatHistory {
       sandbox: "read-only",
       threadId,
     });
-    if (folder) {
-      verifyProjectCwd(cwd, folder);
-      if (thread.projectId !== folder.id) {
-        throw new Error("Codex did not copy the project to the new chat.");
-      }
-    }
+    verifyFolder({ cwd, projectId: thread.projectId }, folder, "Codex did not copy the project to the new chat.");
     this.options.conversation.historyChanged(thread.id);
     return { threadId: thread.id };
   }
@@ -170,58 +202,71 @@ class ChatHistory {
     if (thread.historyMode !== "paginated") {
       throw new Error("This saved chat does not support removing later turns.");
     }
-    await this.resumeIdle(threadId, hasText(thread.projectId) ? undefined : this.options.settings.cwd);
+    await this.resumeIdle(threadId, defaultCwd(thread.projectId, this.options.settings.cwd));
     await this.options.transport.request("thread/revert", { beforeTurnId, threadId });
     this.options.conversation.removeGeneration(threadId);
     this.options.conversation.historyChanged(threadId);
   }
 
-  public async removeOrRestore(
-    method: "thread/archive" | "thread/unarchive" | "thread/delete",
-    threadId: string,
-  ): Promise<void> {
-    await this.options.transport.request(method, { threadId });
-    if (method === "thread/delete") {
-      this.options.clearRevision(threadId);
-      await Promise.allSettled([
-        this.options.settings.ashtray?.remove?.(threadId),
-        this.options.settings.chatPermissions?.remove(threadId),
-        this.options.settings.managedCi?.remove(threadId),
-      ]);
-    }
+  public async deleteChat(threadId: string): Promise<void> {
+    await this.options.transport.request("thread/delete", { threadId });
+    this.options.clearRevision(threadId);
+    await Promise.allSettled([
+      this.options.settings.ashtray?.remove?.(threadId),
+      this.options.settings.chatPermissions?.remove(threadId),
+      this.options.settings.managedCi?.remove(threadId),
+    ]);
     this.options.conversation.fresh.delete(threadId);
-    if (method !== "thread/unarchive") {
-      this.options.conversation.removeGeneration(threadId);
-    }
+    this.options.ashtrayApprovals.forget(threadId);
+    this.options.conversation.removeGeneration(threadId);
     this.options.conversation.historyChanged(threadId);
   }
 
-  private async withPermissions(chat: DeepReadonly<ChatSummary>, ashtray: DeepReadonly<AshtrayChat | null | undefined>): Promise<ChatSummary> {
-    const permissions = ashtray ? ashtray.permissions : await this.options.settings.chatPermissions?.read(chat.id);
-    if (permissions) { return { ...chat, permissions }; } return chat;
+  private async withChatMetadata(
+    chat: DeepReadonly<ChatSummary>,
+    ashtray: DeepReadonly<AshtrayChat | null | undefined>,
+  ): Promise<ChatSummary> {
+    if (ashtray) {
+      const approved = await this.options.ashtrayApprovals.isApproved(chat.id, ashtray);
+      return { ...chat, ...(ashtray.permissions && { permissions: ashtray.permissions }), approved };
+    }
+    const permissions = await this.options.settings.chatPermissions?.read(chat.id);
+    if (permissions) {
+      return { ...chat, permissions };
+    }
+    return chat;
   }
 
-  public async startEmpty(model?: string, ashtray = false, folder?: DeepReadonly<ProjectFolder>): Promise<string> {
+  private async parentFolder(threadId: string): Promise<ProjectFolder | undefined> {
+    const {
+      thread: { projectId },
+    } = await this.options.transport.request("thread/read", { threadId });
+    if (hasText(projectId)) {
+      return this.options.projects.requireFolder(projectId);
+    }
+    return optional();
+  }
+
+  public async startEmpty({
+    model,
+    ashtray = false,
+    folder,
+  }: DeepReadonly<{ model?: string; ashtray?: boolean; folder?: ProjectFolder }>): Promise<string> {
     const { thread, cwd } = await this.options.transport.request("thread/start", {
       approvalPolicy: "never",
       cwd: folder?.path ?? this.options.settings.cwd,
-      developerInstructions: ashtray ? ashtrayDeveloperInstructions : undefined,
+      ...(ashtray && { developerInstructions: ashtrayDeveloperInstructions }),
       ephemeral: false,
       model,
       projectId: folder?.id,
       sandbox: "read-only",
     });
-    if (folder) {
-      verifyProjectCwd(cwd, folder);
-      if (thread.projectId !== folder.id) {
-        throw new Error("Codex could not assign the new chat to the project.");
-      }
-    }
+    verifyFolder({ cwd, projectId: thread.projectId }, folder, "Codex could not assign the new chat to the project.");
     this.options.conversation.fresh.set(thread.id, { chat: summarize(thread, ashtray), cwd });
     return thread.id;
   }
 
-  public async resumeIdle(threadId: string, cwd: string | undefined, drafting = false): Promise<FreshChat> {
+  public async resumeIdle(threadId: string, cwd?: string, drafting = false): Promise<FreshChat> {
     const {
       thread,
       cwd: effectiveCwd,
@@ -230,7 +275,7 @@ class ChatHistory {
     } = await this.options.transport.request("thread/resume", {
       approvalPolicy: "never",
       cwd,
-      developerInstructions: drafting ? ashtrayDeveloperInstructions : undefined,
+      ...(drafting && { developerInstructions: ashtrayDeveloperInstructions }),
       excludeTurns: true,
       sandbox: "read-only",
       threadId,
@@ -239,55 +284,6 @@ class ChatHistory {
       throw new Error("This chat already has an active turn.");
     }
     return { chat: { ...summarize(thread), model, reasoningEffort }, cwd: effectiveCwd };
-  }
-
-  public async listTurns(threadId: string, cursor?: string): Promise<ThreadTurnsListResponse> {
-    return this.options.transport.request("thread/turns/list", {
-      cursor,
-      itemsView: "full",
-      limit: PAGE_SIZE,
-      sortDirection: "desc",
-      threadId,
-    });
-  }
-
-  public async completedDraftTurn(threadId: string, clientId: string): Promise<Turn | undefined> {
-    const turn = await this.findClientTurn(threadId, clientId);
-    if (turn?.status === "completed") { return turn; } return undefined;
-  }
-
-  public async findClientTurn(threadId: string, clientId: string): Promise<Turn | undefined> {
-    for await (const data of this.turnPages(threadId)) {
-      const turn = data.find((candidate) => matchesClient(candidate, clientId));
-      if (turn) {
-        return turn;
-      }
-    }
-  }
-
-  private turnPages(threadId: string): AsyncGenerator<readonly Turn[]> {
-    return pages( async (cursor) => this.listTurns(threadId, cursor), "history");
-  }
-
-  private async previousTurn(threadId: string, beforeTurnId: string): Promise<Turn | undefined> {
-    let found = false;
-    for await (const data of this.turnPages(threadId)) {
-      for (const turn of data) {
-        if (found) {
-          return turn;
-        }
-        if (turn.id === beforeTurnId) {
-          if (turn.status === "inProgress") {
-            throw new Error("Wait for the selected turn to finish.");
-          }
-          found = true;
-        }
-      }
-    }
-    if (!found) {
-      throw new Error("The selected turn is no longer in this chat.");
-    }
-    return undefined;
   }
 }
 

@@ -8,7 +8,7 @@ import { useCiAction } from "./use-ci-action";
 
 const hashLength = 64;
 const working = "Working…";
-const CiActionButtons = ({ run, act }: { readonly run: ManagedCiSummary; readonly act: CiActionHandler }): React.ReactNode => {
+const CiActionButtons = ({ run, act }: { readonly run: ManagedCiSummary; readonly act: CiActionHandler; }): React.ReactNode => {
   const state = useCiAction(run, act);
   const { confirmation, onBack, onConfirm, pending, request, setRevision } = state;
   const select = React.useCallback((event: React.MouseEvent<HTMLButtonElement>) => {

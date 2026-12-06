@@ -1,6 +1,7 @@
 import type { AppState, ModelOption } from "#src/shared/rpc";
-import { CodexTransport, isObject } from "./transport";
+import type { CodexTransport } from "./transport";
 import { hasText } from "#src/shared/text";
+import { isObject } from "./rpc-requests";
 import { pages } from "./pages";
 
 const PAGE_SIZE = 25;
@@ -16,37 +17,45 @@ class CodexAccount {
   private loginId?: string;
   private readonly options: AccountOptions;
 
-  public constructor(options: AccountOptions) { this.options = options; }
+  public constructor(options: AccountOptions) {
+    this.options = options;
+  }
 
-  public disconnect(): void { delete this.loginId; }
+  public disconnect(): void {
+    delete this.loginId;
+  }
   public async login(): Promise<void> {
-      if (hasText(this.loginId) || this.options.state().account === "signedIn") {
-        return;
+    if (hasText(this.loginId) || this.options.state().account === "signedIn") {
+      return;
+    }
+    const result = await this.options.transport.request("account/login/start", { type: "chatgpt" });
+    if (!isObject(result) || result.type !== "chatgpt" || typeof result.loginId !== "string" || !result.loginId) {
+      throw new Error("Codex returned an invalid ChatGPT sign-in response.");
+    }
+    this.loginId = result.loginId;
+    this.publish("signingIn");
+    await this.openBrowser(result.authUrl);
+  }
+
+  private async openBrowser(authUrl: unknown): Promise<void> {
+    try {
+      if (typeof authUrl !== "string" || new URL(authUrl).protocol !== "https:") {
+        throw new Error("Codex returned an invalid sign-in URL.");
       }
-      const result = await this.options.transport.request("account/login/start", { type: "chatgpt" });
-      if (!isObject(result) || result.type !== "chatgpt" || typeof result.loginId !== "string" || !result.loginId) {
-        throw new Error("Codex returned an invalid ChatGPT sign-in response.");
-      }
-      this.loginId = result.loginId;
-      this.options.update({ account: "signingIn", error: null });
-      try {
-        if (typeof result.authUrl !== "string" || new URL(result.authUrl).protocol !== "https:") {
-          throw new Error("Codex returned an invalid sign-in URL.");
-        }
-        this.options.openSignInUrl(result.authUrl);
-      } catch {
-        await this.cancelPendingLogin().catch(() => {
-          // Preserve the browser launch error if cancellation also fails.
-        });
-        throw new Error("Could not open your browser for ChatGPT sign-in.");
-      }
+      this.options.openSignInUrl(authUrl);
+    } catch {
+      await this.cancelPendingLogin().catch(() => {
+        // Preserve the browser launch error if cancellation also fails.
+      });
+      throw new Error("Could not open your browser for ChatGPT sign-in.");
+    }
   }
 
   public async logout(): Promise<AppState> {
-      await this.options.transport.request("account/logout");
-      delete this.loginId;
-      this.options.update({ account: await this.readAccount(), error: null });
-      return this.options.state();
+    await this.options.transport.request("account/logout");
+    delete this.loginId;
+    this.publish(await this.readAccount());
+    return this.options.state();
   }
 
   public async listModels(): Promise<ModelOption[]> {
@@ -55,7 +64,7 @@ class CodexAccount {
     }
     const models: ModelOption[] = [];
     const catalog = pages(
-       async (cursor) =>
+      async (cursor) =>
         this.options.transport.request("model/list", {
           cursor,
           includeHidden: false,
@@ -70,7 +79,9 @@ class CodexAccount {
           displayName,
           isDefault,
           model,
-          supportedReasoningEfforts: (supportedReasoningEfforts ?? []).map((option: { readonly reasoningEffort: string }) => option.reasoningEffort),
+          supportedReasoningEfforts: (supportedReasoningEfforts ?? []).map(
+            (option: { readonly reasoningEffort: string }) => option.reasoningEffort,
+          ),
         });
       }
     }
@@ -79,7 +90,10 @@ class CodexAccount {
 
   private async readAccount(): Promise<"signedIn" | "signedOut"> {
     const { account } = await this.options.transport.request("account/read", {});
-    if (account?.type === "chatgpt") { return "signedIn"; } return "signedOut";
+    if (account?.type === "chatgpt") {
+      return "signedIn";
+    }
+    return "signedOut";
   }
 
   public async refreshAccount(): Promise<void> {
@@ -101,21 +115,30 @@ class CodexAccount {
     } finally {
       const account = await this.readAccount().catch(() => "unknown" as const);
       if (this.options.state().connection === "ready") {
-        this.options.update({ account, error: null });
+        this.publish(account);
       }
     }
   }
 
   private async finishLogin(loginId: string, success: boolean): Promise<void> {
-    const account = success ? await this.readAccount().catch(() => "unknown" as const) : "signedOut";
+    let account: AppState["account"] = "signedOut";
+    if (success) {
+      account = await this.readAccount().catch(() => "unknown" as const);
+    }
     if (this.loginId !== loginId) {
       return;
     }
     delete this.loginId;
-    this.options.update({
-      account,
-      error: account === "signedIn" ? null : "ChatGPT sign-in did not complete. Try again.",
-    });
+    if (account === "signedIn") {
+      this.publish(account);
+    } else {
+      this.publish(account, "ChatGPT sign-in did not complete. Try again.");
+    }
+  }
+
+  // oxlint-disable-next-line unicorn/no-null -- AppState.error is null when an operation clears the displayed error.
+  private publish(account: AppState["account"], error: string | null = null): void {
+    this.options.update({ account, error });
   }
 
   public notifyAccount(method: string, params: Readonly<Record<string, unknown>>): boolean {
@@ -135,7 +158,6 @@ class CodexAccount {
     }
     return false;
   }
-
 
   private async refreshInBackground(): Promise<void> {
     try {

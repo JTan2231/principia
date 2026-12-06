@@ -25,8 +25,8 @@ const jobFields = (job: DeepReadonly<ManagedCiJob>, fallback?: string): CiField[
 const JobDetails = ({ job, fallbackCommit }: {
   readonly job: DeepReadonly<ManagedCiJob>; readonly fallbackCommit?: string;
 }): React.ReactNode => <>
-  <CiFields fields={jobFields(job, fallbackCommit)} />
-  {hasText(job.detail) && <p>{job.detail}</p>}
-</>;
+    <CiFields fields={jobFields(job, fallbackCommit)} />
+    {hasText(job.detail) && <p>{job.detail}</p>}
+  </>;
 
 export { JobDetails };

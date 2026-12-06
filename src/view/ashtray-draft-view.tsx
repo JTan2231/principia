@@ -18,9 +18,9 @@ const AshtrayDraftView = ({ draft, openLink, review, children }: {
   readonly openLink: (url: string) => void;
   readonly review?: DraftReview;
   readonly children?: React.ReactNode;
-}) : React.ReactNode  => {
+}): React.ReactNode => {
   const titleId = React.useId();
-const { layers, layerTabs, systems } = React.useMemo(() => {
+  const { layers, layerTabs, systems } = React.useMemo(() => {
     const sortedLayers = draft.layers.toSorted();
     return {
       layerTabs: sortedLayers.map(name => ({ label: name, value: name })),
@@ -28,18 +28,18 @@ const { layers, layerTabs, systems } = React.useMemo(() => {
       systems: draft.systems.toSorted(),
     };
   }, [draft.layers, draft.systems]);
-const [selectedLayer, setSelectedLayer] = React.useState<string>();
-const [selectedOperations, setSelectedOperations] = React.useState<ReadonlyMap<string, Operation>>(new Map());
-const layer = selectedLayer ?? layers.find(name => draft.changes.some(change => change.layer === name)) ?? layers[0];
-const { categories, changes, operation } = React.useMemo(() => {
+  const [selectedLayer, setSelectedLayer] = React.useState<string>();
+  const [selectedOperations, setSelectedOperations] = React.useState<ReadonlyMap<string, Operation>>(new Map());
+  const layer = selectedLayer ?? layers.find(name => draft.changes.some(change => change.layer === name)) ?? layers[0];
+  const { categories, changes, operation } = React.useMemo(() => {
     const layerChanges = draft.changes.filter(change => change.layer === layer);
-const tabs = operations.map(({ label, value }) => ({
+    const tabs = operations.map(({ label, value }) => ({
       count: layerChanges.filter(change => change.kind === value).length, label, value,
     }));
-const selected = selectedOperations.get(layer) ?? tabs.find((category: { readonly count: number }) => category.count > 0)?.value ?? "addition";
+    const selected = selectedOperations.get(layer) ?? tabs.find((category: { readonly count: number; }) => category.count > 0)?.value ?? "addition";
     return { categories: tabs, changes: layerChanges.filter(change => change.kind === selected), operation: selected };
   }, [draft.changes, layer, selectedOperations]);
-const selectOperation = React.useCallback((next: Operation) => {
+  const selectOperation = React.useCallback((next: Operation) => {
     setSelectedOperations(previous => new Map(previous).set(layer, next));
   }, [layer]);
 

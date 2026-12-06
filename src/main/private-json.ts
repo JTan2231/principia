@@ -1,4 +1,5 @@
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
+import type { DeepReadonly } from "#src/shared/readonly";
 import nodePath from "node:path";
 
 const isJsonObject = (value: unknown): value is Record<string, unknown> =>
@@ -22,18 +23,19 @@ interface JsonWrites {
   readonly write: (value: unknown) => Promise<void>;
 }
 
+const settle = async (pending: DeepReadonly<PromiseLike<void>>): Promise<void> => {
+  try {
+    await pending;
+  } catch {
+    /* The caller receives the write failure. New writes can proceed. */
+  }
+};
+
 const serializeJsonWrites = (path: string): JsonWrites => {
   let tail = Promise.resolve();
-  const writeAfter = async (previous: Promise<void>, value: unknown): Promise<void> => {
+  const writeAfter = async (previous: DeepReadonly<PromiseLike<void>>, value: unknown): Promise<void> => {
     await previous;
     await writePrivateJson(path, value);
-  };
-  const settle = async (pending: Promise<void>): Promise<void> => {
-    try {
-      await pending;
-    } catch {
-      /* The caller receives the write failure. New writes can proceed. */
-    }
   };
   return {
     flush: async (): Promise<void> => tail,

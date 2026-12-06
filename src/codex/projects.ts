@@ -9,14 +9,19 @@ import pathTools from "node:path";
 type Project = DeepReadonly<ProjectPayload>;
 
 const PAGE_SIZE = 25;
+const REQUIRED_ROOTS = 1;
 
 const projectFolder = (project: Project): ProjectFolder | undefined => {
   const root = project.roots.at(0);
-  if (project.roots.length === 1 && root && pathTools.isAbsolute(root.path)) {
+  if (project.roots.length === REQUIRED_ROOTS && root && pathTools.isAbsolute(root.path)) {
     return { id: project.id, name: project.name, path: root.path };
   }
+  // oxlint-disable-next-line eslint/no-undefined -- A project without one local root has no folder mapping.
   return undefined;
 };
+
+const unavailableFolder = (path: string): Error =>
+  new Error(`Project folder unavailable: ${path}. Restore access to the folder and try again.`);
 
 const resolveDirectory = async (path: string): Promise<string> => {
   try {
@@ -34,10 +39,6 @@ const resolveDirectory = async (path: string): Promise<string> => {
     throw unavailableFolder(path);
   }
 };
-
-const unavailableFolder = (path: string): Error => 
-  new Error(`Project folder unavailable: ${path}. Restore access to the folder and try again.`)
-;
 
 const verifyProjectCwd = (actual: string, folder: DeepReadonly<ProjectFolder>): void => {
   if (actual !== folder.path) {
@@ -61,7 +62,7 @@ class CodexProjects {
   public async listProjects(): Promise<ProjectFolder[]> {
     const projects: ProjectFolder[] = [];
     const catalog = pages(
-       async (cursor) => this.transport.request("project/list", { cursor, limit: PAGE_SIZE }),
+      async (cursor) => this.transport.request("project/list", { cursor, limit: PAGE_SIZE }),
       "project catalog",
     );
     for await (const data of catalog) {
@@ -77,7 +78,8 @@ class CodexProjects {
 
   public async addProjectFolder(path: string): Promise<ProjectFolder> {
     const directory = await resolveDirectory(path);
-    const existing = (await this.listProjects()).find((project: Readonly<ProjectFolder>) => project.path === directory);
+    const projects = await this.listProjects();
+    const existing = projects.find((project: Readonly<ProjectFolder>) => project.path === directory);
     if (existing) {
       return existing;
     }

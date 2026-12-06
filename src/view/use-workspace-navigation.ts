@@ -1,10 +1,8 @@
-import type { ChatSummary, NewChatDefaults } from "./snapshots";
-import { hasText } from "#src/shared/text";
+import type { ActivityMessage, NewChatDefaults } from "./snapshots";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { useWorkspaceConnection } from "./use-workspace-connection";
-
-const followThresholdPixels = 72;
-const maximumComposerHeight = 176;
+import type { LateActivity } from "./conversation";
+import { upsertLateActivity } from "./conversation";
+import { useNavigation } from "./use-navigation";
 
 interface WorkspaceViewportResult {
   readonly composer: React.RefObject<HTMLTextAreaElement | null>;
@@ -26,167 +24,142 @@ interface ChatMenuResult {
   readonly showMenu: boolean;
 }
 
-interface WorkspaceNavigationResult {
-  readonly archived: boolean;
-  readonly changeHistory: (value: boolean) => void;
-  readonly draftKey: string;
-  readonly draftSubmission: DraftSubmission | null;
-  readonly isCurrentSubmission: (clientId: string) => boolean;
+type WorkspaceNavigationResult = ReturnType<typeof useNavigation> & {
+  readonly lateActivity: LateActivity;
   readonly menu: ReturnType<typeof useChatMenu>;
-  readonly newChat: (folderId?: string, recovery?: NewChatDefaults) => void;
-  readonly newProjectId: string | undefined;
-  readonly recordDraftSubmission: (submission: DraftSubmission | null) => void;
-  readonly recoveredOptions: NewChatDefaults | undefined;
-  readonly selectChat: (next: SelectedChat | null, nextProjectId?: string, recovery?: NewChatDefaults) => void;
-  readonly selected: SelectedChat | null;
+  readonly newChat: (folderId?: string | null, recovery?: NewChatDefaults) => void;
+  readonly recordLateActivity: (turnId: string, message: ActivityMessage) => void;
   readonly selectedId: string | undefined;
-  readonly setArchived: React.Dispatch<React.SetStateAction<boolean>>;
-  readonly setRecoveredOptions: React.Dispatch<React.SetStateAction<NewChatDefaults | undefined>>;
   readonly setSidebarOpen: React.Dispatch<React.SetStateAction<boolean>>;
   readonly sidebarOpen: boolean;
-}
-
-interface SelectedChat { readonly id: string; readonly archived: boolean; readonly summary?: ChatSummary; readonly projectId?: string | null }
-
-interface DraftSubmission { readonly clientId: string; readonly projectId?: string; readonly pending: boolean }
-
-const newDraftKey = (projectId?: string | null) : string => {
-  if (hasText(projectId)) { return `project:${projectId}`; }
-return "";
 };
 
-const useWorkspaceViewport = ()  : WorkspaceViewportResult => {
+const followThresholdPixels = 72;
+const maximumComposerHeight = 176;
+
+const useComposerSize = (): Pick<WorkspaceViewportResult, "composer" | "sizeComposer"> => {
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const sizeComposer = useCallback(() => {
+    const el = composer.current;
+    if (!el) { return; }
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, maximumComposerHeight)}px`;
+  }, []);
+
+  return { composer, sizeComposer };
+};
+
+const useFollowScroll = (): Pick<WorkspaceViewportResult, "follow" | "following" | "transcript" | "jumpToLatest" | "updateFollowing"> & { readonly scrollToBottom: React.RefObject<boolean>; } => {
   const [following, setFollowing] = useState(true);
-const composer = useRef<HTMLTextAreaElement>(null);
-const transcript = useRef<HTMLDivElement>(null);
-const scrollToBottom = useRef(true);
-const earlierPosition = useRef<{ readonly top: number; readonly height: number } | undefined>(undefined);
-const follow = useCallback(() => {
+  const transcript = useRef<HTMLDivElement>(null);
+  const scrollToBottom = useRef(true);
+
+  const follow = useCallback(() => {
     scrollToBottom.current = true;
     setFollowing(true);
   }, []);
-const resetViewport = useCallback(() => {
-    earlierPosition.current = undefined;
-    follow();
-  }, [follow]);
 
-  const updateFollowing = () : void => {
+  const updateFollowing = (): void => {
     const el = transcript.current;
-    if (!el) {return;}
+    if (!el) { return; }
     scrollToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < followThresholdPixels;
     setFollowing(scrollToBottom.current);
   };
 
-  const jumpToLatest = () : void => {
+  const jumpToLatest = (): void => {
     scrollToBottom.current = true;
     setFollowing(true);
-    if (transcript.current) {transcript.current.scrollTop = transcript.current.scrollHeight;}
+    if (transcript.current) { transcript.current.scrollTop = transcript.current.scrollHeight; }
   };
 
-  const rememberPosition = () : boolean => {
+  return { follow, following, jumpToLatest, scrollToBottom, transcript, updateFollowing };
+};
+const useWorkspaceViewport = (): WorkspaceViewportResult => {
+  const { transcript, scrollToBottom, follow, following, jumpToLatest, updateFollowing } = useFollowScroll();
+  const earlierPosition = useRef<{ readonly top: number; readonly height: number; } | false>(false);
+  const resetViewport = useCallback(() => {
+    earlierPosition.current = false;
+    follow();
+  }, [follow]);
+
+  const rememberPosition = (): boolean => {
     const el = transcript.current;
-    if (!el) {return false;}
+    if (!el) { return false; }
     earlierPosition.current = { height: el.scrollHeight, top: el.scrollTop };
     return true;
   };
 
-  const sizeComposer = useCallback(() => {
-    const el = composer.current;
-    if (!el) {return;}
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, maximumComposerHeight)}px`;
-  }, []);
-const restorePosition = useCallback((busy: boolean) => {
+  const restorePosition = useCallback((busy: boolean) => {
     const el = transcript.current;
-    if (!el) {return;}
+    if (!el) { return; }
     const earlier = earlierPosition.current;
-    if (earlier && !busy) {
-      el.scrollTop = earlier.top + el.scrollHeight - earlier.height;
-      earlierPosition.current = undefined;
-    } else if (!earlier && scrollToBottom.current) {
-      el.scrollTop = el.scrollHeight;
+    if (earlier !== false && !busy) {
+      el.scrollTo({ top: earlier.top + el.scrollHeight - earlier.height });
+      earlierPosition.current = false;
+    } else if (earlier === false && scrollToBottom.current) {
+      el.scrollTo({ top: el.scrollHeight });
     }
-  }, []);
+  }, [scrollToBottom, transcript]);
 
-  return { composer, follow, following, jumpToLatest, rememberPosition, resetViewport, restorePosition, sizeComposer, transcript, updateFollowing };
+  return { ...useComposerSize(), follow, following, jumpToLatest, rememberPosition, resetViewport, restorePosition, transcript, updateFollowing };
 };
 
-const useChatMenu = ()  : ChatMenuResult => {
+const useChatMenu = (): ChatMenuResult => {
   const [showMenu, setShowMenu] = useState(false);
-const actions = useRef<HTMLDivElement>(null);
+  const actions = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const onPointerDown = (event: PointerEvent) : void => {
+    const onPointerDown = (event: { readonly target: unknown; }): void => {
       const { target } = event;
-      if (!(target instanceof globalThis.Node && actions.current?.contains(target) === true)) {setShowMenu(false);}
+      if (!(target instanceof globalThis.Node && actions.current?.contains(target) === true)) { setShowMenu(false); }
     };
-    const onEscape = (event: globalThis.KeyboardEvent) : void => {
-      if (event.key === "Escape") {setShowMenu(false);}
+    const onEscape = (event: Readonly<Pick<globalThis.KeyboardEvent, "key">>): void => {
+      if (event.key === "Escape") { setShowMenu(false); }
     };
     if (showMenu) {
       globalThis.document.addEventListener("pointerdown", onPointerDown);
       globalThis.document.addEventListener("keydown", onEscape);
     }
     return (): void => {
-      if (!showMenu) {return;}
+      if (!showMenu) { return; }
       globalThis.document.removeEventListener("pointerdown", onPointerDown);
       globalThis.document.removeEventListener("keydown", onEscape);
     };
   }, [showMenu]);
 
-  const hideMenu = useCallback(() =>{  setShowMenu(false); }, []);
+  const hideMenu = useCallback(() => { setShowMenu(false); }, []);
   return { actions, hideMenu, setShowMenu, showMenu };
 };
 
 const useWorkspaceNavigation = (
-  connection: ReturnType<typeof useWorkspaceConnection>,
-  viewport: ReturnType<typeof useWorkspaceViewport>,
-  setActionError: (error: string | null) => void,
-)  : WorkspaceNavigationResult => {
-  const { setCurrentSelection, clearLateActivity } = connection;
-const { composer, resetViewport } = viewport;
-const [archived, setArchived] = useState(false);
-const [selected, setSelected] = useState<SelectedChat | null>(null);
-const [recoveredOptions, setRecoveredOptions] = useState<NewChatDefaults>();
-const [newProjectId, setNewProjectId] = useState<string>();
-const [draftSubmission, setDraftSubmission] = useState<DraftSubmission | null>(null);
-const [sidebarOpen, setSidebarOpen] = useState(false);
-const currentDraftSubmission = useRef<string | null>(null);
-const recordDraftSubmission = useCallback((submission: DraftSubmission | null) => {
-    currentDraftSubmission.current = submission?.clientId ?? null;
-    setDraftSubmission(submission);
-  }, []);
-const isCurrentSubmission = useCallback((clientId: string) => currentDraftSubmission.current === clientId, []);
-const menu = useChatMenu();
-const { hideMenu } = menu;
-const selectChat = useCallback((next: SelectedChat | null, nextProjectId?: string, recovery?: NewChatDefaults) => {
-    setCurrentSelection(next?.id ?? newDraftKey(nextProjectId));
+  { composer, resetViewport }: ReturnType<typeof useWorkspaceViewport>,
+  setActionError: (error: string) => void,
+): WorkspaceNavigationResult => {
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [lateActivity, setLateActivity] = useState<LateActivity>(() => new Map());
+  const menu = useChatMenu();
+  const { hideMenu } = menu;
+  const resetView = useCallback(() => {
     resetViewport();
-    clearLateActivity();
-    setSelected(next);
-    setNewProjectId(nextProjectId);
-    setRecoveredOptions(recovery);
-    recordDraftSubmission(null);
+    setLateActivity(new Map());
     hideMenu();
     setSidebarOpen(false);
-    setActionError(null);
-  }, [clearLateActivity, hideMenu, recordDraftSubmission, resetViewport, setActionError, setCurrentSelection]);
+    setActionError("");
+  }, [hideMenu, resetViewport, setActionError]);
+  const navigation = useNavigation(resetView);
 
-  const newChat = (folderId?: string, recovery?: NewChatDefaults) : void => {
-    setArchived(false);
-    selectChat(null, folderId, recovery);
+  const recordLateActivity = useCallback((turnId: string, message: ActivityMessage) => {
+    setLateActivity(previous => upsertLateActivity(previous, turnId, message));
+  }, []);
+
+  const newChat = (folderId?: string | null, recovery?: NewChatDefaults): void => {
+    navigation.openComposer(folderId, recovery);
     globalThis.requestAnimationFrame(() => composer.current?.focus());
   };
 
-  const changeHistory = (value: boolean) : void => {
-    if (archived === value) {return;}
-    setArchived(value);
-    selectChat(null);
-  };
-
   return {
-    archived, changeHistory, draftKey: selected?.id ?? newDraftKey(newProjectId), draftSubmission, isCurrentSubmission, menu, newChat, newProjectId, recordDraftSubmission, recoveredOptions, selectChat, selected, selectedId: selected?.id, setArchived, setRecoveredOptions, setSidebarOpen, sidebarOpen,
+    ...navigation, lateActivity, menu, newChat, recordLateActivity, selectedId: navigation.selected?.id, setSidebarOpen, sidebarOpen,
   };
 };
 
-export { newDraftKey, useWorkspaceNavigation, useWorkspaceViewport, type SelectedChat };
+export { useWorkspaceNavigation, useWorkspaceViewport };

@@ -1,4 +1,3 @@
-import { savedChat } from "./saved-records";
 import { isMissingFile, writePrivateJson } from "./private-json";
 import { readFile, rm } from "node:fs/promises";
 import type { AshtrayChat } from "#src/shared/rpc";
@@ -6,6 +5,7 @@ import type { AshtrayStorage } from "#src/codex/ashtray";
 import type { DeepReadonly } from "#src/shared/readonly";
 import { createHash } from "node:crypto";
 import nodePath from "node:path";
+import { savedChat } from "./saved-records";
 
 const ashtrayChats = (dataDirectory: string): AshtrayStorage => {
   const directory = nodePath.join(dataDirectory, "ashtray-chats");
@@ -16,7 +16,9 @@ const ashtrayChats = (dataDirectory: string): AshtrayStorage => {
     async read(threadId: string): Promise<AshtrayChat | null> {
       try {
         const value: unknown = JSON.parse(await readFile(pathFor(threadId), "utf8"));
-        if (!savedChat(value)) {throw new Error("The saved Ashtray chat has an invalid format.");}
+        if (!savedChat(value)) {
+          throw new Error("The saved Ashtray chat has an invalid format.");
+        }
         return value;
       } catch (error) {
         if (isMissingFile(error)) {

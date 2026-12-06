@@ -7,10 +7,10 @@ const plugins = [remarkGfm];
 const elements = ["code", "del", "em", "strong", "img", "br"];
 const components: Components = {
   br: () => " ",
-  img: ({ alt }: { readonly alt?: string }) => alt,
+  img: ({ alt }: { readonly alt?: string; }) => alt,
 };
 
-const MarkdownPreviewContent = ({ text }: { readonly text: string }): React.ReactNode =>
+const MarkdownPreviewContent = ({ text }: { readonly text: string; }): React.ReactNode =>
   <ReactMarkdown remarkPlugins={plugins} allowedElements={elements}
     components={components} unwrapDisallowed>{text}</ReactMarkdown>;
 

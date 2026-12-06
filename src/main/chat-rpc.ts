@@ -1,4 +1,4 @@
-import type { RequestHandlers, RpcHost } from "./rpc-host";
+import type { Reply, RequestHandlers, RpcHost } from "./rpc-host";
 import {
   maxIdentifierLength,
   maxLabelLength,
@@ -7,7 +7,7 @@ import {
   text,
   validateApprovalDecision,
   validateCellComments,
-  validateChatType,
+  validateChatDefaults,
   validateCiScope,
   validatePage,
   validatePermissions,
@@ -17,49 +17,36 @@ import { isDefined } from "#src/shared/optional";
 
 const chatActions = (
   host: RpcHost,
-): RequestHandlers<
-  "archiveChat" | "branchChat" | "deleteChat" | "listChats" | "readChat" | "renameChat" | "restoreChat" | "revertChat" | "stop"
-> => ({
-  archiveChat: async (params) => {
-    validateThread(params);
-    return host.codex().archiveChat(params);
-  },
-  branchChat: async (params) => {
+): RequestHandlers<"branchChat" | "deleteChat" | "listChats" | "readChat" | "renameChat" | "revertChat" | "stop"> => ({
+  branchChat: async (params): Reply<"branchChat"> => {
     validateThread(params);
     text(params.beforeTurnId, "turn ID", maxIdentifierLength);
     return host.codex().branchChat(params);
   },
-  deleteChat: async (params) => {
+  deleteChat: async (params): Reply<"deleteChat"> => {
     validateThread(params);
     return host.codex().deleteChat(params);
   },
-  listChats: async (params) => {
-    if (typeof params.archived !== "boolean") {
-      throw new TypeError("Select a history list.");
-    }
+  listChats: async (params): Reply<"listChats"> => {
     validatePage(params.cursor);
     return host.codex().listChats(params);
   },
-  readChat: async (params) => {
+  readChat: async (params): Reply<"readChat"> => {
     validateThread(params);
     validatePage(params.cursor);
     return host.codex().readChat(params);
   },
-  renameChat: async (params) => {
+  renameChat: async (params): Reply<"renameChat"> => {
     validateThread(params);
     text(params.name, "chat name", maxLabelLength);
     return host.codex().renameChat({ name: params.name.trim(), threadId: params.threadId });
   },
-  restoreChat: async (params) => {
-    validateThread(params);
-    return host.codex().restoreChat(params);
-  },
-  revertChat: async (params) => {
+  revertChat: async (params): Reply<"revertChat"> => {
     validateThread(params);
     text(params.beforeTurnId, "turn ID", maxIdentifierLength);
     return host.codex().revertChat(params);
   },
-  stop: async (params) => {
+  stop: async (params): Reply<"stop"> => {
     validateThread(params);
     return host.codex().stop(params);
   },
@@ -70,7 +57,7 @@ const draftActions = (
 ): RequestHandlers<
   "approveAshtrayDraft" | "retryAshtrayRevisionSave" | "retryAshtraySave" | "reviseAshtrayDraft" | "stopAshtrayRevision"
 > => ({
-  approveAshtrayDraft: async (params) => {
+  approveAshtrayDraft: async (params): Reply<"approveAshtrayDraft"> => {
     validateThread(params);
     text(params.draftName, "draft name", maxSettingLength);
     validatePermissions(params.permissions);
@@ -80,25 +67,37 @@ const draftActions = (
     }
     return host.codex().approveAshtrayDraft(params);
   },
-  retryAshtrayRevisionSave: async (params) => {
+  retryAshtrayRevisionSave: async (params): Reply<"retryAshtrayRevisionSave"> => {
     validateThread(params);
     return host.codex().retryAshtrayRevisionSave(params);
   },
-  retryAshtraySave: async (params) => {
+  retryAshtraySave: async (params): Reply<"retryAshtraySave"> => {
     validateThread(params);
     return host.codex().retryAshtraySave(params);
   },
-  reviseAshtrayDraft: async (params) => {
+  reviseAshtrayDraft: async (params): Reply<"reviseAshtrayDraft"> => {
     validateThread(params);
     text(params.draftName, "draft name", maxSettingLength);
     validateCellComments(params.comments);
     return host.codex().reviseAshtrayDraft(params);
   },
-  stopAshtrayRevision: async (params) => {
+  stopAshtrayRevision: async (params): Reply<"stopAshtrayRevision"> => {
     validateThread(params);
     return host.codex().stopAshtrayRevision(params);
   },
 });
+
+const validateDestination = (params: { readonly projectId?: string; readonly threadId?: string }): void => {
+  if (isDefined(params.threadId)) {
+    validateThread({ threadId: params.threadId });
+  }
+  if (isDefined(params.projectId)) {
+    text(params.projectId, "project ID", maxIdentifierLength);
+    if (isDefined(params.threadId)) {
+      throw new Error("Choose a project when starting a new chat.");
+    }
+  }
+};
 
 const sessionActions = (
   host: RpcHost,
@@ -109,32 +108,17 @@ const sessionActions = (
   login: async () => host.codex().login(),
   logout: async () => host.codex().logout(),
   reconnect: async () => host.initService(),
-  respondToApproval: async (params) => {
+  respondToApproval: async (params): Reply<"respondToApproval"> => {
     text(params.id, "approval ID", maxIdentifierLength);
     validateApprovalDecision(params.decision);
     return host.codex().respondToApproval(params);
   },
-  send: async (params) => {
+  send: async (params): Reply<"send"> => {
     if (isDefined(params.clientId)) {
       text(params.clientId, "message ID", maxIdentifierLength);
     }
-    if (isDefined(params.threadId)) {
-      validateThread({ threadId: params.threadId });
-    }
-    if (isDefined(params.projectId)) {
-      text(params.projectId, "project ID", maxIdentifierLength);
-      if (isDefined(params.threadId)) {
-        throw new Error("Choose a project when starting a new chat.");
-      }
-    }
-    if (isDefined(params.model)) {
-      text(params.model, "model", maxLabelLength);
-    }
-    if (isDefined(params.effort)) {
-      text(params.effort, "reasoning effort", maxSettingLength);
-    }
-    validatePermissions(params.permissions);
-    validateChatType(params.type);
+    validateDestination(params);
+    validateChatDefaults(params);
     text(params.text, "message", maxMessageLength);
     return host.codex().send(params);
   },
