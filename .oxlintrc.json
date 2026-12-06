@@ -32,11 +32,111 @@
   "globals": {
     "Bun": "readonly"
   },
+  "rules": {
+    // Independent declarations preserve initialization order when names sort differently.
+    "eslint/one-var": ["error", "never"],
+    // Synchronous RPC and React listeners detach operations that handle their own errors.
+    "eslint/no-void": ["error", { "allowAsStatement": true }],
+    // explicit-length-check requires comparison with zero. Tuple and array indices select elements.
+    "eslint/no-magic-numbers": ["error", { "ignore": [0], "ignoreArrayIndexes": true, "ignoreTypeIndexes": true }],
+    // Type-only imports are erased. Keep runtime imports unique.
+    "eslint/no-duplicate-imports": ["error", { "allowSeparateTypeImports": true }]
+  },
   "overrides": [
+    {
+      // Bun runs these two ESM entry points directly. The promise rules require await here.
+      "files": ["scripts/prepare-codex.ts", "scripts/verify-pin.ts"],
+      "rules": { "node/no-top-level-await": "off" }
+    },
+    {
+      // Codex App Server owns these generated declarations and their import paths.
+      "files": ["src/codex/generated/**/*.ts"],
+      "rules": {
+        "eslint/no-inline-comments": "off",
+        "eslint/no-magic-numbers": "off",
+        "eslint/sort-imports": "off",
+        "import/max-dependencies": "off",
+        "import/no-named-export": "off",
+        "import/no-relative-parent-imports": "off",
+        "typescript/array-type": "off",
+        "typescript/consistent-indexed-object-style": "off",
+        "typescript/consistent-type-definitions": "off",
+        "typescript/no-duplicate-type-constituents": "off",
+        "typescript/no-redundant-type-constituents": "off",
+        "unicorn/filename-case": ["error", { "cases": { "pascalCase": true } }]
+      }
+    },
+    {
+      // The application shares named ESM exports across its typed process boundary.
+      // The companion rules prohibit default and CommonJS exports.
+      "files": ["src/**/*.ts", "src/**/*.tsx"],
+      "rules": {
+        "import/no-named-export": "off",
+        "import/prefer-default-export": "off",
+        // Type-aware prefer-optional-chain requires this syntax for guarded access.
+        "oxc/no-optional-chaining": "off",
+        // prefer-object-spread requires spread for immutable copies of open records.
+        "oxc/no-rest-spread-properties": "off"
+      }
+    },
+    {
+      // Promise-returning application and packaging functions must use async.
+      "files": ["src/main/**", "src/codex/*.ts", "src/view/**", "scripts/*.ts"],
+      "rules": {
+        "oxc/no-async-await": "off",
+        // The TypeScript require-await rule recognizes returned promises in forwarding methods.
+        "eslint/require-await": "off"
+      }
+    },
+    {
+      // TS cannot recursively map these generated JSON unions to readonly types.
+      "files": ["src/codex/*.ts"],
+      "rules": {
+        "typescript/prefer-readonly-parameter-types": ["error", { "allow": [
+          // These three objects own mutable progress, cancellation, or pending replies.
+          { "from": "file", "name": "RevisionAttempt", "path": "src/codex/ashtray-revisions.ts" },
+          { "from": "file", "name": "Submission", "path": "src/codex/service-types.ts" },
+          { "from": "file", "name": "Connection", "path": "src/codex/transport.ts" },
+          { "from": "file", "name": "Thread", "path": "src/codex/generated/v2/Thread.ts" },
+          { "from": "file", "name": "Turn", "path": "src/codex/generated/v2/Turn.ts" },
+          { "from": "file", "name": "ThreadItem", "path": "src/codex/generated/v2/ThreadItem.ts" }
+        ] }]
+      }
+    },
+    {
+      // Attempts are updated in place under the job lock during each transition.
+      "files": ["src/main/managed-*.ts"],
+      "rules": {
+        "typescript/prefer-readonly-parameter-types": ["error", { "allow": [
+          { "from": "file", "name": "Attempt", "path": "src/main/managed-attempt.ts" }
+        ] }]
+      }
+    },
+    {
+      // These process boundaries import protocol declarations that are erased during compilation.
+      "files": ["src/codex/transport.ts", "src/main/index.ts", "src/main/managed-ci.ts", "src/main/managed-jobs.ts", "src/main/managed-worktree.ts"],
+      "rules": { "import/max-dependencies": ["error", { "ignoreTypeImports": true }] }
+    },
+    {
+      // The host and packaging scripts use Bun's Node-compatible system APIs.
+      "files": ["src/main/**", "src/codex/*.ts", "scripts/*.ts"],
+      "rules": {
+        "import/no-nodejs-modules": ["error", { "allow": ["node:child_process", "node:crypto", "node:fs", "node:fs/promises", "node:os", "node:path"] }]
+      }
+    },
     {
       "files": ["src/view/**"],
       "env": { "browser": true, "node": false },
-      "globals": { "Bun": "off" }
+      "globals": { "Bun": "off" },
+      "rules": {
+        // React owns events and renderable children (including recursive, thenable nodes).
+        "typescript/prefer-readonly-parameter-types": ["error", { "allow": [
+          { "from": "lib", "name": ["ReadonlyMap", "ReadonlySet"] },
+          { "from": "package", "package": "react", "name": ["ReactNode", "RefObject", "FocusEvent", "SyntheticEvent", "MouseEvent", "ChangeEvent", "KeyboardEvent", "SubmitEvent"] }
+        ] }],
+        "react/jsx-filename-extension": ["error", { "extensions": [".tsx"] }],
+        "react/function-component-definition": ["error", { "namedComponents": "arrow-function" }]
+      }
     }
   ]
 }

@@ -1,0 +1,118 @@
+import { BrowserView, Utils } from "electrobun/main";
+import type { RequestHandlers, RpcHost } from "./rpc-host";
+import { chatActions, draftActions, sessionActions } from "./chat-rpc";
+import { maxIdentifierLength, maxSettingLength, text, validateChatDefaults, validateThread } from "./rpc-validation";
+import { ASHTRAY_GUIDELINES_MAX_LENGTH } from "#src/shared/ashtray";
+import type { DesktopRPC } from "#src/shared/rpc";
+import { chatLinkUrl } from "#src/shared/chat-link";
+import { isDefined } from "#src/shared/optional";
+import { isJsonObject } from "./private-json";
+
+const ciActions = (host: RpcHost): RequestHandlers<"getManagedCiOptions" | "listManagedCi" | "managedCiAction"> => ({
+  getManagedCiOptions: async (params) => {
+    text(params.projectId, "project ID", maxIdentifierLength);
+    return host.managedCi.options(await host.codex().managedCiProjectPath(params.projectId));
+  },
+  listManagedCi: async () => host.managedCi.list(),
+  managedCiAction: async (params) => {
+    if (host.isClosing()) {
+      throw new Error("Principia is closing.");
+    }
+    validateThread(params);
+    text(params.clientId, "implementation attempt ID", maxIdentifierLength);
+    const { action, revision } = params;
+    switch (action) {
+      case "refresh":
+      case "submit":
+      case "recover":
+      case "merge":
+      case "retry":
+      case "cancel": {
+        if (isDefined(revision)) {
+          throw new Error("Only repair accepts a committed revision.");
+        }
+        break;
+      }
+      case "repair": {
+        text(revision, "repair commit", maxSettingLength);
+        if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(revision)) {
+          throw new Error("Enter the full repair commit SHA.");
+        }
+        break;
+      }
+      default: {
+        throw new Error("Select a CI action.");
+      }
+    }
+    return host.managedCi.action(params.threadId, params.clientId, action, revision);
+  },
+});
+
+const settingActions = (
+  host: RpcHost,
+): RequestHandlers<"getAshtrayGuidelines" | "getNewChatDefaults" | "setAshtrayGuidelines" | "setNewChatDefaults"> => ({
+  getAshtrayGuidelines: async () => host.guidelines.read(),
+  getNewChatDefaults: async () => host.defaults.read(),
+  setAshtrayGuidelines: async (params) => {
+    if (host.isClosing()) {
+      throw new Error("Principia is closing.");
+    }
+    if (!isJsonObject(params) || typeof params.guidelines !== "string" || params.guidelines.length > ASHTRAY_GUIDELINES_MAX_LENGTH) {
+      throw new Error("Use at most 65,536 characters for Ashtray guidelines.");
+    }
+    return host.guidelines.write(params.guidelines);
+  },
+  setNewChatDefaults: async (params) => {
+    if (host.isClosing()) {
+      throw new Error("Principia is closing.");
+    }
+    validateChatDefaults(params);
+    return host.defaults.write(params);
+  },
+});
+
+const navigationActions = (host: RpcHost): RequestHandlers<"addProjectFolder" | "listProjects" | "openChatLink"> => ({
+  addProjectFolder: async () => {
+    const client = host.codex();
+    const paths = await Utils.openFileDialog({
+      allowsMultipleSelection: false,
+      canChooseDirectory: true,
+      canChooseFiles: false,
+    });
+    const [path] = paths;
+    if (typeof path === "string") {
+      return client.addProjectFolder(path);
+    }
+    // oxlint-disable-next-line unicorn/no-null -- The folder picker returns null when the user cancels.
+return null;
+  },
+  listProjects: async () => host.codex().listProjects(),
+  openChatLink: (params: { readonly url?: unknown } | null | undefined) => {
+    if (!params) {
+      throw new Error("Enter a valid web link.");
+    }
+    const url = chatLinkUrl(params.url);
+    if (!url) {
+      throw new Error("Enter a valid web link.");
+    }
+    if (!Utils.openExternal(url)) {
+      throw new Error("Could not open the default browser.");
+    }
+  },
+});
+
+const desktopRpc = (host: RpcHost): ReturnType<typeof BrowserView.defineRPC<DesktopRPC>> =>
+  BrowserView.defineRPC<DesktopRPC>({
+    handlers: {
+      requests: {
+        ...chatActions(host),
+        ...draftActions(host),
+        ...sessionActions(host),
+        ...ciActions(host),
+        ...settingActions(host),
+        ...navigationActions(host),
+      },
+    },
+  });
+
+export { desktopRpc };

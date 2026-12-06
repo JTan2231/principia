@@ -1,25 +1,36 @@
-export const ASHTRAY_GUIDELINES_MAX_LENGTH = 65_536;
+type AshtrayChangeKind = "addition" | "modification" | "removal";
 
-export type AshtrayChangeKind = "addition" | "modification" | "removal";
-
-export type AshtrayChange = {
+interface AshtrayChange {
   id: number;
-  pair: [string, string];
+  pair: readonly [string, string];
   kind: AshtrayChangeKind;
   layer: string;
   text: string;
   references: string;
-};
-
-export type AshtrayDraft = {
-  name: string;
-  systems: string[];
-  layers: string[];
-  changes: AshtrayChange[];
-};
-
-export type AshtrayCellComment = Pick<AshtrayChange, "layer" | "kind" | "pair"> & { text: string };
-
-export function ashtrayCellKey({ layer, kind, pair }: Omit<AshtrayCellComment, "text">): string {
-  return JSON.stringify([layer, kind, ...pair.toSorted()]);
 }
+
+interface AshtrayDraft {
+  name: string;
+  systems: readonly string[];
+  layers: readonly string[];
+  changes: readonly AshtrayChange[];
+}
+
+type AshtrayCellComment = Pick<AshtrayChange, "layer" | "kind" | "pair"> & { text: string };
+
+type CellAddress = Readonly<Pick<AshtrayChange, "kind" | "layer">> & {
+  readonly pair: readonly [string, string];
+};
+
+const ASHTRAY_GUIDELINES_MAX_LENGTH = 65_536;
+const ashtrayCellKey = ({ layer, kind, pair }: CellAddress): string =>
+    JSON.stringify([layer, kind, ...pair.toSorted()]);
+
+export {
+  ASHTRAY_GUIDELINES_MAX_LENGTH,
+  ashtrayCellKey,
+  type AshtrayCellComment,
+  type AshtrayChange,
+  type AshtrayChangeKind,
+  type AshtrayDraft,
+};

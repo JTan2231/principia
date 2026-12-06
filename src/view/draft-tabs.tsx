@@ -1,0 +1,75 @@
+import React from "react";
+import { isDefined } from "#src/shared/optional";
+import { optionalAttribute } from "./optional-attribute";
+
+interface TabOption<Tab> {
+  readonly value: Tab;
+  readonly label: string;
+  readonly count?: number;
+}
+const tabStep = 1;
+const tabStop = 0;
+const unfocusable = -1;
+
+const nextIndex = (key: string, selected: number, length: number): number => {
+  switch (key) {
+    case "ArrowLeft": { return (selected + length - tabStep) % length; }
+    case "ArrowRight": { return (selected + tabStep) % length; }
+    case "Home": { return 0; }
+    case "End": { return length - tabStep; }
+    default: { return unfocusable; }
+  }
+};
+
+const tabIndex = (selected: boolean): number => {
+  if (selected) {
+    return tabStop;
+  }
+  return unfocusable;
+};
+
+const DraftTabs = <Tab extends string>({ label, variant, options, value, onSelect, children, focusPanel = false }: {
+  readonly label: string;
+  readonly variant: "layer" | "operation";
+  readonly options: readonly TabOption<Tab>[];
+  readonly value: Tab;
+  readonly onSelect: (value: Tab) => void;
+  readonly children: React.ReactNode;
+  readonly focusPanel?: boolean;
+}): React.ReactNode => {
+  const id = React.useId();
+  const selected = options.findIndex(option => option.value === value);
+  const navigate = React.useCallback((event: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+      return;
+    }
+    const next = nextIndex(event.key, selected, options.length);
+    if (next >= 0) {
+      event.preventDefault();
+      event.currentTarget.parentElement?.querySelectorAll("button")[next]?.focus();
+      onSelect(options[next].value);
+    }
+  }, [selected, options, onSelect]);
+  const select = React.useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
+    const option = options.find(item => item.value === event.currentTarget.value);
+    if (option) {
+      onSelect(option.value);
+    }
+  }, [options, onSelect]);
+  const buttons = options.map((option, index) => <button type="button" key={option.value} value={option.value}
+    role="tab" id={`${id}-tab-${index}`} aria-controls={`${id}-panel-${index}`} aria-selected={index === selected}
+    tabIndex={tabIndex(index === selected)} onClick={select} onKeyDown={navigate}>
+    {option.label}{isDefined(option.count) && <span className="ashtray-tab-count">{option.count}</span>}
+  </button>);
+  const panels = options.map((option, index) => <div key={option.value} className={`ashtray-${variant}-panel`} role="tabpanel"
+    id={`${id}-panel-${index}`} aria-labelledby={`${id}-tab-${index}`} hidden={index !== selected}
+    tabIndex={optionalAttribute(focusPanel && index === selected, tabStop)}>
+    {index === selected && children}
+  </div>);
+  return <>
+    <div className={`ashtray-tabs ashtray-${variant}-tabs`} role="tablist" aria-label={label}>{buttons}</div>
+    {panels}
+  </>;
+};
+
+export { DraftTabs };

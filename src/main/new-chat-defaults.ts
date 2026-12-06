@@ -1,44 +1,65 @@
+import { isJsonObject, isMissingFile, serializeJsonWrites } from "./private-json";
+import type { NewChatDefaults } from "#src/shared/rpc";
+import nodePath from "node:path";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import type { NewChatDefaults } from "../shared/rpc";
-import { isJsonObject, isMissingFile, writePrivateJson } from "./private-json";
 
-function decodeDefaults(value: unknown): NewChatDefaults {
-  if (!isJsonObject(value)) return {};
+const maxModelLength = 256;
+const maxEffortLength = 64;
+
+const modelSelection = (model: unknown, effort: unknown): NewChatDefaults => {
+  const selection: NewChatDefaults = {};
+  if (typeof model === "string" && model.trim() && model.length <= maxModelLength) {
+    selection.model = model;
+  }
+  if (typeof effort === "string" && effort.trim() && effort.length <= maxEffortLength) {
+    selection.effort = effort;
+  }
+  return selection;
+};
+
+const decodeDefaults = (value: unknown): NewChatDefaults => {
+  if (!isJsonObject(value)) {
+    return {};
+  }
   const { type, model, effort, permissions } = value;
   const defaults: NewChatDefaults = {};
-  if (type === "chat" || type === "ashtray") defaults.type = type;
-  if (typeof model === "string" && model.trim() && model.length <= 256) defaults.model = model;
-  if (typeof effort === "string" && effort.trim() && effort.length <= 64) defaults.effort = effort;
+  if (type === "chat" || type === "ashtray") {
+    defaults.type = type;
+  }
   if (permissions === "read-only" || permissions === "ask" || permissions === "full-access") {
     defaults.permissions = permissions;
   }
+  Object.assign(defaults, modelSelection(model, effort));
   return defaults;
+};
+
+interface DefaultsStore {
+  flush: () => Promise<void>;
+  read: () => Promise<NewChatDefaults>;
+  write: (defaults: Readonly<NewChatDefaults>) => Promise<void>;
 }
 
-export function newChatDefaults(dataDirectory: string) {
-  const path = join(dataDirectory, "new-chat-defaults.json");
-  let writes = Promise.resolve();
+const newChatDefaults = (dataDirectory: string): DefaultsStore => {
+  const path = nodePath.join(dataDirectory, "new-chat-defaults.json");
+  const writes = serializeJsonWrites(path);
 
   return {
+    flush: writes.flush,
     async read(): Promise<NewChatDefaults> {
-      await writes;
+      await writes.flush();
       try {
         return decodeDefaults(JSON.parse(await readFile(path, "utf8")));
       } catch (error) {
-        if (error instanceof SyntaxError || isMissingFile(error)) return {};
+        if (error instanceof SyntaxError || isMissingFile(error)) {
+          return {};
+        }
         throw error;
       }
     },
-    write({ type, model, effort, permissions }: NewChatDefaults) {
-      const pending = writes.then(() => writePrivateJson(path, { type, model, effort, permissions }));
-      writes = pending.catch(() => {
-        // A failed write still rejects for its caller, and the next write can proceed.
-      });
-      return pending;
-    },
-    flush() {
-      return writes;
+    async write({ type, model, effort, permissions }: Readonly<NewChatDefaults>): Promise<void> {
+      return writes.write({ effort, model, permissions, type });
     },
   };
-}
+};
+
+export { newChatDefaults };

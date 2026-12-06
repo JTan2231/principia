@@ -1,0 +1,36 @@
+import type { CiActionHandler } from "./ci-run-status";
+import { LatestCiRun } from "./latest-ci-run";
+import type { ManagedCiSummary } from "./snapshots";
+import React from "react";
+import { RunDetails } from "./run-details";
+import { hasText } from "#src/shared/text";
+import { labels } from "./labels";
+import { runPhrase } from "./ci-run-status";
+
+const ManagedCiView = ({ runs, approved, act, error }: {
+  readonly runs: readonly ManagedCiSummary[];
+  readonly approved: boolean;
+  readonly error?: string;
+  readonly act: CiActionHandler;
+}): React.ReactNode => {
+  const latest = runs.at(0);
+  const firstEarlierRun = 1;
+  const previous = runs.slice(firstEarlierRun);
+  if (!approved && !latest) {
+    return false;
+  }
+  const earlier = previous.map(run => <details key={run.clientId}>
+    <summary>{labels.earlierApproval}{run.scope}{labels.separator}{runPhrase(run)}</summary>
+    {hasText(run.error) && <p>{run.error}</p>}
+    {hasText(run.warning) && <p>{run.warning}</p>}
+    <RunDetails run={run} act={act} />
+  </details>);
+  return <section className="draft-ci" aria-label="CI status">
+    <h2>{labels.ciStatus}</h2>
+    {hasText(error) && <p role="alert">{error}</p>}
+    {!latest && <p>{labels.noCiRecord}</p>}
+    {latest && <LatestCiRun run={latest} act={act} />}
+    {earlier}
+  </section>;
+};
+export { ManagedCiView };

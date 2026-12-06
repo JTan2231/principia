@@ -1,9 +1,8 @@
-export function chatLinkUrl(value: unknown): string | undefined {
-  if (typeof value !== "string" || !/^https?:\/\/[^/\\?#\s@]+(?:[/?#]|$)/iu.test(value)) return undefined;
-
-  try {
-    return new URL(value).href;
-  } catch {
-    return undefined;
+const chatLinkUrl = (value: unknown): string => {
+  if (typeof value !== "string" || !/^https?:\/\/[^/\\?#\s@]+(?:[/?#]|$)/iu.test(value) || !URL.canParse(value)) {
+    return "";
   }
-}
+  return new URL(value).href;
+};
+
+export { chatLinkUrl };

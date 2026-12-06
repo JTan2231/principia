@@ -1,35 +1,54 @@
+import { isJsonObject, isMissingFile, serializeJsonWrites } from "./private-json";
+import { ASHTRAY_GUIDELINES_MAX_LENGTH } from "#src/shared/ashtray";
+import nodePath from "node:path";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { ASHTRAY_GUIDELINES_MAX_LENGTH } from "../shared/ashtray";
-import { isJsonObject, isMissingFile, writePrivateJson } from "./private-json";
 
-export function ashtrayGuidelines(dataDirectory: string) {
-  const path = join(dataDirectory, "ashtray-guidelines.json");
-  let writes = Promise.resolve();
+interface GuidelinesStore {
+  flush: () => Promise<void>;
+  read: () => Promise<string | null>;
+  write: (guidelines: string) => Promise<void>;
+}
+
+const readGuidelines = (value: unknown): string | null => {
+  if (!isJsonObject(value)) {
+    // oxlint-disable-next-line unicorn/no-null -- The guidelines RPC returns null when no valid text was saved.
+return null;
+  }
+  const { guidelines } = value;
+  if (typeof guidelines === "string" && guidelines.length <= ASHTRAY_GUIDELINES_MAX_LENGTH && guidelines.trim()) {
+    return guidelines;
+  }
+  // oxlint-disable-next-line unicorn/no-null -- The guidelines RPC returns null when no valid text was saved.
+return null;
+};
+
+const ashtrayGuidelines = (dataDirectory: string): GuidelinesStore => {
+  const path = nodePath.join(dataDirectory, "ashtray-guidelines.json");
+  const writes = serializeJsonWrites(path);
 
   return {
+    flush: writes.flush,
     async read(): Promise<string | null> {
-      await writes;
+      await writes.flush();
       try {
         const value: unknown = JSON.parse(await readFile(path, "utf8"));
-        if (!isJsonObject(value)) return null;
-        const { guidelines } = value;
-        return typeof guidelines === "string" && guidelines.length <= ASHTRAY_GUIDELINES_MAX_LENGTH &&
-          guidelines.trim() ? guidelines : null;
+        return readGuidelines(value);
       } catch (error) {
-        if (error instanceof SyntaxError || isMissingFile(error)) return null;
+        if (error instanceof SyntaxError || isMissingFile(error)) {
+          // oxlint-disable-next-line unicorn/no-null -- The guidelines RPC returns null when no valid text was saved.
+return null;
+        }
         throw error;
       }
     },
-    write(guidelines: string) {
-      const pending = writes.then(() => writePrivateJson(path, guidelines.trim() ? { guidelines } : {}));
-      writes = pending.catch(() => {
-        // Report the failure to the caller and let the next write proceed.
-      });
-      return pending;
-    },
-    flush() {
-      return writes;
+    async write(guidelines: string): Promise<void> {
+      const data: { guidelines?: string } = {};
+      if (guidelines.trim()) {
+        data.guidelines = guidelines;
+      }
+      return writes.write(data);
     },
   };
-}
+};
+
+export { ashtrayGuidelines };

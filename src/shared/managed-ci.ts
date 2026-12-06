@@ -1,21 +1,21 @@
-export type ManagedCiEndpoint = "check" | "installation" | "deployment";
+type ManagedCiEndpoint = "check" | "installation" | "deployment";
 
-export type ManagedCiScope = {
+interface ManagedCiScope {
   id: string;
   label: string;
   config: string;
   endpoint: ManagedCiEndpoint;
   fingerprint: string;
-};
+}
 
-export type ManagedCiOptions = {
+interface ManagedCiOptions {
   repository: string;
   scopes: ManagedCiScope[];
-};
+}
 
-export type ManagedCiAction = "refresh" | "submit" | "repair" | "recover" | "merge" | "retry" | "cancel";
+type ManagedCiAction = "refresh" | "submit" | "repair" | "recover" | "merge" | "retry" | "cancel";
 
-export type ManagedCiJob = {
+interface ManagedCiJob {
   id: string;
   phase: string;
   submittedCommit?: string;
@@ -25,19 +25,19 @@ export type ManagedCiJob = {
   releasePhase?: string;
   releaseCommit?: string;
   mergedCommit?: string;
-  mergeCleanup?: string[];
+  mergeCleanup?: readonly string[];
   retryId?: string;
   blocker?: string;
   responsibleJob?: string;
   stage?: string;
   diagnosticPath?: string;
   detail?: string;
-  actions: ManagedCiAction[];
-};
+  actions: readonly ManagedCiAction[];
+}
 
-export type ManagedCiPhase = "creating" | "implementing" | "preparing" | "submitting" | "observing" | "skipped" | "failed";
+type ManagedCiPhase = "creating" | "implementing" | "preparing" | "submitting" | "observing" | "skipped" | "failed";
 
-export type ManagedCiSummary = {
+interface ManagedCiSummary {
   threadId: string;
   clientId: string;
   repository: string;
@@ -53,6 +53,16 @@ export type ManagedCiSummary = {
   warning?: string;
   commit?: string;
   job?: ManagedCiJob;
-  previousJobs?: ManagedCiJob[];
-  actions: ManagedCiAction[];
+  previousJobs?: readonly ManagedCiJob[];
+  actions: readonly ManagedCiAction[];
+}
+
+export type {
+  ManagedCiAction,
+  ManagedCiEndpoint,
+  ManagedCiJob,
+  ManagedCiOptions,
+  ManagedCiPhase,
+  ManagedCiScope,
+  ManagedCiSummary,
 };

@@ -1,11 +1,11 @@
+import type { AppBridge, AppEventListener, DesktopRPC } from "#src/shared/rpc";
+import { App } from "./app";
 import { Electroview } from "electrobun/view";
+import React from "react";
 import { createRoot } from "react-dom/client";
-import type { AppBridge, AppEventListener, DesktopRPC } from "../shared/rpc";
-import App from "./App";
 
 const listeners = new Set<AppEventListener>();
-const rpc = Electroview.defineRPC<DesktopRPC>({
-  maxRequestTime: 60_000,
+const { rpc } = new Electroview({ rpc: Electroview.defineRPC<DesktopRPC>({
   handlers: {
     messages: {
       appEvent: (event) => {
@@ -13,50 +13,51 @@ const rpc = Electroview.defineRPC<DesktopRPC>({
       },
     },
   },
-});
-new Electroview({ rpc });
+  maxRequestTime: 60_000,
+}) });
+if (!rpc) { throw new Error("Electroview did not initialize its RPC connection."); }
+const { request } = rpc;
 
 const bridge: AppBridge = {
-  getState: () => rpc.request.getState(),
-  getNewChatDefaults: () => rpc.request.getNewChatDefaults(),
-  setNewChatDefaults: (defaults) => rpc.request.setNewChatDefaults(defaults),
-  getAshtrayGuidelines: () => rpc.request.getAshtrayGuidelines(),
-  setAshtrayGuidelines: (params) => rpc.request.setAshtrayGuidelines(params),
-  reconnect: () => rpc.request.reconnect(),
-  login: () => rpc.request.login(),
-  cancelLogin: () => rpc.request.cancelLogin(),
-  logout: () => rpc.request.logout(),
-  listModels: () => rpc.request.listModels(),
-  listProjects: () => rpc.request.listProjects(),
-  addProjectFolder: () => rpc.request.addProjectFolder(undefined, { maxRequestTime: Infinity }),
-  openChatLink: (params) => rpc.request.openChatLink(params),
-  listChats: (params) => rpc.request.listChats(params),
-  readChat: (params) => rpc.request.readChat(params),
-  send: (params) => rpc.request.send(params),
-  respondToApproval: (params) => rpc.request.respondToApproval(params),
-  retryAshtraySave: (params) => rpc.request.retryAshtraySave(params),
-  getManagedCiOptions: (params) => rpc.request.getManagedCiOptions(params),
-  listManagedCi: () => rpc.request.listManagedCi(),
-  managedCiAction: (params) => rpc.request.managedCiAction(params),
-  approveAshtrayDraft: (params) => rpc.request.approveAshtrayDraft(params),
-  reviseAshtrayDraft: (params) => rpc.request.reviseAshtrayDraft(params),
-  stopAshtrayRevision: (params) => rpc.request.stopAshtrayRevision(params),
-  retryAshtrayRevisionSave: (params) => rpc.request.retryAshtrayRevisionSave(params),
-  stop: (params) => rpc.request.stop(params),
-  renameChat: (params) => rpc.request.renameChat(params),
-  archiveChat: (params) => rpc.request.archiveChat(params),
-  restoreChat: (params) => rpc.request.restoreChat(params),
-  deleteChat: (params) => rpc.request.deleteChat(params),
-  branchChat: (params) => rpc.request.branchChat(params),
-  revertChat: (params) => rpc.request.revertChat(params),
+  addProjectFolder: async () => request.addProjectFolder(undefined, { maxRequestTime: Infinity }),
+  approveAshtrayDraft: request.approveAshtrayDraft,
+  archiveChat: request.archiveChat,
+  branchChat: request.branchChat,
+  cancelLogin: request.cancelLogin,
+  deleteChat: request.deleteChat,
+  getAshtrayGuidelines: request.getAshtrayGuidelines,
+  getManagedCiOptions: request.getManagedCiOptions,
+  getNewChatDefaults: request.getNewChatDefaults,
+  getState: request.getState,
+  listChats: request.listChats,
+  listManagedCi: request.listManagedCi,
+  listModels: request.listModels,
+  listProjects: request.listProjects,
+  login: request.login,
+  logout: request.logout,
+  managedCiAction: request.managedCiAction,
+  openChatLink: request.openChatLink,
+  readChat: request.readChat,
+  reconnect: request.reconnect,
+  renameChat: request.renameChat,
+  respondToApproval: request.respondToApproval,
+  restoreChat: request.restoreChat,
+  retryAshtrayRevisionSave: request.retryAshtrayRevisionSave,
+  retryAshtraySave: request.retryAshtraySave,
+  revertChat: request.revertChat,
+  reviseAshtrayDraft: request.reviseAshtrayDraft,
+  send: request.send,
+  setAshtrayGuidelines: request.setAshtrayGuidelines,
+  setNewChatDefaults: request.setNewChatDefaults,
+  stop: request.stop,
+  stopAshtrayRevision: request.stopAshtrayRevision,
   subscribe(listener) {
     listeners.add(listener);
     return () => { listeners.delete(listener); };
   },
 };
-
 const root = document.querySelector("#root");
-if (root === null) {
+if (!root) {
   throw new Error("The Principia view is missing its root element.");
 }
-createRoot(root).render(<App bridge={bridge} />);
+createRoot(root).render(React.createElement(App, { bridge }));

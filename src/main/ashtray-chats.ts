@@ -1,30 +1,38 @@
-import { createHash } from "node:crypto";
-import { readFile, rm } from "node:fs/promises";
-import { join } from "node:path";
-import type { AshtrayChat } from "../shared/rpc";
+import { savedChat } from "./saved-records";
 import { isMissingFile, writePrivateJson } from "./private-json";
+import { readFile, rm } from "node:fs/promises";
+import type { AshtrayChat } from "#src/shared/rpc";
+import type { AshtrayStorage } from "#src/codex/ashtray";
+import type { DeepReadonly } from "#src/shared/readonly";
+import { createHash } from "node:crypto";
+import nodePath from "node:path";
 
-export function ashtrayChats(dataDirectory: string) {
-  const directory = join(dataDirectory, "ashtray-chats");
+const ashtrayChats = (dataDirectory: string): AshtrayStorage => {
+  const directory = nodePath.join(dataDirectory, "ashtray-chats");
 
-  function pathFor(threadId: string) {
-    return join(directory, `${createHash("sha256").update(threadId).digest("hex")}.json`);
-  }
+  const pathFor = (threadId: string): string => nodePath.join(directory, `${createHash("sha256").update(threadId).digest("hex")}.json`);
 
   return {
     async read(threadId: string): Promise<AshtrayChat | null> {
       try {
-        return JSON.parse(await readFile(pathFor(threadId), "utf8")) as AshtrayChat | null;
+        const value: unknown = JSON.parse(await readFile(pathFor(threadId), "utf8"));
+        if (!savedChat(value)) {throw new Error("The saved Ashtray chat has an invalid format.");}
+        return value;
       } catch (error) {
-        if (isMissingFile(error)) return null;
+        if (isMissingFile(error)) {
+          // oxlint-disable-next-line unicorn/no-null -- Ashtray storage returns null for an absent chat.
+          return null;
+        }
         throw error;
       }
     },
-    write(threadId: string, value: AshtrayChat) {
-      return writePrivateJson(pathFor(threadId), value);
-    },
-    async remove(threadId: string) {
+    async remove(threadId: string): Promise<void> {
       await rm(pathFor(threadId), { force: true });
     },
+    async write(threadId: string, value: DeepReadonly<AshtrayChat>): Promise<void> {
+      return writePrivateJson(pathFor(threadId), value);
+    },
   };
-}
+};
+
+export { ashtrayChats };

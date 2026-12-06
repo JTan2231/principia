@@ -1,5 +1,8 @@
 import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import nodePath from "node:path";
+
+const privateDirectoryMode = 0o700;
+const privateFileMode = 0o600;
 
 const config = `approval_policy = "never"
 sandbox_mode = "read-only"
@@ -29,16 +32,20 @@ request_permissions_tool = false
 enabled = true
 `;
 
-export async function prepareProfile(dataDirectory: string) {
-  const codexHome = join(dataDirectory, "codex");
-  const cwd = join(dataDirectory, "workspace");
-  await Promise.all([codexHome, cwd].map(async (path) => {
-    await mkdir(path, { recursive: true, mode: 0o700 });
-    await chmod(path, 0o700);
-  }));
+const prepareProfile = async (dataDirectory: string): Promise<{ codexHome: string; cwd: string }> => {
+  const codexHome = nodePath.join(dataDirectory, "codex");
+  const cwd = nodePath.join(dataDirectory, "workspace");
+  await Promise.all(
+    [codexHome, cwd].map(async (path) => {
+      await mkdir(path, { mode: privateDirectoryMode, recursive: true });
+      await chmod(path, privateDirectoryMode);
+    }),
+  );
 
-  const temporary = join(codexHome, `config.${process.pid}.tmp`);
-  await writeFile(temporary, config, { mode: 0o600 });
-  await rename(temporary, join(codexHome, "config.toml"));
+  const temporary = nodePath.join(codexHome, `config.${process.pid}.tmp`);
+  await writeFile(temporary, config, { mode: privateFileMode });
+  await rename(temporary, nodePath.join(codexHome, "config.toml"));
   return { codexHome, cwd };
-}
+};
+
+export { prepareProfile };

@@ -1,59 +1,62 @@
-import type { ActivityMessage, ChatPage, ChatTurn, Generation, Message } from "../shared/rpc";
+import type { ActivityMessage, ChatPage, ChatSummary, ChatTurn, Generation, Message } from "./snapshots";
+import { hasText } from "#src/shared/text";
 import type { RevisionControls } from "./ashtray-review";
+
+const lastIndex = -1;
 
 const generationStatus: Record<Generation["phase"], ChatTurn["status"]> = {
   completed: "completed",
-  interrupted: "interrupted",
   failed: "failed",
-  unknown: "failed",
-  sending: "inProgress",
+  interrupted: "interrupted",
   running: "inProgress",
-  stopping: "inProgress",
   saving: "inProgress",
+  sending: "inProgress",
+  stopping: "inProgress",
+  unknown: "failed",
 };
 
-function mergeSettledActivity(existing: Message[], live: Message[]): Message[] {
+const mergeSettledActivity = (existing: readonly Message[], live: readonly Message[]): readonly Message[]  => {
   const savedIds = new Set(existing.map(message => message.clientId ?? message.id));
-  const before = new Map<string, ActivityMessage[]>();
+const before = new Map<string, readonly ActivityMessage[]>();
   let pending: ActivityMessage[] = [];
   for (const message of live) {
     const id = message.clientId ?? message.id;
     if (savedIds.has(id)) {
-      if (pending.length > 0) before.set(id, pending);
+      if ((pending.length > 0)) {before.set(id, pending);}
       pending = [];
     } else if (message.kind === "activity" && message.activity.status !== "running") {
       pending.push(message);
     }
   }
-  if (before.size === 0 && pending.length === 0) return existing;
+  if ((before.size === 0) && (pending.length === 0)) {return existing;}
   return [...existing.flatMap(message => [...before.get(message.clientId ?? message.id) ?? [], message]), ...pending];
-}
+};
 
-export type LateActivity = Map<string, Map<string, ActivityMessage>>;
+type LateActivity = ReadonlyMap<string, ReadonlyMap<string, ActivityMessage>>;
 
-export function upsertLateActivity(previous: LateActivity, turnId: string, message: ActivityMessage): LateActivity {
+const upsertLateActivity = (previous: LateActivity, turnId: string, message: ActivityMessage): LateActivity  => {
   const items = new Map([...previous.get(turnId) ?? [], [message.id, message]]);
   return new Map([...previous, [turnId, items]]);
-}
+};
 
-export function mergeTurns(pages: ChatPage[], generation: Generation | null, lateActivity: LateActivity): ChatTurn[] {
+const mergeTurns = (pages: readonly ChatPage[], generation: Generation | null, lateActivity: LateActivity): readonly ChatTurn[]  => {
   const turns = new Map<string, ChatTurn>();
   for (const page of pages.toReversed()) {
-    for (const turn of page.data) turns.set(turn.id, turn);
+    for (const turn of page.data) {turns.set(turn.id, turn);}
   }
 
-  if (generation && (generation.turnId || generation.messages.length > 0)) {
+  if (generation && (hasText(generation.turnId) || (generation.messages.length > 0))) {
     let id = generation.turnId;
-    if (!id) {
+    if (!hasText(id)) {
       const clientId = generation.messages.find(message => message.kind === "user")?.clientId;
-      const saved = clientId ? [...turns.values()].find(turn => turn.messages.some(message => message.clientId === clientId)) : undefined;
+const saved = hasText(clientId) ? [...turns.values()].find(turn => turn.messages.some(message => message.clientId === clientId)) : undefined;
       id = saved?.id ?? "starting";
     }
     const status = generationStatus[generation.phase];
-    const existing = turns.get(id);
+const existing = turns.get(id);
     if (!existing || existing.status === "inProgress") {
       const messages = new Map(existing?.messages.map(message => [message.clientId ?? message.id, message]));
-      for (const message of generation.messages) messages.set(message.clientId ?? message.id, message);
+      for (const message of generation.messages) {messages.set(message.clientId ?? message.id, message);}
       turns.set(id, { id, messages: [...messages.values()], status });
     } else {
       const messages = mergeSettledActivity(existing.messages, generation.messages);
@@ -63,42 +66,56 @@ export function mergeTurns(pages: ChatPage[], generation: Generation | null, lat
 
   for (const [id, updates] of lateActivity) {
     const turn = turns.get(id);
-    if (!turn) continue;
+    if (turn) {
     const messages = new Map(turn.messages.map(message => [message.id, message]));
-    for (const [itemId, message] of updates) messages.set(itemId, message);
+    for (const [itemId, message] of updates) {messages.set(itemId, message);}
     turns.set(id, { ...turn, messages: [...messages.values()] });
+    }
   }
   return [...turns.values()];
-}
+};
 
-function runningActivity(messages?: Message[]) {
+const runningActivity = (messages?: readonly Message[]) : string | undefined => {
   const current = messages?.findLast(message => message.kind === "activity" && message.activity.status === "running");
-  return current?.kind === "activity" ? `${current.activity.runningLabel}…` : undefined;
-}
+  if (current?.kind === "activity") { return `${current.activity.runningLabel}…`; }
+return;
+};
 
-function revisionActivity(review: RevisionControls) {
-  if (review.stopping) return "Stopping revision…";
-  if (review.revision?.phase === "saving") return "Saving revised draft…";
+const revisionActivity = (review: RevisionControls) : string => {
+  if (review.stopping) {return "Stopping revision…";}
+  if (review.revision?.phase === "saving") {return "Saving revised draft…";}
   return runningActivity(review.revision?.activity) ?? "Revising draft…";
-}
+};
 
-export function currentActivity({ live, generating, ashtray, implementing, review }: {
-  live: Generation | null;
-  generating: boolean;
-  ashtray: boolean;
-  implementing: boolean;
-  review: RevisionControls;
-}) {
-  if (review.revising) return revisionActivity(review);
-  if (!generating) return null;
-  if (live?.phase === "stopping") return "Stopping…";
-  if (live?.phase === "saving") return "Saving Ashtray draft…";
-  if ((live?.approvals?.length ?? 0) > 0) return "Waiting for approval…";
+const currentActivity = ({ live, generating, ashtray, implementing, review }: {
+  readonly live: Generation | null;
+  readonly generating: boolean;
+  readonly ashtray: boolean;
+  readonly implementing: boolean;
+  readonly review: RevisionControls;
+}) : string | null => {
+  if (review.revising) {return revisionActivity(review);}
+  if (!generating) {return null;}
+  if (live?.phase === "stopping") {return "Stopping…";}
+  if (live?.phase === "saving") {return "Saving Ashtray draft…";}
+  if (((live?.approvals?.length ?? 0) > 0)) {return "Waiting for approval…";}
   const activity = runningActivity(live?.messages);
-  if (activity) return activity;
-  const latest = live?.messages.at(-1);
-  if (latest?.kind === "assistant") return latest.phase === "commentary" ? "Sharing an update…" : "Writing a reply…";
-  if (implementing) return "Implementing changes…";
-  if (ashtray) return "Drafting changes…";
-  return live?.phase === "running" ? "Working…" : "Waiting for Codex…";
-}
+  if (hasText(activity)) {return activity;}
+  const latest = live?.messages.at(lastIndex);
+  if (latest?.kind === "assistant") {if (latest.phase === "commentary") { return "Sharing an update…"; }
+return "Writing a reply…";}
+  if (implementing) {return "Implementing changes…";}
+  if (ashtray) {return "Drafting changes…";}
+  if (live?.phase === "running") { return "Working…"; }
+return "Waiting for Codex…";
+};
+
+const displayName = (chat?: ChatSummary) : string => {
+  const name = chat?.name?.trim();
+  if (hasText(name)) {return name;}
+  const preview = chat?.preview.trim();
+  if (!hasText(preview)) { return "Untitled chat"; }
+return preview;
+};
+
+export { currentActivity, displayName, mergeTurns, upsertLateActivity, type LateActivity };
