@@ -4,7 +4,8 @@
 
 Select **Approve with CI** when you [approve a draft](../ashtray.md#approve-a-draft).
 Principia creates a development worktree through Telete and starts Codex
-there. Codex commits the changes and leaves the worktree clean.
+there. Codex commits the changes and leaves the worktree clean and in place
+for Principia.
 
 When the implementation completes, Principia checks that the worktree is clean
 and that `HEAD` descends from the worktree's starting commit. Principia runs
@@ -36,8 +37,9 @@ job can be a different member of a shared release.
   Telete cannot read the job or has pruned it.
 - Correct the reported problem if **Resume submission** is available. For
   example, commit outstanding changes in the development worktree if
-  preparation reports a dirty worktree. Select **Resume submission** to
-  continue the same approval.
+  preparation reports a dirty worktree. If the worktree is missing, restore
+  the implementation branch at the recorded path. Select **Resume submission**
+  to continue the same approval.
 - Select **Refresh status** if submission started and the job receipt is
   unavailable. Principia looks up the original submission by its approval
   reference. The job can appear after Telete records it.

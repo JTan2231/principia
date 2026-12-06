@@ -23,6 +23,13 @@ Do not add or run smoke tests.
 
 Read `man telete` before using Telete. Use Telete 0.8.3 or later.
 
+For an Ashtray draft approved with **Approve with CI**, commit the changes in
+the worktree that Principia creates. Leave the worktree clean and in place.
+End the implementation turn after you report the commit. Principia submits
+the selected workflow and handles worktree cleanup.
+
+For work outside **Approve with CI**, use the terminal procedure below.
+
 Create development worktrees with `./ci.sh worktree PATH`. Commit the source
 to check before submitting CI.
 

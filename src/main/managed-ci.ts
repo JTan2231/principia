@@ -258,7 +258,10 @@ export class ManagedCi {
     await this.save(record);
     const { worktree, clientId } = record.status;
     try {
-      if (await commonDirectory(worktree) !== record.common || !record.base) throw new Error("The implementation worktree is unavailable or has changed.");
+      const common = await commonDirectory(worktree).catch(() => null);
+      if (common !== record.common || !record.base) {
+        throw new Error("The implementation worktree is unavailable or has changed. Restore it at the recorded path, then select Resume submission.");
+      }
       const commit = await cleanHead(worktree);
       if (record.status.commit && record.status.commit !== commit) throw new Error("The worktree HEAD no longer matches the recorded implementation commit.");
       if (commit === record.base) {

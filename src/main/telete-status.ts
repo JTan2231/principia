@@ -1,4 +1,4 @@
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { access } from "node:fs/promises";
 import type { ManagedCiAction, ManagedCiJob } from "../shared/managed-ci";
 import { isJsonObject } from "./private-json";
@@ -27,7 +27,8 @@ function objectField(value: unknown): JsonObject {
 export async function queueCommand(queue: TeleteQueue, args: string[], mutation = false): Promise<TeleteResponse> {
   const operation = args[0] ?? "command";
   const result = await runCommand(queue.binary, ["--config", queue.config, "--json", ...args], {
-    env: queue.env, timeout: mutation ? 30_000 : 8000,
+    // An installation can replace the running app's working directory.
+    cwd: dirname(queue.config), env: queue.env, timeout: mutation ? 30_000 : 8000,
   });
   const error = result.error ? commandError(result, `Telete ${operation} failed or timed out.`) : undefined;
   if (error && (!mutation || !result.stdout.trim())) throw error;

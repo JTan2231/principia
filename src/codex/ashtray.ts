@@ -33,9 +33,9 @@ export const ashtrayImplementationInstructions =
 
 export const ashtrayManagedImplementationInstructions =
   "Implement the approved Ashtray draft in the development worktree set as this turn's working directory. " +
-  "Commit the approved changes and leave that worktree clean. Use this worktree for all edits. " +
-  "Principia owns worktree creation and removal, CI submission, and deployment for this approval. " +
-  "Report the committed change and any implementation blockers in plain language.";
+  "Use this worktree for all edits. Commit the changes and leave the worktree clean and in place. " +
+  "Report the commit or any blocker in plain language, then end the turn. " +
+  "Principia submits the selected CI workflow after the turn and handles deployment and worktree cleanup.";
 
 const proposalSchema = {
   type: "object",
@@ -193,9 +193,9 @@ export async function saveAshtrayDraft(threadId: string, text: string): Promise<
   return draft;
 }
 
-export function ashtrayApprovalPrompt(original: string, draft: AshtrayDraft, comments?: string): string {
+export function ashtrayApprovalPrompt(original: string, draft: AshtrayDraft, comments?: string, managedCi = false): string {
   const prompt = [
-    "Implement the approved Ashtray draft.",
+    managedCi ? ashtrayManagedImplementationInstructions : "Implement the approved Ashtray draft.",
     "## Original request",
     original,
     "## Approved Ashtray draft",

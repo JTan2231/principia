@@ -443,7 +443,7 @@ export class CodexService implements Omit<AppBridge,
       }
       const result = await this.submitTurn({
         threadId, projectId: thread.projectId ?? undefined,
-        text: ashtrayApprovalPrompt(original, ashtray.draft, comments),
+        text: ashtrayApprovalPrompt(original, ashtray.draft, comments, Boolean(ciScope)),
         model: thread.model ?? undefined, effort: thread.reasoningEffort ?? undefined,
         permissions: implementationPermissions,
       }, ashtray, ciScope);
