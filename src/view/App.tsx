@@ -116,9 +116,9 @@ function generationFor(state: AppState, clientId: string) {
   return Object.hasOwn(state.generations, clientId) ? state.generations[clientId] : undefined;
 }
 
-function withPending(previous: Set<string>, id: string, pending: boolean) {
+function withSetMember(previous: Set<string>, id: string, present: boolean) {
   const next = new Set(previous);
-  if (pending) next.add(id);
+  if (present) next.add(id);
   else next.delete(id);
   return next;
 }
@@ -175,6 +175,38 @@ function confirmationLabels(confirmation: Confirmation | null) {
   return { dialogTitle, actionLabel };
 }
 
+function ChatLinks({ items, archived, selectedId, attention, selectChat }: {
+  items?: ChatSummary[];
+  archived: boolean;
+  selectedId: string | undefined;
+  attention: Set<string>;
+  selectChat: (chat: SelectedChat) => void;
+}) {
+  if (!items || items.length === 0) return null;
+  return <ul>
+    {items.map(item => {
+      const title = displayName(item);
+      const date = item.updatedAt > 0 ? new Date(item.updatedAt * 1000) : null;
+      const validDate = date && Number.isFinite(date.getTime()) ? date : null;
+      return <li key={item.id}>
+        <button type="button" aria-current={item.id === selectedId ? "true" : undefined}
+          className="chat-link" title={title}
+          onClick={() => selectChat({ id: item.id, archived, summary: item })}>
+          <Icon name={item.type === "ashtray" ? "matrix" : archived ? "archive" : "message"} size={17} />
+          <span className="chat-link-title"><ChatTitle chat={item} /></span>
+          {attention.has(item.id) && <span className="chat-ci-attention ci-attention" title="CI needs attention">
+            <Icon name="alert" size={14} />
+            <span className="visually-hidden">CI needs attention</span>
+          </span>}
+          {validDate && <time dateTime={validDate.toISOString()} title={fullDate.format(validDate)}>
+            {shortDate.format(validDate)}
+          </time>}
+        </button>
+      </li>;
+    })}
+  </ul>;
+}
+
 export default function App({ bridge }: { bridge: AppBridge }) {
   const [appState, setAppState] = useState<AppState>(initialState);
   const latestApp = useRef(initialState);
@@ -187,6 +219,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const [projectRevision, setProjectRevision] = useState(0);
   const [lateActivity, setLateActivity] = useState<LateActivity>(() => new Map());
   const [archived, setArchived] = useState(false);
+  const [collapsedProjects, setCollapsedProjects] = useState(() => new Set<string>());
   const [selected, setSelected] = useState<SelectedChat | null>(null);
   const [newChatDefaults, setNewChatDefaults] = useState<NewChatDefaults | null>(null);
   const [defaultsError, setDefaultsError] = useState<string | null>(null);
@@ -333,6 +366,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const folders = projects.pages.at(0) ?? [];
   const foldersById = new Map(folders.map(folder => [folder.id, folder]));
   const projectChats = new Map<string, ChatSummary[]>();
+  // oxlint-disable-next-line react-perf/jsx-no-new-array-as-prop -- ChatLinks renders the current history and pending chats together.
   const otherChats: ChatSummary[] = [];
   for (const item of chats) {
     if (!archived && item.projectId && foldersById.has(item.projectId)) {
@@ -564,7 +598,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     scrollToBottom.current = true;
     setFollowing(true);
     setResponseError(threadId);
-    setSendingThreads(previous => withPending(previous, threadId, true));
+    setSendingThreads(previous => withSetMember(previous, threadId, true));
     try {
       await bridge.approveAshtrayDraft({
         threadId, draftName: ashtrayDraft.name, permissions: permissionValue, ciScope,
@@ -576,7 +610,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       setResponseError(threadId, messageFor(error));
       if (ciScope) ci.refreshPreview();
     } finally {
-      setSendingThreads(previous => withPending(previous, threadId, false));
+      setSendingThreads(previous => withSetMember(previous, threadId, false));
     }
   }
 
@@ -610,7 +644,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     setActionError(null);
     if (threadId) {
       setResponseError(threadId);
-      setSendingThreads(previous => withPending(previous, threadId, true));
+      setSendingThreads(previous => withSetMember(previous, threadId, true));
     } else {
       currentDraftSubmission.current = clientId;
       setDraftSubmission(submission);
@@ -645,7 +679,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         if (!generation?.error) setActionError(message);
       }
     } finally {
-      if (threadId) setSendingThreads(previous => withPending(previous, threadId, false));
+      if (threadId) setSendingThreads(previous => withSetMember(previous, threadId, false));
     }
   }
 
@@ -748,14 +782,14 @@ export default function App({ bridge }: { bridge: AppBridge }) {
 
   const stopResponse = useCallback(async (threadId: string) => {
     if (stoppingThreads.has(threadId)) return;
-    setStoppingThreads(previous => withPending(previous, threadId, true));
+    setStoppingThreads(previous => withSetMember(previous, threadId, true));
     setResponseError(threadId);
     try {
       await bridge.stop({ threadId });
     } catch (error) {
       setResponseError(threadId, messageFor(error));
     } finally {
-      setStoppingThreads(previous => withPending(previous, threadId, false));
+      setStoppingThreads(previous => withSetMember(previous, threadId, false));
     }
   }, [bridge, setResponseError, stoppingThreads]);
 
@@ -774,7 +808,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
 
   async function respondToApproval(id: string, decision: "accept" | "decline") {
     const threadId = approvalGeneration?.threadId;
-    setAnsweringApprovals(previous => withPending(previous, id, true));
+    setAnsweringApprovals(previous => withSetMember(previous, id, true));
     if (threadId) setResponseError(threadId);
     else setActionError(null);
     try {
@@ -783,7 +817,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       if (threadId) setResponseError(threadId, messageFor(error));
       else setActionError(messageFor(error));
     } finally {
-      setAnsweringApprovals(previous => withPending(previous, id, false));
+      setAnsweringApprovals(previous => withSetMember(previous, id, false));
     }
   }
 
@@ -805,32 +839,6 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     : undefined;
   const approvalBusy = Boolean(approval && answeringApprovals.has(approval.id)) ||
     approvalGeneration?.phase === "stopping" || Boolean(approvalThreadId && stoppingThreads.has(approvalThreadId));
-
-  function renderChatLinks(items: ChatSummary[]) {
-    if (items.length === 0) return null;
-    return <ul>
-      {items.map(item => {
-        const title = displayName(item);
-        const date = item.updatedAt > 0 ? new Date(item.updatedAt * 1000) : null;
-        const validDate = date && Number.isFinite(date.getTime()) ? date : null;
-        return <li key={item.id}>
-          <button type="button" aria-current={item.id === selectedId ? "true" : undefined}
-            className="chat-link" title={title}
-            onClick={() => selectChat({ id: item.id, archived, summary: item })}>
-            <Icon name={item.type === "ashtray" ? "matrix" : archived ? "archive" : "message"} size={17} />
-            <span className="chat-link-title"><ChatTitle chat={item} /></span>
-            {ci.attention.has(item.id) && <span className="chat-ci-attention ci-attention" title="CI needs attention">
-              <Icon name="alert" size={14} />
-              <span className="visually-hidden">CI needs attention</span>
-            </span>}
-            {validDate && <time dateTime={validDate.toISOString()} title={fullDate.format(validDate)}>
-              {shortDate.format(validDate)}
-            </time>}
-          </button>
-        </li>;
-      })}
-    </ul>;
-  }
 
   const renderTurn = (turn: ChatTurn) => {
     const canChangeTurn = !isAshtray && selected !== null && savedChat && !selected.archived && ready &&
@@ -922,23 +930,36 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               <Icon name="plus" size={14} />Add folder
             </button>
           </div>
-          {folders.map(folder => <section className="project-group" key={folder.id} aria-label={folder.name}>
-            <div className={`project-heading${folder.id === projectId ? " active-project" : ""}`}>
-              <span className="project-name" title={folder.path}><Icon name="folder" size={17} /><span>{folder.name}</span></span>
-              <button type="button" className="icon-button project-new-chat"
-                aria-label={`New chat in ${folder.name}`} title={`New chat in ${folder.path}`}
-                onClick={() => newChat(folder.id)}>
-                <Icon name="plus" size={16} />
-              </button>
-            </div>
-            {renderChatLinks(projectChats.get(folder.id) ?? [])}
-          </section>)}
+          {folders.map(folder => {
+            const expanded = !collapsedProjects.has(folder.id);
+            return <section className="project-group" key={folder.id} aria-label={folder.name}>
+              <div className={`project-heading${folder.id === projectId ? " active-project" : ""}`}>
+                <button type="button" className="project-name" title={folder.path}
+                  aria-expanded={expanded}
+                  onClick={() => {
+                    setCollapsedProjects(previous => withSetMember(previous, folder.id, !previous.has(folder.id)));
+                  }}>
+                  <Icon name="chevron" size={14} />
+                  <Icon name="folder" size={17} />
+                  <span>{folder.name}</span>
+                </button>
+                <button type="button" className="icon-button project-new-chat"
+                  aria-label={`New chat in ${folder.name}`} title={`New chat in ${folder.path}`}
+                  onClick={() => newChat(folder.id)}>
+                  <Icon name="plus" size={16} />
+                </button>
+              </div>
+              {expanded && <ChatLinks items={projectChats.get(folder.id)} archived={false} selectedId={selectedId}
+                attention={ci.attention} selectChat={selectChat} />}
+            </section>;
+          })}
           {projects.error && <div className="sidebar-note" role="alert">
             <p>{projects.error}</p>
             <button type="button" className="text-button" onClick={() => { void projects.load(); }}>Retry loading projects</button>
           </div>}
         </section>}
-        {renderChatLinks(otherChats)}
+        <ChatLinks items={otherChats} archived={archived} selectedId={selectedId}
+          attention={ci.attention} selectChat={selectChat} />
         {history.busy && chats.length === 0 && <output className="sidebar-note loading-chats">Loading chats…</output>}
         {ready && !history.busy && !history.error && chats.length === 0 &&
           <p className="sidebar-note">{archived ? "No archived chats" : "No saved chats"}</p>}
