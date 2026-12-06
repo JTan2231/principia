@@ -6,8 +6,15 @@ export function messageFor(error: unknown) {
 
 type Feed<Result> = { key: string | null; pages: Result[]; busy: boolean; error: string | null };
 
-export function useFeed<Result>(key: string | null, ready: boolean, revision: number, read: (cursor?: string) => Promise<Result>) {
+export function useFeed<Result>(
+  key: string | null,
+  ready: boolean,
+  revision: number,
+  read: (cursor?: string) => Promise<Result>,
+  pageCursor?: (page: Result) => string | null,
+) {
   const serial = useRef(0);
+  const loaded = useRef<{ key: string | null; count: number }>({ key: null, count: 0 });
   const [feed, setFeed] = useState<Feed<Result>>({ key: null, pages: [], busy: false, error: null });
 
   const load = useCallback(async (cursor?: string) => {
@@ -19,16 +26,28 @@ export function useFeed<Result>(key: string | null, ready: boolean, revision: nu
     }));
     try {
       const page = await read(cursor);
+      const pages = [page];
+      const loadedCount = loaded.current.key === key ? loaded.current.count : 0;
+      if (pageCursor && !cursor) {
+        let nextCursor = pageCursor(page);
+        while (nextCursor && pages.length < loadedCount && request === serial.current) {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Each page supplies the cursor for the next page.
+          const nextPage = await read(nextCursor);
+          pages.push(nextPage);
+          nextCursor = pageCursor(nextPage);
+        }
+      }
       if (request !== serial.current) return;
+      loaded.current = { key, count: (cursor ? loadedCount : 0) + pages.length };
       setFeed(previous => ({
-        key, pages: cursor ? [...previous.pages, page] : [page], busy: false, error: null,
+        key, pages: cursor ? [...previous.pages, ...pages] : pages, busy: false, error: null,
       }));
     } catch (error) {
       if (request !== serial.current) return;
       const message = messageFor(error);
       setFeed(previous => ({ ...previous, busy: false, error: message }));
     }
-  }, [key, ready, read]);
+  }, [key, pageCursor, ready, read]);
 
   const invalidate = useCallback(() => {
     serial.current += 1;

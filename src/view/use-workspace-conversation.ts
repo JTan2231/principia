@@ -20,14 +20,13 @@ function conversationLayout(navigation: Navigation, feeds: Feeds, settings: Sett
   const { activeChat, ashtray } = feeds;
   const { newChatDefaults, newChatType } = settings;
   const isAshtray = Boolean(ashtray) || (selected ? activeChat?.type === "ashtray" : newChatType === "ashtray");
-  const isArchiveLanding = view.kind === "archive";
   const isNewChat = view.kind === "composer";
   const isTranscript = view.kind === "first-send" || view.kind === "chat";
-  const canCompose = ready && signedIn && selected?.archived !== true && !isArchiveLanding &&
+  const canCompose = ready && signedIn &&
     !hasDraft && ashtray?.canRetrySave !== true && (selected ? Boolean(activeChat) : newChatDefaults !== null);
-  const showComposer = !hasDraft && !isArchiveLanding && selected?.archived !== true &&
+  const showComposer = !hasDraft &&
     ashtray?.canRetrySave !== true && (!isAshtray || !selectedId || Boolean(ashtray));
-  return { isAshtray, isArchiveLanding, isNewChat, isTranscript, canCompose, showComposer };
+  return { isAshtray, isNewChat, isTranscript, canCompose, showComposer };
 }
 
 function generationStatus(connection: Connection, navigation: Navigation, feeds: Feeds, delivery: Delivery) {
@@ -79,12 +78,12 @@ function useImplementationReview({ bridge, connection, navigation, feeds, settin
   const { implementationId, live, page, projectId } = feeds;
   const review = useAshtrayReview({
     bridge, revisions: appState.ashtrayRevisions, threadId: selectedId, savedDraft: page?.ashtray?.draft,
-    liveDraft: live?.ashtray?.draft, canReview: Boolean(selected && !selected.archived && !implementationId),
+    liveDraft: live?.ashtray?.draft, canReview: Boolean(selected && !implementationId),
     ready: ready && signedIn, busy: busy || generating || live?.phase === "unknown", reportError: delivery.setResponseError,
   });
   const access = implementationAccess(connection, feeds, review, { busy, generating, turns, permissions: settings.permissionValue });
   const ci = useManagedCi(bridge, ready, selectedId, projectId,
-    selected?.archived !== true && !access.implementationComplete ? review.draft?.name : undefined);
+    access.implementationComplete ? undefined : review.draft?.name);
   return { review, ...access, ci };
 }
 

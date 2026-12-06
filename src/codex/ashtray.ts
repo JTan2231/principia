@@ -193,16 +193,26 @@ export async function saveAshtrayDraft(threadId: string, text: string): Promise<
   return draft;
 }
 
+const originalRequestHeading = "## Original request";
+const approvedDraftHeading = "## Approved Ashtray draft";
+
 export function ashtrayApprovalPrompt(original: string, draft: AshtrayDraft, comments?: string, managedCi = false): string {
   const prompt = [
     managedCi ? ashtrayManagedImplementationInstructions : "Implement the approved Ashtray draft.",
-    "## Original request",
+    originalRequestHeading,
     original,
-    "## Approved Ashtray draft",
+    approvedDraftHeading,
     JSON.stringify(draft, null, 2),
   ];
   if (comments?.trim()) prompt.push("## Approval comments", comments);
   return prompt.join("\n\n");
+}
+
+export function approvalPromptMatchesDraft(text: string, original: string, draftName: string): boolean {
+  // Read the generated draft section after the original request, which can include its own headings.
+  const start = text.indexOf("\n\n");
+  const draftSection = ["", originalRequestHeading, original, approvedDraftHeading, `{\n  "name": ${JSON.stringify(draftName)},`];
+  return start !== -1 && text.startsWith(draftSection.join("\n\n"), start);
 }
 
 export async function completeAshtrayDraft(
@@ -212,7 +222,7 @@ export async function completeAshtrayDraft(
   output: string | undefined,
   retry: boolean,
 ): Promise<AshtrayChat> {
-  const result = { draft: null, clientId: attempt.clientId, permissions: attempt.permissions };
+  const result = { draft: null, clientId: attempt.clientId, permissions: attempt.permissions, approvedDraftName: null };
   try {
     const current = await storage.read(threadId);
     if (!current || current.clientId !== attempt.clientId || current.draft || (current.error && !retry)) {

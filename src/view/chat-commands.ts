@@ -36,11 +36,10 @@ export function useChatConfirmation({ actions, navigation }: ChatWorkspace) {
 export function chatCommands(workspace: ChatWorkspace, dialog: ReturnType<typeof useChatConfirmation>) {
   const { bridge, actions, connection, navigation, feeds, settings, delivery, conversation } = workspace;
   const { appState, ready, signingIn, refresh, setApp } = connection;
-  const { selected, openChat, closeChat } = navigation;
-  const { hideMenu } = navigation.menu;
+  const { openChat, closeChat } = navigation;
   const { projectId, projects } = feeds;
   const { run, busy } = actions;
-  const { generating, review } = conversation;
+  const { review } = conversation;
   const { confirmation, dialogValue, openConfirmation, closeConfirmation } = dialog;
   const { setDraft, setApprovalComment, sendMessage, setResponseError } = delivery;
   const { setOptions, modelOverride, pendingEffort, selectedModel, effortValue } = settings;
@@ -86,7 +85,7 @@ export function chatCommands(workspace: ChatWorkspace, dialog: ReturnType<typeof
             permissions: "read-only",
           };
           const result = await bridge.branchChat({ threadId: choice.chat.id, beforeTurnId: choice.turnId });
-          openChat({ id: result.threadId, archived: false, projectId });
+          openChat({ id: result.threadId, projectId });
           setOptions(result.threadId, branchOptions);
           closeConfirmation();
           void sendMessage({ threadId: result.threadId, text: dialogValue, ...branchOptions }, result.threadId);
@@ -98,17 +97,6 @@ export function chatCommands(workspace: ChatWorkspace, dialog: ReturnType<typeof
       closeConfirmation();
       refresh(choice.type === "logout" ? undefined : choice.chat.id);
     }, true);
-  }
-
-  function toggleArchive() {
-    if (!selected || !ready || busy || generating) return;
-    const target = selected;
-    hideMenu();
-    void run(async () => {
-      await (target.archived ? bridge.restoreChat({ threadId: target.id }) : bridge.archiveChat({ threadId: target.id }));
-      openChat({ ...target, archived: !target.archived }, target.id);
-      refresh(target.id);
-    });
   }
 
   function accountAction() {
@@ -125,8 +113,7 @@ export function chatCommands(workspace: ChatWorkspace, dialog: ReturnType<typeof
   }
 
 
-  return { addProjectFolder, submitConfirmation, toggleArchive, accountAction };
+  return { addProjectFolder, submitConfirmation, accountAction };
 }
 
-export type ChatCommands = ReturnType<typeof chatCommands>;
 export type ChatConfirmation = ReturnType<typeof useChatConfirmation>;

@@ -1,4 +1,5 @@
 import type { AshtrayChat, ChatSummary, Generation, ProjectFolder } from "../shared/rpc";
+import type { AshtrayApprovals } from "./ashtray-approvals";
 import { ashtrayDeveloperInstructions, finalDraftText } from "./ashtray";
 import type { Turn } from "./generated/v2/Turn";
 import { verifyProjectCwd } from "./projects";
@@ -13,6 +14,7 @@ type Options = {
   projects: Pick<CodexProjects, "requireFolder">;
   fresh: Map<string, FreshChat>;
   draftSaves: ReadonlyMap<string, Promise<AshtrayChat>>;
+  ashtrayApprovals: Pick<AshtrayApprovals, "forget" | "isApproved">;
   findGeneration(threadId: string): [string, Generation] | undefined;
   patchGeneration(clientId: string, change: Partial<Generation>): void;
   removeGeneration(threadId: string): void;
@@ -31,9 +33,9 @@ export function inProgress(generation: Generation | undefined): boolean {
 export class ChatHistory {
   constructor(private readonly options: Options) {}
 
-  async listChats({ archived, cursor }: Params<"listChats">) {
+  async listChats({ cursor }: Params<"listChats">) {
     const { data, nextCursor } = await this.options.transport.request("thread/list", {
-      archived,
+      archived: false,
       cursor,
       limit: PAGE_SIZE,
       modelProviders: [],
@@ -41,15 +43,13 @@ export class ChatHistory {
       sortKey: "updated_at",
       sortDirection: "desc",
     });
-    // oxlint-disable-next-line oxc/no-map-spread -- Keep the cached fresh chat immutable when its listed name differs.
     const listed = await Promise.all(data.filter(thread => !thread.ephemeral).map(async (thread) => {
-      const fresh = archived ? undefined : this.options.fresh.get(thread.id)?.chat;
+      const fresh = this.options.fresh.get(thread.id)?.chat;
       const ashtray = await this.options.settings.ashtray?.read(thread.id);
       const chat = summarize(thread, Boolean(ashtray) || fresh?.type === "ashtray");
-      if (fresh && !chat.preview) return { ...fresh, name: chat.name ?? fresh.name };
-      return this.withPermissions(chat, ashtray);
+      return this.withChatMetadata(fresh && !chat.preview ? { ...fresh, name: chat.name ?? fresh.name } : chat, ashtray);
     }));
-    if (archived || cursor) return { data: listed, nextCursor };
+    if (cursor) return { data: listed, nextCursor };
     const listedIds = new Set(listed.map(chat => chat.id));
     const pending = [...this.options.fresh.values()].toReversed().flatMap(({ chat }) =>
       chat.preview && !listedIds.has(chat.id) ? [chat] : []);
@@ -61,7 +61,7 @@ export class ChatHistory {
     if (fresh) {
       const ashtray = await this.options.settings.ashtray?.read(threadId) ?? this.options.findGeneration(threadId)?.[1].ashtray;
       return {
-        chat: await this.withPermissions(fresh.chat, ashtray),
+        chat: await this.withChatMetadata(fresh.chat, ashtray),
         data: [],
         nextCursor: null,
         ...(ashtray ? { ashtray } : {}),
@@ -83,7 +83,7 @@ export class ChatHistory {
       if (turn?.status === "completed") ashtray = await this.options.completeDraft(threadId, ashtray, finalDraftText(turn.items));
     }
     return {
-      chat: await this.withPermissions(summarize(thread, Boolean(ashtray)), ashtray),
+      chat: await this.withChatMetadata(summarize(thread, Boolean(ashtray)), ashtray),
       data: data.toReversed().map((turn) => displayTurn(turn, ashtray)),
       nextCursor,
       ...(ashtray ? { ashtray } : {}),
@@ -136,24 +136,24 @@ export class ChatHistory {
     this.options.historyChanged(threadId);
   }
 
-  async removeOrRestore(method: "thread/archive" | "thread/unarchive" | "thread/delete", threadId: string): Promise<void> {
-    await this.options.transport.request(method, { threadId });
-    if (method === "thread/delete") {
-      this.options.clearRevision(threadId);
-      await Promise.allSettled([
-        this.options.settings.ashtray?.remove?.(threadId),
-        this.options.settings.chatPermissions?.remove(threadId),
-        this.options.settings.managedCi?.remove(threadId),
-      ]);
-    }
+  async deleteChat(threadId: string): Promise<void> {
+    await this.options.transport.request("thread/delete", { threadId });
+    this.options.clearRevision(threadId);
+    await Promise.allSettled([
+      this.options.settings.ashtray?.remove?.(threadId),
+      this.options.settings.chatPermissions?.remove(threadId),
+      this.options.settings.managedCi?.remove(threadId),
+    ]);
     this.options.fresh.delete(threadId);
-    if (method !== "thread/unarchive") this.options.removeGeneration(threadId);
+    this.options.ashtrayApprovals.forget(threadId);
+    this.options.removeGeneration(threadId);
     this.options.historyChanged(threadId);
   }
 
-  private async withPermissions(chat: ChatSummary, ashtray: AshtrayChat | null | undefined): Promise<ChatSummary> {
+  private async withChatMetadata(chat: ChatSummary, ashtray: AshtrayChat | null | undefined): Promise<ChatSummary> {
     const permissions = ashtray ? ashtray.permissions : await this.options.settings.chatPermissions?.read(chat.id);
-    return permissions ? { ...chat, permissions } : chat;
+    const summary = permissions ? { ...chat, permissions } : chat;
+    return ashtray ? { ...summary, approved: await this.options.ashtrayApprovals.isApproved(chat.id, ashtray) } : summary;
   }
 
   async startEmpty(model?: string, ashtray = false, folder?: ProjectFolder): Promise<string> {
@@ -198,13 +198,17 @@ export class ChatHistory {
     return turn?.status === "completed" ? turn : undefined;
   }
 
-  async findClientTurn(threadId: string, clientId: string): Promise<Turn | undefined> {
+  findClientTurn(threadId: string, clientId: string): Promise<Turn | undefined> {
+    return this.findTurn(threadId, turn => matchesClient(turn, clientId));
+  }
+
+  async findTurn(threadId: string, matches: (turn: Turn) => boolean): Promise<Turn | undefined> {
     const visited = new Set<string>();
     let cursor: string | undefined;
     do {
       // oxlint-disable-next-line eslint/no-await-in-loop -- Each response supplies the next page cursor.
       const { data, nextCursor } = await this.listTurns(threadId, cursor);
-      const turn = data.find(candidate => matchesClient(candidate, clientId));
+      const turn = data.find(candidate => matches(candidate));
       if (turn) return turn;
       if (!nextCursor) return undefined;
       if (visited.has(nextCursor)) throw new Error("Codex repeated a history cursor.");

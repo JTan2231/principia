@@ -29,6 +29,8 @@ export type AshtrayChat = {
   clientId?: string;
   permissions?: PermissionMode;
   implementationClientIds?: string[];
+  /** Null marks an unapproved revision. Older records omit this field. */
+  approvedDraftName?: string | null;
   canRetrySave?: boolean;
 };
 
@@ -51,6 +53,7 @@ export type ChatSummary = {
   model: string | null;
   reasoningEffort: string | null;
   type?: ChatType;
+  approved?: boolean;
   permissions?: PermissionMode;
   projectId?: string | null;
 };
@@ -139,7 +142,7 @@ export type AppRequests = {
   listProjects: Request<undefined, ProjectFolder[]>;
   addProjectFolder: Request<undefined, ProjectFolder | null>;
   openChatLink: Request<{ url: string }, void>;
-  listChats: Request<{ archived: boolean; cursor?: string }, Page<ChatSummary>>;
+  listChats: Request<{ cursor?: string }, Page<ChatSummary>>;
   readChat: Request<{ threadId: string; cursor?: string }, ChatPage>;
   send: Request<{
     clientId?: string;
@@ -177,8 +180,6 @@ export type AppRequests = {
   retryAshtraySave: Request<{ threadId: string }, void>;
   stop: Request<{ threadId: string }, void>;
   renameChat: Request<{ threadId: string; name: string }, void>;
-  archiveChat: Request<{ threadId: string }, void>;
-  restoreChat: Request<{ threadId: string }, void>;
   deleteChat: Request<{ threadId: string }, void>;
   branchChat: Request<{ threadId: string; beforeTurnId: string }, { threadId: string }>;
   revertChat: Request<{ threadId: string; beforeTurnId: string }, void>;

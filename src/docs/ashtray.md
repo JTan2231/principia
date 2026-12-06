@@ -78,6 +78,23 @@ implementation with write access ends the approval workflow. A draft whose
 older implementation completed with **Read-only** can be approved again with
 write access.
 
+### Approval status
+
+The [sidebar approval filter](conversations.md#manage-history) uses the
+approval status of the current saved draft. **Unapproved** includes chats
+where drafting or saving is still in progress. A saved revision starts as
+**Unapproved**.
+
+The draft becomes **Approved** when Principia records your approval from
+**Implementation only** or **Approve with CI**. Principia records it before
+implementation and any worktree setup. The status stays **Approved** if
+setup or implementation fails, or if you stop implementation. Changes to
+[CI status](managed-ci/operation.md#read-the-result) also leave the draft
+**Approved**.
+
+For older drafts, Principia uses the saved implementation turn in the draft's
+chat to recover approval for that revision.
+
 ## Recover a draft save
 
 Principia looks for the `ashtray` command on its process path and in
@@ -97,7 +114,7 @@ draft name and the ID of the conversation that produced it to derive a stable
 file name. If that file already contains the same draft, Principia uses it.
 A file with different content causes the save to fail.
 
-Principia retains the current saved draft and implementation state in its
-local chat metadata. Ashtray saves revisions as separate files. Start a new
-chat to make another proposal. When you delete a chat, its saved draft files
-stay in Ashtray.
+Principia retains the current saved draft, its approval, and implementation
+state in its local chat metadata. Ashtray saves revisions as separate files.
+Start a new chat to make another proposal. When you delete a chat, its saved
+draft files stay in Ashtray.

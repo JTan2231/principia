@@ -1,5 +1,6 @@
 import type { AppEventListener, AshtrayChat, Generation } from "../shared/rpc";
 import { displayActivity, settleActivity } from "./activity";
+import type { AshtrayApprovals } from "./ashtray-approvals";
 import type { AshtrayRevisions } from "./ashtray-revisions";
 import { finalDraftText } from "./ashtray";
 import type { ItemCompletedNotification } from "./generated/v2/ItemCompletedNotification";
@@ -16,6 +17,7 @@ type Options = {
   submissions: Map<string, Submission>;
   fresh: Map<string, FreshChat>;
   revisions: Pick<AshtrayRevisions, "notify">;
+  ashtrayApprovals: Pick<AshtrayApprovals, "forget">;
   getGeneration(clientId: string): Generation | undefined;
   findGeneration(threadId: string): [string, Generation] | undefined;
   patchGeneration(clientId: string, change: Partial<Generation>): void;
@@ -152,6 +154,7 @@ export class TurnEvents {
       const current = options.findGeneration(threadId);
       if (current?.[1].chat) options.patchGeneration(current[0], { chat: undefined });
     }
+    if (threadId && (method === "thread/deleted" || method === "thread/reverted")) options.ashtrayApprovals.forget(threadId);
     options.historyChanged(threadId);
     return true;
   }

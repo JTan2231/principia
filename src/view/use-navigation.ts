@@ -2,21 +2,15 @@ import { useCallback, useRef, useState } from "react";
 import type { AppState, ChatSummary, NewChatDefaults } from "../shared/rpc";
 import { generationFor } from "./conversation";
 
-export type SelectedChat = { id: string; archived: boolean; summary?: ChatSummary; projectId?: string | null };
+export type SelectedChat = { id: string; summary?: ChatSummary; projectId?: string | null };
 
 type ComposerView = { kind: "composer"; projectId?: string; recoveredOptions?: NewChatDefaults };
 type NavigationView =
   | ComposerView
   | { kind: "first-send"; composer: ComposerView; clientId: string; pending: boolean }
-  | { kind: "chat"; chat: SelectedChat }
-  | { kind: "archive" };
+  | { kind: "chat"; chat: SelectedChat };
 
 const recent: ComposerView = { kind: "composer" };
-const archive: NavigationView = { kind: "archive" };
-
-function isArchived(view: NavigationView) {
-  return view.kind === "archive" || (view.kind === "chat" && view.chat.archived);
-}
 
 export function newDraftKey(projectId?: string | null) {
   return projectId ? `project:${projectId}` : "";
@@ -41,23 +35,17 @@ export function useNavigation(resetView: () => void) {
     navigate({ kind: "composer", projectId, recoveredOptions });
   }, [navigate]);
 
-  const changeHistory = useCallback((archived: boolean) => {
-    if (archived === isArchived(current.current)) return;
-    navigate(archived ? archive : recent);
-  }, [navigate]);
-
   const isCurrentChat = useCallback((threadId: string) => {
     const active = current.current;
     return active.kind === "chat" && active.chat.id === threadId;
   }, []);
 
-  const openChat = useCallback((chat: SelectedChat, ifCurrentThreadId?: string) => {
-    if (ifCurrentThreadId !== undefined && !isCurrentChat(ifCurrentThreadId)) return;
+  const openChat = useCallback((chat: SelectedChat) => {
     navigate({ kind: "chat", chat });
-  }, [isCurrentChat, navigate]);
+  }, [navigate]);
 
   const closeChat = useCallback((threadId: string) => {
-    if (isCurrentChat(threadId)) navigate(isArchived(current.current) ? archive : recent);
+    if (isCurrentChat(threadId)) navigate(recent);
   }, [isCurrentChat, navigate]);
 
   const updateRecoveredOptions = useCallback((changes: NewChatDefaults) => {
@@ -80,7 +68,7 @@ export function useNavigation(resetView: () => void) {
   const resolveFirstSend = useCallback((clientId: string, threadId: string, summary?: ChatSummary) => {
     const active = current.current;
     if (active.kind !== "first-send" || active.clientId !== clientId) return;
-    openChat({ id: threadId, archived: false, summary, projectId: active.composer.projectId });
+    openChat({ id: threadId, summary, projectId: active.composer.projectId });
   }, [openChat]);
 
   const observeAppState = useCallback((state: AppState) => {
@@ -102,9 +90,9 @@ export function useNavigation(resetView: () => void) {
   const composer = view.kind === "composer" ? view : submission?.composer;
   const composerProjectId = composer?.projectId;
   return {
-    view, selected, submission, composerProjectId, recoveredOptions: composer?.recoveredOptions, archived: isArchived(view),
+    view, selected, submission, composerProjectId, recoveredOptions: composer?.recoveredOptions,
     draftKey: selected?.id ?? newDraftKey(composerProjectId),
-    openComposer, changeHistory, openChat, closeChat, isCurrentChat, updateRecoveredOptions,
+    openComposer, openChat, closeChat, isCurrentChat, updateRecoveredOptions,
     startFirstSend, resolveFirstSend, observeAppState, failFirstSend,
   };
 }

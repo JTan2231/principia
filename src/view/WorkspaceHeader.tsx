@@ -1,4 +1,4 @@
-import type { ChatCommands, ChatConfirmation } from "./chat-commands";
+import type { ChatConfirmation } from "./chat-commands";
 import { ChatTitle } from "./ChatTitle";
 import { displayName } from "./conversation";
 import { Icon } from "./Icon";
@@ -8,7 +8,6 @@ import type { ChatWorkspace } from "./use-chat-workspace";
 type HeaderProps = {
   workspace: ChatWorkspace;
   openConfirmation: ChatConfirmation["openConfirmation"];
-  toggleArchive: ChatCommands["toggleArchive"];
 };
 
 const chatTypeOptions = [
@@ -22,14 +21,13 @@ function effortLabel(effort: string) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-function HeaderMain({ workspace, openConfirmation, toggleArchive }: HeaderProps) {
+function HeaderMain({ workspace, openConfirmation }: HeaderProps) {
   const { actions, connection, conversation, feeds, navigation } = workspace;
-  const { archived, selected, sidebarOpen, setSidebarOpen, menu } = navigation;
-  const { activeChat, project } = feeds;
+  const { selected, sidebarOpen, setSidebarOpen, menu } = navigation;
+  const { activeChat } = feeds;
   const { isAshtray, generating, review } = conversation;
   const { showMenu, setShowMenu } = menu;
-  const selectedArchived = selected?.archived === true;
-  const title = selected ? displayName(activeChat) : archived ? "Archived chats" : isAshtray ? "New Ashtray draft" : "New chat";
+  const title = selected ? displayName(activeChat) : isAshtray ? "New Ashtray draft" : "New chat";
 
   return <div className="workspace-header-main">
     <button type="button" className="icon-button sidebar-toggle" aria-label="Show history"
@@ -37,10 +35,8 @@ function HeaderMain({ workspace, openConfirmation, toggleArchive }: HeaderProps)
       <Icon name="sidebar" />
     </button>
     <div className="workspace-heading">
-      {selected && <Icon name={isAshtray ? "matrix" : selectedArchived ? "archive" : "message"} size={17} />}
+      {selected && <Icon name={isAshtray ? "matrix" : "message"} size={17} />}
       <span title={title}>{selected ? <ChatTitle chat={activeChat} /> : title}</span>
-      {selectedArchived && <small>Archived</small>}
-      {selectedArchived && project && <span className="archived-project" title={project.path}>{project.name}</span>}
     </div>
     {selected && activeChat && <div className="chat-actions" ref={menu.actions}>
       <button type="button" className="icon-button" aria-label="Chat actions" aria-expanded={showMenu}
@@ -49,13 +45,9 @@ function HeaderMain({ workspace, openConfirmation, toggleArchive }: HeaderProps)
       </button>
       {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This popover groups action buttons outside a form. */}
       {showMenu && <div className="popover" role="group" aria-label="Chat actions">
-        {!selected.archived && <button type="button"
+        <button type="button"
           onClick={() => openConfirmation({ type: "rename", chat: selected }, activeChat.name ?? displayName(activeChat))}>
           <Icon name="edit" size={16} />Rename chat
-        </button>}
-        <button type="button" onClick={toggleArchive}>
-          <Icon name={selected.archived ? "restore" : "archive"} size={16} />
-          {selected.archived ? "Restore chat" : "Archive chat"}
         </button>
         <button type="button" className="destructive-action" onClick={() => openConfirmation({ type: "delete", chat: selected })}>
           <Icon name="trash" size={16} />Delete chat
@@ -128,13 +120,13 @@ function WorkspaceSettings({ workspace }: { workspace: ChatWorkspace }) {
   </div>;
 }
 
-export function WorkspaceHeader({ workspace, openConfirmation, toggleArchive }: HeaderProps) {
+export function WorkspaceHeader({ workspace, openConfirmation }: HeaderProps) {
   const { connection, conversation, feeds } = workspace;
   const { canCompose, isNewChat, showComposer } = conversation;
   const shouldSignIn = !canCompose && connection.ready && !connection.signedIn;
   const showSettings = showComposer && !shouldSignIn && (Boolean(feeds.projectId) || isNewChat || canCompose);
   return <header className="workspace-header">
-    <HeaderMain workspace={workspace} openConfirmation={openConfirmation} toggleArchive={toggleArchive} />
+    <HeaderMain workspace={workspace} openConfirmation={openConfirmation} />
     {showSettings && <WorkspaceSettings workspace={workspace} />}
   </header>;
 }
