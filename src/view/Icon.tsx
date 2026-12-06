@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 type IconName = "brand" | "plus" | "message" | "matrix" | "archive" | "chevron" | "more" |
   "edit" | "trash" | "restore" | "arrow-up" | "stop" | "branch" | "revert" |
-  "regenerate" | "sidebar" | "close" | "account" | "alert" | "folder";
+  "regenerate" | "sidebar" | "close" | "account" | "alert" | "folder" | "settings";
 
 const iconPaths: Record<IconName, ReactNode> = {
   brand: <><path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4m0-13.4L5.3 18.7"/><circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none"/></>,
@@ -25,6 +25,7 @@ const iconPaths: Record<IconName, ReactNode> = {
   close: <path d="m6 6 12 12M18 6 6 18"/>,
   account: <><circle cx="12" cy="8" r="3.5"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/></>,
   alert: <><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5M12 16h.01"/></>,
+  settings: <><path d="M5 6h14M5 12h14M5 18h14"/><path d="M9 4v4m6 2v4m-6 2v4" strokeWidth="3"/></>,
 };
 
 export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {

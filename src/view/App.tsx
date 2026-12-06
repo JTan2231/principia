@@ -1,3 +1,5 @@
+import { useCallback, useState } from "react";
+import type { ProjectFolder } from "../shared/rpc";
 import type { AppBridge } from "../shared/rpc";
 import { SavedAshtrayDraft } from "./AshtrayChat";
 import { ChatComposer } from "./ChatComposer";
@@ -5,6 +7,7 @@ import { ConfirmationDialog, GuidelinesDialog } from "./ChatDialogs";
 import { ChatSidebar } from "./ChatSidebar";
 import { ChatTranscript } from "./ChatTranscript";
 import { Icon } from "./Icon";
+import TeleteConfigEditor from "./TeleteConfigEditor";
 import { WorkspaceHeader } from "./WorkspaceHeader";
 import { WorkspaceNotices } from "./WorkspaceNotices";
 import { chatCommands, useChatConfirmation } from "./chat-commands";
@@ -37,6 +40,28 @@ function accountStatus({ appState, online, signedIn, signingIn }: ChatWorkspace[
   return signingIn ? "Cancel sign-in" : "Sign in with ChatGPT";
 }
 
+function useTeleteEditors() {
+  const [openId, setOpenId] = useState<string>();
+  const [visited, setVisited] = useState(() => new Set<string>());
+  const open = useCallback((projectId: string) => {
+    setVisited(previous => new Set(previous).add(projectId));
+    setOpenId(projectId);
+  }, []);
+  const close = useCallback(() => setOpenId(undefined), []);
+  return { openId, visited, open, close };
+}
+
+function TeleteEditors({ folders, bridge, state, refreshPreview }: {
+  folders: readonly ProjectFolder[];
+  bridge: AppBridge;
+  state: ReturnType<typeof useTeleteEditors>;
+  refreshPreview: () => void;
+}) {
+  return folders.filter(folder => state.visited.has(folder.id)).map(folder => <TeleteConfigEditor
+    key={folder.id} bridge={bridge} project={folder} open={state.openId === folder.id}
+    onClose={state.close} refreshPreview={refreshPreview} />);
+}
+
 export default function App({ bridge }: { bridge: AppBridge }) {
   const workspace = useChatWorkspace(bridge);
   const { connection, actions, navigation, feeds, conversation } = workspace;
@@ -44,13 +69,14 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const { busy, dialogError } = actions;
   const dialog = useChatConfirmation(workspace);
   const guidelines = useGuidelinesDialog();
+  const telete = useTeleteEditors();
   const commands = chatCommands(workspace, dialog);
   const statusText = accountStatus(connection);
 
   return <div className="app-shell">
     <ChatSidebar connection={connection} navigation={navigation} feeds={feeds} ciAttention={ci.attention}
       busy={busy} anyGenerating={anyGenerating} statusText={statusText} accountAction={commands.accountAction}
-      addProjectFolder={commands.addProjectFolder} openGuidelines={guidelines.openGuidelines} />
+      addProjectFolder={commands.addProjectFolder} openGuidelines={guidelines.openGuidelines} openTelete={telete.open} />
     <main className="workspace">
       <WorkspaceHeader workspace={workspace} openConfirmation={dialog.openConfirmation} toggleArchive={commands.toggleArchive} />
       <WorkspaceNotices workspace={workspace} />
@@ -61,6 +87,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         <ChatComposer workspace={workspace} accountAction={commands.accountAction} statusText={statusText} />
       </div>
     </main>
+    <TeleteEditors folders={feeds.folders} bridge={bridge} state={telete} refreshPreview={ci.refreshPreview} />
     <GuidelinesDialog bridge={bridge} guidelines={guidelines} />
     <ConfirmationDialog dialog={dialog} busy={busy} dialogError={dialogError}
       hasAshtrayDraft={Boolean(ashtrayDraft)} submitConfirmation={commands.submitConfirmation} />

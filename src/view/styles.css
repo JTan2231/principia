@@ -157,7 +157,8 @@ p, h1, h2 { margin: 0; }
 .project-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; font-weight: 650; }
 .project-name svg { flex: none; }
 .project-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.project-heading .project-new-chat { width: 30px; height: 28px; }
+.project-actions { display: flex; flex: none; }
+.project-actions .icon-button { width: 28px; height: 28px; }
 .history-list .project-group ul { margin-left: 14px; }
 
 .chat-link {
@@ -760,6 +761,81 @@ p, h1, h2 { margin: 0; }
 .danger-button { background: var(--danger); color: white; }
 .danger-button:hover:not(:disabled) { background: #872037; }
 .primary-button:disabled, .secondary-button:disabled, .danger-button:disabled { opacity: .52; }
+.telete-dialog { width: min(700px, calc(100% - 24px)); overflow: hidden; }
+.telete-dialog .dialog-header { flex: none; align-items: flex-start; padding-bottom: 13px; border-bottom: 1px solid var(--line); }
+.telete-dialog .dialog-header p { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.telete-dialog .dialog-header .icon-button { font-size: 22px; }
+.telete-editor { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.telete-dialog[open] { display: flex; flex-direction: column; }
+.telete-body { overflow: auto; padding-block: 15px 20px; }
+.telete-body > .text-button { justify-self: start; }
+.telete-file { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: flex-end; margin-bottom: 4px; }
+.telete-file > label { flex: 1 1 220px; }
+.telete-file > button { min-height: 34px; text-align: start; }
+.telete-inputs { display: grid; gap: 10px; min-width: 0; padding: 0; margin: 0; border: 0; }
+.telete-inputs:disabled { opacity: .72; }
+.telete-edit-mode { display: flex; gap: 3px; justify-self: start; padding: 3px; border-radius: 8px; background: var(--canvas); }
+.telete-edit-mode button {
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+.telete-edit-mode button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px #2e21441a; }
+.telete-edit-mode button:disabled { opacity: .55; }
+.telete-field { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.telete-field small { color: var(--muted); font-size: 11px; font-weight: 400; }
+.telete-dialog .telete-field select {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+}
+.telete-dialog .telete-field textarea { min-height: 48px; }
+.telete-dialog .telete-field textarea, .telete-stage pre {
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+.telete-dialog .telete-field .telete-raw { min-height: 150px; max-height: 52vh; }
+.telete-form-fields, .telete-group-content { display: grid; gap: 11px; min-width: 0; }
+.telete-group { min-width: 0; margin: 0; padding: 5px 12px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.telete-group legend { padding: 0 5px; color: var(--ink); font-size: 12px; font-weight: 650; }
+.telete-field-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 10px 12px; }
+.telete-toggle { display: inline-flex; vertical-align: middle; margin-inline-start: 6px; }
+.telete-dialog .telete-toggle input { width: 14px; height: 14px; min-height: 0; padding: 0; margin: 0; accent-color: var(--primary); }
+.telete-result { display: grid; gap: 5px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px; }
+.telete-result-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+.telete-result-heading output { color: var(--ink); }
+.telete-result-heading output.dialog-error { color: var(--danger); }
+.telete-stage { min-width: 0; padding-top: 5px; border-top: 1px solid var(--line); }
+.telete-stage summary { width: fit-content; cursor: pointer; color: var(--ink); font-size: 12px; font-weight: 650; }
+.telete-stage h4 { margin-block: 6px 2px; font-size: 11px; }
+.telete-stage pre {
+  max-height: 210px;
+  overflow: auto;
+  margin-block: 3px 7px;
+  padding: 7px;
+  border-radius: 6px;
+  background: var(--canvas);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.telete-footer { flex: none; }
+.telete-footer > span { margin-inline-end: auto; color: var(--muted); font-size: 12px; }
+@media (max-width: 420px) {
+  .telete-footer { flex-wrap: wrap; }
+  .telete-footer > span { flex-basis: 100%; }
+}
+
 .sidebar-toggle, .sidebar-scrim { display: none; }
 
 @media (max-width: 720px) {
