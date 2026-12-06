@@ -958,7 +958,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
                     <Icon name="folder" size={15} />
                     <span>{project && <span className="visually-hidden">Project folder </span>}{project?.name ?? "Project folder"}</span>
                   </span>}
-                  {isNewChat && !projectId && <select className="composer-picker" aria-label="Chat type" value={newChatType}
+                  {isNewChat && <select className="composer-picker" aria-label="Chat type" value={newChatType}
                     disabled={busy || sendingDraft} onChange={event => {
                       setNewChatType(event.target.value === "ashtray" ? "ashtray" : "chat");
                     }}>

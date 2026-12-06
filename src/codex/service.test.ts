@@ -277,20 +277,26 @@ function ashtrayStorage(saveDraft: (threadId: string, text: string) => Promise<A
   };
 }
 
-test("saves only the structured final item when turn completion omits items", async () => {
+test("saves only the structured final item for a project draft when turn completion omits items", async () => {
   const outputs: string[] = [];
   const ashtray = ashtrayStorage(async (_threadId, text) => {
     outputs.push(text);
     return draft;
   });
-  await withService(async (service, events, finishSignIn) => {
+  await withService(async (service, events, finishSignIn, home) => {
     await signIn(service, finishSignIn);
-    const { threadId } = await service.send({ type: "ashtray", text: "ashtray fixture" });
+    const directory = join(home, "project");
+    await mkdir(directory);
+    const project = await service.addProjectFolder(directory);
+    const { threadId } = await service.send({ type: "ashtray", projectId: project.id, text: "ashtray fixture" });
     await waitForPhase(service, "completed");
     expect(outputs).toEqual([JSON.stringify(draft)]);
     expect((await service.getState()).generation?.ashtray?.draft).toEqual(draft);
-    expect((await service.listChats({ archived: false })).data).toMatchObject([{ id: threadId, type: "ashtray" }]);
+    expect((await service.listChats({ archived: false })).data).toMatchObject([
+      { id: threadId, type: "ashtray", projectId: project.id },
+    ]);
     const chat = await service.readChat({ threadId });
+    expect(chat.chat).toMatchObject({ type: "ashtray", projectId: project.id });
     expect(chat.ashtray?.draft).toEqual(draft);
     expect(chat.data.flatMap((turn) => turn.messages.map((message) => message.text))).toEqual(["ashtray fixture"]);
     expect(events.some((event) => event.type === "state" && event.state.generation?.messages.some(

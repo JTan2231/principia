@@ -119,7 +119,7 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
         if (params.threadId !== undefined) validateThread({ threadId: params.threadId });
         if (params.projectId !== undefined) {
           text(params.projectId, "project ID", 128);
-          if (params.threadId !== undefined || params.type === "ashtray") {
+          if (params.threadId !== undefined) {
             throw new Error("Choose a project when starting a new chat.");
           }
         }

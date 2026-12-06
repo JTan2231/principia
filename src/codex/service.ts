@@ -375,7 +375,7 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
     const drafting = threadId ? Boolean(previous) : type === "ashtray";
     if (threadId && type && drafting !== (type === "ashtray")) throw new Error("A saved chat keeps its chat type.");
     if (drafting && !this.options.ashtray) throw new Error("Ashtray drafting is unavailable.");
-    if (projectId !== undefined && (threadId || drafting)) {
+    if (projectId !== undefined && threadId) {
       throw new Error("Choose a project folder when starting a new chat.");
     }
     if (threadId && previous?.clientId && !previous.draft && !previous.error && !this.fresh.has(threadId)) {
