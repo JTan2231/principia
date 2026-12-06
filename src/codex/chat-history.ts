@@ -17,7 +17,7 @@ interface Options {
   readonly ashtrayApprovals: Readonly<Pick<AshtrayApprovals, "forget" | "isApproved">>;
   readonly conversation: ConversationState;
   readonly transport: CodexTransport;
-  readonly settings: Pick<CodexServiceOptions, "ashtray" | "chatPermissions" | "cwd" | "managedCi">;
+  readonly settings: Pick<CodexServiceOptions, "ashtray" | "chatPermissions" | "cwd" | "images" | "managedCi">;
   readonly projects: Pick<CodexProjects, "requireFolder">;
   readonly draftSaves: ReadonlyMap<string, Promise<AshtrayChat>>;
   readonly clearRevision: (threadId: string) => void;
@@ -112,15 +112,16 @@ class ChatHistory extends TurnHistory {
         ...(ashtray && { ashtray }),
       };
     }
-    const [{ thread }, { data, nextCursor }, stored] = await Promise.all([
+    const [{ thread }, stored] = await Promise.all([
       this.options.transport.request("thread/read", { threadId }),
-      this.listTurns(threadId, cursor),
       this.options.settings.ashtray?.read(threadId),
     ]);
+    const { data, nextCursor } = await this.listTurns(threadId, cursor, thread.historyMode);
+    const projectImage = this.options.settings.images.projector(threadId, thread.cwd);
     const ashtray = await this.resolveDraft({ cursor, data, stored, threadId });
     return {
       chat: await this.withChatMetadata(summarize(thread, Boolean(ashtray)), ashtray),
-      data: data.toReversed().map((turn) => displayTurn(turn, ashtray)),
+      data: data.toReversed().map((turn) => displayTurn(turn, ashtray, projectImage)),
       nextCursor,
       ...(ashtray && { ashtray }),
     };

@@ -15,7 +15,7 @@ const ConfirmationFooter = ({
   readonly busy: boolean;
   readonly actionLabel: string;
 }): React.ReactNode => {
-  const textRequired = confirmation.type === "rename" || confirmation.type === "branch";
+  const textRequired = confirmation.type === "rename" || (confirmation.type === "branch" && (confirmation.images?.length ?? 0) === 0);
   let buttonClass = "primary-button";
   if (confirmation.type === "delete" || confirmation.type === "revert") {
     buttonClass = "danger-button";

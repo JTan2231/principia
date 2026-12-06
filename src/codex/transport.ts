@@ -1,6 +1,7 @@
 import { RpcRequests, isObject } from "./rpc-requests";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { CodexConnectionError } from "./connection-error";
+import { CodexFrames } from "./frames";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { JsonObject } from "./rpc-requests";
 import type { Methods } from "./rpc-methods";
@@ -19,7 +20,7 @@ interface RpcError {
 }
 interface Connection {
   child: ChildProcessWithoutNullStreams;
-  buffer: string;
+  frames: CodexFrames;
   ready: Promise<void>;
   pending: RpcRequests;
 }
@@ -34,7 +35,6 @@ type IncomingMessage =
       readonly respond: (response: { readonly result: unknown } | { readonly error: RpcError }) => void;
     };
 
-const MAX_FRAME_LENGTH = 33_554_432;
 const CHILD_SHUTDOWN_MS = 1000;
 
 const childEnvironment = (codexHome: string): Record<string, string> => {
@@ -106,8 +106,8 @@ class CodexTransport {
       stdio: ["pipe", "pipe", "pipe"],
     });
     const connection: Connection = {
-      buffer: "",
       child,
+      frames: new CodexFrames(),
       pending: new RpcRequests(),
       ready: Promise.resolve(),
     };
@@ -209,24 +209,18 @@ class CodexTransport {
     if (this.connection !== connection) {
       return;
     }
-    const lines = (connection.buffer + chunk).split("\n");
-    connection.buffer = lines.pop() ?? "";
-    if (connection.buffer.length > MAX_FRAME_LENGTH) {
-      this.disconnect(connection, "Codex exceeded the protocol frame size limit.");
-      return;
-    }
-    for (const line of lines) {
-      if (this.connection !== connection || !this.readFrame(connection, line)) {
-        return;
+    try {
+      for (const line of connection.frames.read(chunk)) {
+        if (!this.readFrame(connection, line) || this.connection !== connection) {
+          return;
+        }
       }
+    } catch {
+      this.disconnect(connection, "Codex exceeded the protocol frame size limit.");
     }
   }
 
   private readFrame(connection: Connection, line: string): boolean {
-    if (line.length > MAX_FRAME_LENGTH) {
-      this.disconnect(connection, "Codex exceeded the protocol frame size limit.");
-      return false;
-    }
     if (!line.trim()) {
       return true;
     }

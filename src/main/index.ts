@@ -1,6 +1,6 @@
 import type { AppEvent, AppState } from "#src/shared/rpc";
+import { ChatImages, connectService, startupError } from "./desktop-startup";
 import Electrobun, { ApplicationMenu, BrowserWindow, Utils } from "electrobun/main";
-import { connectService, startupError } from "./desktop-startup";
 import type { CodexService } from "#src/codex/service";
 import type { DeepReadonly } from "#src/shared/readonly";
 import { ManagedCi } from "./managed-ci";
@@ -13,6 +13,7 @@ import nodePath from "node:path";
 import { teleteRuntime } from "./telete-runtime";
 
 const page = "views://main/index.html";
+const images = new ChatImages(nodePath.join(Utils.paths.userData, "codex"));
 const defaults = newChatDefaults(Utils.paths.userData);
 const guidelines = ashtrayGuidelines(Utils.paths.userData);
 const session: { startup?: Promise<AppState>; service?: CodexService } = {};
@@ -47,7 +48,7 @@ const managedCi = new ManagedCi(
 const startup = {
   binaryDirectory: nodePath.resolve(VIEWS_FOLDER, "../codex"),
   dataDirectory: Utils.paths.userData,
-  host: { guidelines, isClosing: (): boolean => closing },
+  host: { guidelines, images, isClosing: (): boolean => closing },
   managedCi,
   openSignInUrl: (url: string): void => {
     if (!Utils.openExternal(url)) {
@@ -112,6 +113,7 @@ const rpc = desktopRpc({
   defaults,
   editor,
   guidelines,
+  images,
   initService,
   isClosing: () => closing,
   managedCi,
@@ -162,7 +164,7 @@ Electrobun.events.on("before-quit", (event: ReturnType<typeof Electrobun.events.
       await editor.close();
       await session.service?.close();
     } finally {
-      await Promise.all([defaults.flush(), guidelines.flush()]);
+      await Promise.allSettled([defaults.flush(), guidelines.flush(), images.close()]);
       canQuit = true;
       Utils.quit();
     }

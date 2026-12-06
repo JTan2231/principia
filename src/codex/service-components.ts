@@ -81,6 +81,7 @@ class ServiceComponents {
       checkCwd: async (source): Promise<string> => this.checkRevisionCwd(source),
       findTurn: async (threadId, clientId): Promise<Turn | undefined> =>
         this.history.findClientTurn(threadId, clientId),
+      images: this.options.images,
       promote: (threadId, ashtray): void => {
         this.conversation.promote(threadId, ashtray);
       },
@@ -115,6 +116,7 @@ class ServiceComponents {
       draftSaves: this.conversation.drafts.pending,
       handleTurn: async (threadId, turn): Promise<void> => this.turnEvents.handleTurn(threadId, turn),
       history: this.history,
+      listModels: async () => this.account.listModels(),
       projects: this.projects,
       settings: this.options,
       transport: this.transport,

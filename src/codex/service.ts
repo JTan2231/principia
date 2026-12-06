@@ -10,6 +10,8 @@ import type {
 } from "#src/shared/rpc";
 import type { CodexServiceOptions, Params } from "./service-types";
 import { CodexSession } from "./service-session";
+import type { DeepReadonly } from "#src/shared/readonly";
+import type { ManagedCiSummary } from "#src/shared/managed-ci";
 import { finalDraftText } from "./ashtray";
 import { hasText } from "#src/shared/text";
 
@@ -18,6 +20,8 @@ const PROJECT_OPERATION = Symbol("project operation");
 
 class CodexService implements Omit<
   AppBridge,
+  | "stageImage"
+  | "readImage"
   | "subscribe"
   | "addProjectFolder"
   | "openChatLink"
@@ -79,6 +83,24 @@ class CodexService implements Omit<
 
   public async readChat(params: Params<"readChat">): Promise<ChatPage> {
     return this.session.history.readChat(params);
+  }
+
+  public async readMarkdownImage({ threadId, path }: Params<"readMarkdownImage">): Promise<string> {
+    const { options } = this.session;
+    const [{ thread }, records] = await Promise.all([
+      this.session.transport.request("thread/read", { threadId }),
+      options.managedCi?.list(),
+    ]);
+    let { cwd } = options;
+    if (hasText(thread.projectId)) {
+      const folder = await this.session.projects.requireFolder(thread.projectId);
+      cwd = folder.path;
+    }
+    const worktrees = (records ?? [])
+      .filter((record: DeepReadonly<ManagedCiSummary>) => record.threadId === threadId)
+      .toSorted((left: DeepReadonly<ManagedCiSummary>, right: DeepReadonly<ManagedCiSummary>) => right.created - left.created)
+      .map((record: DeepReadonly<ManagedCiSummary>) => record.worktree);
+    return options.images.readMarkdown(threadId, [...worktrees, cwd], path);
   }
 
   public async send(params: Params<"send">): Promise<{ threadId: string }> {

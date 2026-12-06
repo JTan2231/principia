@@ -68,9 +68,17 @@ interface ModelOption {
   isDefault: boolean;
   defaultReasoningEffort: string;
   supportedReasoningEfforts: string[];
+  inputModalities: readonly string[];
+}
+
+interface ChatImage {
+  readonly id: string;
+  readonly name: string;
+  readonly encodedLength?: number;
 }
 
 interface MessageContent {
+  images?: readonly ChatImage[];
   id: string;
   text: string;
   clientId?: string;
@@ -146,7 +154,11 @@ interface AppRequests {
   openChatLink: Request<{ url: string; }, void>;
   listChats: Request<{ cursor?: string; }, Page<ChatSummary>>;
   readChat: Request<{ threadId: string; cursor?: string; }, ChatPage>;
+  readImage: Request<{ id: string; }, string>;
+  readMarkdownImage: Request<{ threadId: string; path: string; }, string>;
+  stageImage: Request<{ name: string; dataUrl: string; }, ChatImage>;
   send: Request<{
+    images?: readonly ChatImage[];
     clientId?: string;
     threadId?: string;
     projectId?: string;
@@ -210,6 +222,7 @@ export type {
   ApprovalRequest,
   AshtrayChat,
   AshtrayRevision,
+  ChatImage,
   ChatPage,
   ChatSummary,
   ChatTurn,

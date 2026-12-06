@@ -1,4 +1,5 @@
 import type { ActivityMessage } from "./snapshots";
+import { MessageImages } from "./message-images";
 import type React from "react";
 
 const activityStatus = {
@@ -17,6 +18,7 @@ const ActivityRow = ({ message }: { readonly message: ActivityMessage }): React.
   </p>;
   return <div className="message message-activity">
     {activityHeading}
+    <MessageImages images={message.images} />
     {message.text && <p className="activity-detail">{message.text}</p>}
   </div>;
 };

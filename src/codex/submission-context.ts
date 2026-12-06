@@ -1,6 +1,7 @@
 import type { AshtrayChat, PermissionMode, ProjectFolder } from "#src/shared/rpc";
 import { nullable, optional } from "./protocol-fields";
 import type { DeepReadonly } from "#src/shared/readonly";
+import type { ImageInput } from "./ashtray-input";
 import type { LiveTranscript } from "./transcript";
 import type { ManagedCiScope } from "#src/shared/managed-ci";
 import type { Params } from "./service-types";
@@ -11,6 +12,7 @@ type TurnMode = ConstructorParameters<typeof LiveTranscript>[0];
 
 interface Context {
   readonly input: Params<"send">;
+  readonly imageInputs?: readonly ImageInput[];
   readonly clientId: string;
   readonly folder: ProjectFolder | undefined;
   readonly cwd: string;

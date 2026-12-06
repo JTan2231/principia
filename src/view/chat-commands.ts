@@ -1,8 +1,10 @@
 import { useCallback, useState } from "react";
+import type { ChatImage } from "#src/shared/rpc";
 import type { ChatOptions } from "./model-settings";
 import type { ChatWorkspace } from "./use-chat-workspace";
 import type { SelectedChat } from "./use-navigation";
 import type { SubmitEvent } from "react";
+import { emptyDraft } from "./message-draft";
 import { hasText } from "#src/shared/text";
 
 interface ChatConfirmationResult {
@@ -22,7 +24,7 @@ interface ChatCommandsResult {
 type Confirmation =
   | { readonly type: "logout"; }
   | { readonly type: "rename" | "delete"; readonly chat: SelectedChat; }
-  | { readonly type: "branch"; readonly chat: SelectedChat; readonly turnId: string; readonly regenerate?: boolean; }
+  | { readonly type: "branch"; readonly chat: SelectedChat; readonly turnId: string; readonly regenerate?: boolean; readonly images?: readonly ChatImage[]; }
   | { readonly type: "revert"; readonly chat: SelectedChat; readonly turnId: string; };
 
 const useChatConfirmation = ({ actions, navigation }: ChatWorkspace): ChatConfirmationResult => {
@@ -57,7 +59,7 @@ const branchOptions = (settings: ChatWorkspace["settings"]): ChatOptions => {
 const deleteChat = async (workspace: ChatWorkspace, id: string): Promise<void> => {
   await workspace.bridge.deleteChat({ threadId: id });
   workspace.navigation.closeChat(id);
-  workspace.delivery.setDraft(id, "");
+  workspace.delivery.setDraft(id, emptyDraft);
   workspace.delivery.setApprovalComment(id);
   workspace.conversation.review.clearComments(id);
   workspace.settings.setOptions(id);
@@ -70,7 +72,7 @@ const branchChat = async (workspace: ChatWorkspace, choice: Extract<Confirmation
   workspace.navigation.openChat({ id: threadId, projectId: workspace.feeds.projectId });
   workspace.settings.setOptions(threadId, options);
   dialog.closeConfirmation();
-  void workspace.delivery.sendMessage({ ...options, text: dialog.dialogValue, threadId }, threadId);
+  void workspace.delivery.sendMessage({ ...options, images: choice.images, text: dialog.dialogValue, threadId }, threadId);
   workspace.connection.refresh(threadId);
 };
 
@@ -112,7 +114,7 @@ const chatCommands = (workspace: ChatWorkspace, dialog: ChatConfirmationResult):
     event.preventDefault();
     const choice = dialog.confirmation;
     if (!choice || workspace.actions.busy) { return; }
-    if ((choice.type === "rename" || choice.type === "branch") && !dialog.dialogValue.trim()) { return; }
+    if ((choice.type === "rename" || (choice.type === "branch" && (choice.images?.length ?? 0) === 0)) && !dialog.dialogValue.trim()) { return; }
     void workspace.actions.run(async () => confirm(workspace, choice, dialog), true);
   };
   const addProjectFolder = (): void => {

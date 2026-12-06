@@ -1,13 +1,13 @@
+import type { Connection, Navigation, Settings } from "./conversation-sources";
+import { emptyDraft, hasDraftContent, submittedDraft } from "./message-draft";
 import { useCallback, useState } from "react";
 import type { AppBridge } from "#src/shared/rpc";
+import type { MessageDraft } from "./message-draft";
 import { generationFor } from "./conversation";
 import { hasText } from "#src/shared/text";
 import { messageFor } from "./feed";
 import { settleRequest } from "./settle-request";
-import type { useChatSettings } from "./use-chat-settings";
 import type { useWorkspaceActions } from "./use-workspace-actions";
-import type { useWorkspaceConnection } from "./use-workspace-connection";
-import type { useWorkspaceNavigation } from "./use-workspace-navigation";
 
 interface StopResponseResult {
   readonly stopResponse: (threadId: string) => Promise<void>;
@@ -17,13 +17,13 @@ interface StopResponseResult {
 interface ChatDeliveryResult {
   readonly answeringApprovals: ReadonlySet<string>;
   readonly approvalComments: ReadonlyMap<string, string>;
-  readonly drafts: Readonly<Partial<Record<string, string>>>;
+  readonly drafts: Readonly<Partial<Record<string, MessageDraft>>>;
   readonly respondToApproval: (threadId: string | null | undefined, id: string, decision: "accept" | "decline") => Promise<void>;
   readonly responseErrors: ReadonlyMap<string, string>;
   readonly sendMessage: (params: Readonly<Parameters<AppBridge["send"]>[0]>, key: string) => Promise<void>;
   readonly sendingThreads: ReadonlySet<string>;
   readonly setApprovalComment: (threadId: string, comments?: string) => void;
-  readonly setDraft: (key: string, text: string) => void;
+  readonly setDraft: (key: string, update: MessageDraft | ((previous: MessageDraft) => MessageDraft)) => void;
   readonly setResponseError: (threadId: string, error?: string) => void;
   readonly setSending: (id: string, pending: boolean) => void;
   readonly stopResponse: (threadId: string) => Promise<void>;
@@ -64,10 +64,10 @@ const useStopResponse = (bridge: AppBridge, setResponseError: (threadId: string,
 
 interface DeliverySources {
   readonly bridge: AppBridge;
-  readonly connection: ReturnType<typeof useWorkspaceConnection>;
-  readonly navigation: ReturnType<typeof useWorkspaceNavigation>;
+  readonly connection: Connection;
+  readonly navigation: Navigation;
   readonly actions: ReturnType<typeof useWorkspaceActions>;
-  readonly setOptions: ReturnType<typeof useChatSettings>["setOptions"];
+  readonly setOptions: Settings["setOptions"];
 }
 type Drafts = ChatDeliveryResult["drafts"];
 type DraftDelivery = Pick<ChatDeliveryResult, "drafts" | "setDraft" | "sendingThreads" | "setSending"> & {
@@ -76,9 +76,12 @@ type DraftDelivery = Pick<ChatDeliveryResult, "drafts" | "setDraft" | "sendingTh
 const useDraftDelivery = (): DraftDelivery => {
   const [drafts, setDrafts] = useState<Drafts>({});
   const [sendingThreads, setSendingThreads] = useState<ReadonlySet<string>>(() => new Set());
-  const setDraft = (key: string, text: string): void => {
-    setDrafts(previous => ({ ...previous, [key]: text }));
-  };
+  const setDraft: ChatDeliveryResult["setDraft"] = useCallback((key, update) => {
+    setDrafts(previous => {
+      if (typeof update === "function") { return { ...previous, [key]: update(previous[key] ?? emptyDraft) }; }
+      return { ...previous, [key]: update };
+    });
+  }, []);
 
   const setSending = useCallback((id: string, pending: boolean) => {
     setSendingThreads(previous => withPending(previous, id, pending));
@@ -129,7 +132,7 @@ const sendFromDraft = (
     refresh(targetId);
   };
   const sendMessage = async (params: Readonly<Parameters<AppBridge["send"]>[0]>, key: string): Promise<void> => {
-    const { threadId, text } = params;
+    const { threadId, text, images } = params;
     const clientId = globalThis.crypto.getRandomValues(new Uint32Array(clientIdWordCount)).join("-");
     if (!hasText(threadId) && !startFirstSend(clientId, key)) { return; }
     setActionError("");
@@ -138,7 +141,7 @@ const sendFromDraft = (
       setSending(threadId, true);
     }
     setDrafts(previous => {
-      if (previous[key] === text) { return { ...previous, [key]: "" }; }
+      if (submittedDraft(previous[key], params)) { return { ...previous, [key]: emptyDraft }; }
       return previous;
     });
     await settleRequest(async () => {
@@ -152,8 +155,8 @@ const sendFromDraft = (
       const targetId = generation?.threadId ?? threadId;
 
       setDrafts(previous => {
-        if (hasText(previous[targetId ?? key])) { return previous; }
-        return { ...previous, [targetId ?? key]: text };
+        if (hasDraftContent(previous[targetId ?? key] ?? emptyDraft)) { return previous; }
+        return { ...previous, [targetId ?? key]: { images, text } };
       });
       if (hasText(targetId)) {
         if (!hasText(threadId)) { recoverFirstSend(targetId, { chat: generation?.chat, clientId, params }); }

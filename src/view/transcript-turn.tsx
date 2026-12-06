@@ -13,7 +13,7 @@ const TranscriptTurn = ({ turn, workspace, openConfirmation }: TranscriptProps &
     !generating && !workspace.actions.busy && turn.status !== "inProgress" && turn.id !== "starting";
   const revertible = canChangeTurn && activeChat?.historyMode === "paginated";
   const editable = canChangeTurn && canCompose;
-  const hasResponse = turn.messages.some(message => message.kind === "assistant");
+  const hasResponse = turn.messages.some(message => message.kind === "assistant" || (message.kind === "activity" && (message.images?.length ?? 0) > 0));
   const messages = turn.messages.map(message => <TranscriptMessage key={message.id} message={message}
     workspace={workspace} openConfirmation={openConfirmation} editable={editable} revertible={revertible}
     hasResponse={hasResponse} turnId={turn.id} />);

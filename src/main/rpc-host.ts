@@ -1,4 +1,5 @@
 import type { AppRequests, AppState } from "#src/shared/rpc";
+import type { ChatImages } from "./chat-images";
 import type { CodexService } from "#src/codex/service";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { ManagedCi } from "./managed-ci";
@@ -7,6 +8,7 @@ import type { ashtrayGuidelines } from "./ashtray-guidelines";
 import type { newChatDefaults } from "./new-chat-defaults";
 
 interface RpcHost {
+  readonly images: Readonly<ChatImages>;
   readonly editor: Readonly<Pick<TeleteEditor, "requests">>;
   readonly codex: () => CodexService;
   readonly initService: () => Promise<AppState>;

@@ -1,8 +1,10 @@
 import type { ActivityMessage, Message, TurnStatus } from "#src/shared/rpc";
+import { generationStatus, projectItemImages } from "./transcript-images";
 import type { CollabAgentTool } from "./generated/v2/CollabAgentTool";
 import type { CommandAction as CommandActionPayload } from "./generated/v2/CommandAction";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { FileUpdateChange as FileUpdateChangePayload } from "./generated/v2/FileUpdateChange";
+import type { ProjectImage } from "./transcript-images";
 import type { SubAgentActivityKind } from "./generated/v2/SubAgentActivityKind";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
 import { hasText } from "#src/shared/text";
@@ -186,11 +188,8 @@ const mediaActivity = (item: MediaItem, recorded: Status): ActivityMessage => {
       return message({ id: item.id, text: item.path }, ["View image", "Viewing an image"], recorded);
     }
     case "imageGeneration": {
-      const labels = ["Generate image", "Generating an image"] as const;
-      if (item.failure) {
-        return message({ id: item.id, text: item.savedPath }, labels, "failed");
-      }
-      return message({ id: item.id, text: item.savedPath }, labels, recorded);
+      const info = generationStatus(item, recorded);
+      return message({ id: item.id, text: info.text }, ["Generate image", "Generating an image"], info.status);
     }
     case "subAgentActivity": {
       return message(
@@ -220,7 +219,7 @@ const recordedStatus = (item: ThreadItem, completed: boolean): Status => {
   }
   return "running";
 };
-const displayActivity = (item: ThreadItem, completed: boolean): ActivityMessage | undefined => {
+const activityDetails = (item: ThreadItem, completed: boolean): ActivityMessage | undefined => {
   const recorded = recordedStatus(item, completed);
   switch (item.type) {
     case "agentMessage": {
@@ -259,6 +258,19 @@ const displayActivity = (item: ThreadItem, completed: boolean): ActivityMessage 
       return undefined;
     }
   }
+};
+
+const displayActivity = (item: ThreadItem, completed: boolean, projectImage?: ProjectImage): ActivityMessage | undefined => {
+  const entry = activityDetails(item, completed);
+  if (entry?.activity.status !== "completed" && item.type !== "functionCallOutput") {
+    return entry;
+  }
+  const media = projectItemImages(item, projectImage);
+  if (media.images && item.type === "functionCallOutput") {
+    const name = toolName(item.namespace, item.name);
+    return { ...message({ id: item.id, text: name }, ["Tool output", "Receiving tool output"], "completed"), ...media };
+  }
+  return entry && { ...entry, ...media };
 };
 
 const settleActivityMessage = (entry: DeepReadonly<ActivityMessage>, status: TurnStatus): ActivityMessage => {

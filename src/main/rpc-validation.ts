@@ -109,6 +109,7 @@ export {
   maxIdentifierLength,
   maxLabelLength,
   maxMessageLength,
+  maxPathLength,
   maxSettingLength,
   text,
   validateApprovalDecision,

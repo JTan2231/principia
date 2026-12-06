@@ -3,6 +3,7 @@ import {
   maxIdentifierLength,
   maxLabelLength,
   maxMessageLength,
+  maxPathLength,
   maxSettingLength,
   text,
   validateApprovalDecision,
@@ -14,6 +15,7 @@ import {
   validateThread,
 } from "./rpc-validation";
 import { isDefined } from "#src/shared/optional";
+import { maxChatImages } from "#src/shared/image-limits";
 
 const chatActions = (
   host: RpcHost,
@@ -99,6 +101,19 @@ const validateDestination = (params: { readonly projectId?: string; readonly thr
   }
 };
 
+const validateMessage = (params: { readonly text: string; readonly images?: readonly unknown[] }): void => {
+  if (isDefined(params.images) && (!Array.isArray(params.images) || params.images.length > maxChatImages)) {
+    throw new Error(`Attach up to ${maxChatImages} images per message.`);
+  }
+  if ((params.images?.length ?? 0) > 0) {
+    if (typeof params.text !== "string" || params.text.length > maxMessageLength) {
+      throw new Error("Use at most 65,536 characters in a message.");
+    }
+  } else {
+    text(params.text, "message", maxMessageLength);
+  }
+};
+
 const sessionActions = (
   host: RpcHost,
 ): RequestHandlers<"cancelLogin" | "getState" | "listModels" | "login" | "logout" | "reconnect" | "respondToApproval" | "send"> => ({
@@ -119,9 +134,19 @@ const sessionActions = (
     }
     validateDestination(params);
     validateChatDefaults(params);
-    text(params.text, "message", maxMessageLength);
+    validateMessage(params);
     return host.codex().send(params);
   },
 });
 
-export { chatActions, draftActions, sessionActions };
+const imageActions = (host: RpcHost): RequestHandlers<"readImage" | "readMarkdownImage" | "stageImage"> => ({
+  readImage: async ({ id }) => host.images.read(id),
+  readMarkdownImage: async (params): Reply<"readMarkdownImage"> => {
+    validateThread(params);
+    text(params.path, "image path", maxPathLength);
+    return host.codex().readMarkdownImage(params);
+  },
+  stageImage: async ({ dataUrl, name }) => host.images.stage(name, dataUrl),
+});
+
+export { chatActions, draftActions, imageActions, sessionActions };

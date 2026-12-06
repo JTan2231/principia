@@ -1,6 +1,7 @@
 import { commentaryLabel, displayActivity, mcpLabel, message } from "./activity-message";
 import type { ActivityMessage } from "#src/shared/rpc";
 import type { DeepReadonly } from "#src/shared/readonly";
+import type { ProjectImage } from "./transcript-images";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
 import { isObject } from "./rpc-requests";
 
@@ -43,17 +44,19 @@ const planProgress = (params: Readonly<Record<string, unknown>>): ActivityMessag
 
 class TurnActivity {
   private readonly structured: boolean;
+  private readonly projectImage?: ProjectImage;
 
   private readonly entries = new Map<string, ActivityMessage>();
   private readonly reasoning = new Map<string, Map<number, string>>();
 
-  public constructor(structured = false) {
+  public constructor(structured = false, projectImage?: ProjectImage) {
     this.structured = structured;
+    this.projectImage = projectImage;
   }
 
   public item(item: ThreadItem, completed: boolean): ActivityMessage | undefined {
     if (item.type !== "agentMessage" || this.structured) {
-      const entry = displayActivity(item, completed);
+      const entry = displayActivity(item, completed, this.projectImage);
       const previous = this.entries.get(item.id);
       if (entry && (entry.activity.status !== "running" || !previous)) {
         if (item.type === "reasoning") {

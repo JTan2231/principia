@@ -19,10 +19,12 @@ const ConfirmationBody = ({ dialog, busy, dialogError, hasAshtrayDraft }: { read
   </>;
   const branchChatNoticeContent = confirmation.type === "branch" && <>
     <p>{labels.branchChatNotice}</p>
+    {confirmation.images && confirmation.images.length > 0 && <ul aria-label="Attached images">{confirmation.images.map((image, index) =>
+      <li key={`${image.id}-${String(index)}`}>{image.name}</li>)}</ul>}
     {confirmation.regenerate !== true && <>
       <label htmlFor="dialog-value">{labels.message}</label>
       <textarea id="dialog-value" value={dialogValue} rows={5} maxLength={65_536}
-        onChange={changeText} disabled={busy} required />
+        onChange={changeText} disabled={busy} required={(confirmation.images?.length ?? 0) === 0} />
     </>}
   </>;
   return <div className="dialog-body">

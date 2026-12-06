@@ -1,6 +1,7 @@
 import type { Components } from "react-markdown";
 import { MarkdownContext } from "./markdown-context";
 import { MarkdownHeading } from "./markdown-heading";
+import { MarkdownImage } from "./markdown-image";
 import { MarkdownLink } from "./markdown-link";
 import React from "react";
 import ReactMarkdown from "react-markdown";
@@ -13,12 +14,7 @@ type ContentProps = Readonly<Pick<React.ComponentProps<"pre">, "children">>;
 const markdownComponents: Components = {
   "a": MarkdownLink,
   h2: MarkdownHeading,
-  img: ({ alt }: { readonly alt?: string; }) => {
-    if (alt === "") {
-      return "Image";
-    }
-    return alt ?? "Image";
-  },
+  img: MarkdownImage,
   // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard users scroll overflowing code when the block has focus.
   pre: ({ children }: ContentProps) => <pre tabIndex={0}>{children}</pre>,
   // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard users scroll overflowing tables when the wrapper has focus.
@@ -31,14 +27,15 @@ const variantClasses = {
   user: "markdown message-text user-bubble",
 } as const;
 
-const MarkdownContent = ({ text, variant = "plain", lineBreaks = false, openLink }: {
+const MarkdownContent = ({ text, variant = "plain", lineBreaks = false, openLink, threadId }: {
   readonly text: string;
+  readonly threadId?: string;
   readonly variant?: keyof typeof variantClasses;
   readonly lineBreaks?: boolean;
   readonly openLink: (url: string) => void;
 }): React.ReactNode => {
   const footnotePrefix = `note-${React.useId()}-`;
-  const context = React.useMemo(() => ({ footnotePrefix, openLink }), [footnotePrefix, openLink]);
+  const context = React.useMemo(() => ({ footnotePrefix, openLink, threadId }), [footnotePrefix, openLink, threadId]);
   const rehypeOptions = React.useMemo(() => ({ clobberPrefix: footnotePrefix }), [footnotePrefix]);
   let plugins: typeof gfmWithBreaks = gfm;
   if (lineBreaks) {

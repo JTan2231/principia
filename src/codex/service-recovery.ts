@@ -108,8 +108,7 @@ class ServiceRecovery {
     turnId: string | null | undefined,
     clientId: string,
   ): Promise<Turn | undefined> {
-    const { data } = await this.parts.history.listTurns(threadId);
-    return data.find((current) => current.id === turnId || matchesClient(current, clientId));
+    return this.parts.history.findTurn(threadId, (current) => current.id === turnId || matchesClient(current, clientId));
   }
   private missingImplementation(threadId: string, clientId: string): void {
     this.parts.conversation.submissions.delete(clientId);

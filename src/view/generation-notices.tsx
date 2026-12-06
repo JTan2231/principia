@@ -1,3 +1,4 @@
+import { emptyDraft, recoveredDraft } from "./message-draft";
 import type { ChatWorkspace } from "./use-chat-workspace";
 import React from "react";
 import { conversationOptions } from "./message-options";
@@ -18,8 +19,8 @@ const useRecovery = (workspace: ChatWorkspace): { readonly retrySave: () => void
   const recoverDraft = React.useCallback(() => {
     if (!hasText(selectedId) || !live) { return; }
     const key = newDraftKey(projectId);
-    setDraft(key, drafts[selectedId] ?? live.messages.find(item => item.kind === "user")?.text ?? "");
-    setDraft(selectedId, "");
+    setDraft(key, recoveredDraft(drafts[selectedId], live.messages.find(item => item.kind === "user")));
+    setDraft(selectedId, emptyDraft);
     setOptions(selectedId);
     let chatType: "ashtray" | "chat" = "chat";
     if (isAshtray) { chatType = "ashtray"; }
@@ -45,7 +46,7 @@ const GenerationNotices = ({ workspace }: { readonly workspace: ChatWorkspace })
   const generationError = live?.phase === "unknown" && <div className="generation-error" role="alert">
     <p>{deliveryWarning(Boolean(ashtrayDraft))}</p>
     {!ashtrayDraft && hasText(chat.error) && hasText(selectedId) && ready && <button type="button" className="text-button"
-      onClick={recoverDraft}>{labels.moveDraftToANewChat}</button>}
+      disabled={workspace.delivery.drafts[selectedId]?.staging === true} onClick={recoverDraft}>{labels.moveDraftToANewChat}</button>}
   </div>;
   let saveLabel = "Retry saving draft";
   if (busy) { saveLabel = "Saving draft…"; }

@@ -20,6 +20,7 @@ import type { ThreadDeleteParams } from "./generated/v2/ThreadDeleteParams";
 import type { ThreadDeleteResponse } from "./generated/v2/ThreadDeleteResponse";
 import type { ThreadForkParams } from "./generated/v2/ThreadForkParams";
 import type { ThreadForkResponse } from "./generated/v2/ThreadForkResponse";
+import type { ThreadItem } from "./generated/v2/ThreadItem";
 import type { ThreadListParams } from "./generated/v2/ThreadListParams";
 import type { ThreadListResponse } from "./generated/v2/ThreadListResponse";
 import type { ThreadReadParams } from "./generated/v2/ThreadReadParams";
@@ -56,6 +57,7 @@ interface Methods {
         model: string;
         displayName: string;
         isDefault: boolean;
+        inputModalities: string[];
         defaultReasoningEffort: string;
         supportedReasoningEfforts?: { reasoningEffort: string }[];
       }[];
@@ -69,6 +71,10 @@ interface Methods {
   "thread/read": [ThreadReadParams, ThreadReadResponse];
   "thread/start": [ThreadStartParams & { projectId?: string | null }, ThreadStartResponse];
   "thread/resume": [ThreadResumeParams, ThreadResumeResponse];
+  "thread/items/list": [
+    { threadId: string; turnId: string; cursor?: string; limit: number; sortDirection: "asc" },
+    { data: { item: ThreadItem }[]; nextCursor: string | null },
+  ];
   "thread/turns/list": [ThreadTurnsListParams, ThreadTurnsListResponse];
   "thread/name/set": [ThreadSetNameParams, ThreadSetNameResponse];
   "thread/archive": [ThreadArchiveParams, ThreadArchiveResponse];

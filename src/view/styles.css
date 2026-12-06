@@ -1125,3 +1125,23 @@ p, h1, h2 { margin: 0; }
   color: var(--ink);
   background: var(--surface);
 }
+
+.composer { flex-wrap: wrap; }
+.composer-attachments, .composer-image-status { flex-basis: 100%; }
+.composer-attachments, .message-images { display: flex; flex-wrap: wrap; gap: 8px; }
+.composer-image-status { font-size: 13px; color: var(--muted); }
+.composer-image-status[role="alert"] { color: var(--danger); }
+.attach-button { align-self: flex-end; }
+.message-images { margin-block: 6px; }
+.message-user .message-images { justify-content: flex-end; }
+.image-preview { display: inline-flex; vertical-align: middle; max-width: 100%; }
+.image-thumbnail { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 0; overflow: hidden; }
+.image-thumbnail img { display: block; object-fit: contain; max-width: 100%; max-height: 260px; }
+.image-fallback { display: inline-block; padding: 8px; color: var(--muted); overflow-wrap: anywhere; }
+.draft-image { display: inline-flex; align-items: center; gap: 3px; max-width: 100%; }
+.draft-image .image-thumbnail img { width: 64px; height: 54px; }
+.image-dialog { border: 1px solid var(--line); border-radius: var(--radius); max-width: 94vw; max-height: 94vh; padding: 12px; color: var(--ink); background: var(--surface); }
+.image-dialog::backdrop { background: #18141f99; }
+.image-dialog-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 8px; }
+.image-dialog-bar strong { overflow-wrap: anywhere; }
+.image-dialog img { display: block; max-width: 100%; max-height: 78vh; object-fit: contain; margin-inline: auto; }

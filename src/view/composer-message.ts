@@ -1,5 +1,6 @@
 import type { AppBridge } from "#src/shared/rpc";
 import type { ChatWorkspace } from "./use-chat-workspace";
+import type { MessageDraft } from "./message-draft";
 import { conversationOptions } from "./message-options";
 import { hasText } from "#src/shared/text";
 
@@ -20,11 +21,12 @@ const modelOptions = (
 
 const composerMessage = (
   { navigation, settings }: Pick<ChatWorkspace, "navigation" | "settings">,
-  text: string
+  { text, images }: MessageDraft
 ): Parameters<AppBridge["send"]>[0] => {
   const { selected, composerProjectId } = navigation;
   const message: Parameters<AppBridge["send"]>[0] = {
     ...modelOptions(settings, Boolean(selected)),
+    images,
     permissions: settings.permissionValue,
     text,
     threadId: selected?.id,

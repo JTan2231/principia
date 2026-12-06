@@ -1,3 +1,4 @@
+import type { ChatImage } from "#src/shared/rpc";
 import { Icon } from "./icon";
 import React from "react";
 import type { SelectedChat } from "./use-navigation";
@@ -10,11 +11,12 @@ interface TurnMessageActionsProps {
   readonly selected: SelectedChat;
   readonly turnId: string;
   readonly text: string;
+  readonly images?: readonly ChatImage[];
   readonly openConfirmation: TranscriptProps["openConfirmation"];
 }
-const TurnMessageActions = ({ selected, turnId, text, openConfirmation, editable, revertible, hasResponse }: TurnMessageActionsProps): React.ReactNode => {
-  const edit = React.useCallback(() => { openConfirmation({ chat: selected, turnId, type: "branch" }, text); }, [openConfirmation, selected, text, turnId]);
-  const regenerate = React.useCallback(() => { openConfirmation({ chat: selected, regenerate: true, turnId, type: "branch" }, text); }, [openConfirmation, selected, text, turnId]);
+const TurnMessageActions = ({ selected, turnId, text, images, openConfirmation, editable, revertible, hasResponse }: TurnMessageActionsProps): React.ReactNode => {
+  const edit = React.useCallback(() => { openConfirmation({ chat: selected, images, turnId, type: "branch" }, text); }, [images, openConfirmation, selected, text, turnId]);
+  const regenerate = React.useCallback(() => { openConfirmation({ chat: selected, images, regenerate: true, turnId, type: "branch" }, text); }, [images, openConfirmation, selected, text, turnId]);
   const revert = React.useCallback(() => { openConfirmation({ chat: selected, turnId, type: "revert" }); }, [openConfirmation, selected, turnId]);
   if (!editable && !revertible) { return false; }
   return <div className="message-actions">

@@ -1,13 +1,14 @@
-import type { AshtrayChat, PermissionMode } from "#src/shared/rpc";
+import type { AshtrayChat, ModelOption, PermissionMode } from "#src/shared/rpc";
+import type { ImageInput, OriginalRequest } from "./ashtray-input";
 import { ashtrayApprovalPrompt, finalDraftText } from "./ashtray";
 import { nullable, optional } from "./protocol-fields";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { Options } from "./turn-options";
 import type { Params } from "./service-types";
 import type { Thread } from "./generated/v2/Thread";
-import { displayMessage } from "./transcript";
 import { hasText } from "#src/shared/text";
 import { isDefined } from "#src/shared/optional";
+import { originalRequest } from "./ashtray-input";
 
 const LAST = -1;
 
@@ -23,6 +24,7 @@ type TurnInput = Params<"send">;
 type ApprovalInput = Params<"approveAshtrayDraft">;
 interface Request {
   readonly input: TurnInput;
+  readonly imageInputs?: readonly ImageInput[];
   readonly ashtray?: DeepReadonly<AshtrayChat>;
   readonly ciScope?: ApprovalInput["ciScope"];
 }
@@ -55,52 +57,66 @@ class TurnRequests {
     this.options = options;
   }
 
-  private async sendSettings(input: TurnInput): Promise<{ drafting: boolean; projectId?: string }> {
+  private async sendSettings(input: TurnInput): Promise<{ drafting: boolean; projectId?: string; model?: string }> {
     const { projectId, threadId, type } = input;
     if (!hasText(threadId)) {
-      return { drafting: type === "ashtray", projectId };
+      return { drafting: type === "ashtray", model: input.model, projectId };
     }
     const previous = await this.options.settings.ashtray?.read(threadId);
     const drafting = Boolean(previous);
     verifySavedChat(input, drafting);
     await this.checkDraftCanContinue(threadId, previous);
-    return { drafting, projectId: await this.savedProject(threadId) };
+    const saved = await this.savedSettings(threadId);
+    return { drafting, model: optional(input.model ?? saved.model), projectId: optional(saved.projectId) };
   }
 
-  private async savedProject(threadId: string): Promise<string | undefined> {
+  private async savedSettings(threadId: string): Promise<Readonly<{ model: string | null; projectId?: string | null }>> {
     const fresh = this.options.conversation.fresh.get(threadId);
     if (fresh) {
-      return optional(fresh.chat.projectId);
+      return fresh.chat;
     }
     const { thread } = await this.options.transport.request("thread/read", { threadId });
-    return optional(thread.projectId);
+    return thread;
+  }
+
+  private async imageInputs(images: TurnInput["images"], model?: string): Promise<Request["imageInputs"]> {
+    if (!images || images.length === 0) {
+      return optional();
+    }
+    const catalog = await this.options.listModels();
+    const selected = catalog.find((entry: DeepReadonly<ModelOption>) => {
+      if (hasText(model)) {
+        return entry.model === model;
+      }
+      return entry.isDefault;
+    });
+    if (selected?.inputModalities.includes("image") !== true) {
+      throw new Error("Choose a model that accepts images before sending this message.");
+    }
+    return this.options.settings.images.inputs(images);
   }
 
   public async message(input: TurnInput): Promise<Request> {
     if (this.options.conversation.snapshot.account !== "signedIn") {
       throw new Error("Sign in before sending a message.");
     }
-    if (!input.text.trim()) {
-      throw new Error("Enter a message.");
+    if (!input.text.trim() && (input.images?.length ?? 0) === 0) {
+      throw new Error("Enter a message or attach an image.");
     }
-    const { drafting, projectId } = await this.sendSettings(input);
+    const { drafting, projectId, model } = await this.sendSettings(input);
     if (drafting && !this.options.settings.ashtray) {
       throw new Error("Ashtray drafting is unavailable.");
     }
-    return { input: { ...input, projectId }, ...(drafting && { ashtray: { draft: nullable() } }) };
+    const imageInputs = await this.imageInputs(input.images, model);
+    return { imageInputs, input: { ...input, projectId }, ...(drafting && { ashtray: { draft: nullable() } }) };
   }
 
-  private async approvalSource(threadId: string, clientId: string): Promise<{ original: string; thread: Thread }> {
+  private async approvalSource(threadId: string, clientId: string): Promise<OriginalRequest & { thread: Thread }> {
     const [{ thread }, turn] = await Promise.all([
       this.options.transport.request("thread/read", { threadId }),
       this.options.history.completedDraftTurn(threadId, clientId),
     ]);
-    const request = turn?.items.find((item) => item.type === "userMessage" && item.clientId === clientId);
-    const original = request && displayMessage(request)?.text;
-    if (!hasText(original?.trim())) {
-      throw new Error("Could not find the original Ashtray request.");
-    }
-    return { original, thread };
+    return { ...originalRequest(turn, clientId, thread.cwd), thread };
   }
 
   public async approval({ threadId, draftName, permissions, comments, ciScope }: ApprovalInput): Promise<Request> {
@@ -110,13 +126,14 @@ class TurnRequests {
     const ashtray = approvedDraft(await this.options.settings.ashtray?.read(threadId), draftName);
     const selectedPermissions = implementationPermissions(ashtray, permissions);
     await this.checkPreviousImplementation(threadId, ashtray);
-    const { original, thread } = await this.approvalSource(threadId, ashtray.clientId);
+    const { original, imageInputs, thread } = await this.approvalSource(threadId, ashtray.clientId);
     if (ciScope && (!hasText(thread.projectId) || !this.options.settings.managedCi)) {
       throw new Error("Select a project folder with a Telete workflow.");
     }
     return {
       ashtray,
       ciScope,
+      imageInputs,
       input: {
         effort: optional(thread.reasoningEffort),
         model: optional(thread.model),

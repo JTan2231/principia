@@ -1,6 +1,6 @@
 import { BrowserView, Utils } from "electrobun/main";
 import type { Reply, RequestHandlers, RpcHost } from "./rpc-host";
-import { chatActions, draftActions, sessionActions } from "./chat-rpc";
+import { chatActions, draftActions, imageActions, sessionActions } from "./chat-rpc";
 import { maxIdentifierLength, maxSettingLength, text, validateChatDefaults, validateThread } from "./rpc-validation";
 import { ASHTRAY_GUIDELINES_MAX_LENGTH } from "#src/shared/ashtray";
 import type { DesktopRPC } from "#src/shared/rpc";
@@ -111,6 +111,7 @@ const desktopRpc = (host: RpcHost): ReturnType<typeof BrowserView.defineRPC<Desk
       requests: {
         ...chatActions(host),
         ...draftActions(host),
+        ...imageActions(host),
         ...sessionActions(host),
         ...ciActions(host),
         ...host.editor.requests,

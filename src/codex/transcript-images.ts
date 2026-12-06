@@ -1,0 +1,162 @@
+import type { ActivityMessage, ChatImage, Message } from "#src/shared/rpc";
+import type { DeepReadonly } from "#src/shared/readonly";
+import type { ThreadItem } from "./generated/v2/ThreadItem";
+import type { UserInput } from "./generated/v2/UserInput";
+import { isObject } from "./rpc-requests";
+
+interface TranscriptImageSource {
+  readonly name?: string;
+  readonly path?: string;
+  readonly url?: string;
+  readonly base64?: string;
+  readonly mimeType?: string;
+  readonly fileId?: string;
+  readonly generated?: boolean;
+}
+
+type ProjectImage = (itemId: string, index: number, source: TranscriptImageSource) => ChatImage;
+
+const userSources = (content: DeepReadonly<readonly UserInput[]>): TranscriptImageSource[] =>
+  content.flatMap((part): TranscriptImageSource[] => {
+    if (part.type === "localImage") {
+      return [{ path: part.path }];
+    }
+    if (part.type === "image") {
+      if ("url" in part) {
+        return [{ url: part.url }];
+      }
+      return [{ fileId: part.fileId }];
+    }
+    return [];
+  });
+
+const resourceSource = (resource: Readonly<Record<string, unknown>>): TranscriptImageSource[] => {
+  if (typeof resource.mimeType === "string" && resource.mimeType.startsWith("image/") && typeof resource.blob === "string") {
+    return [{ base64: resource.blob, mimeType: resource.mimeType }];
+  }
+  return [];
+};
+
+const isAssistantOnly = (annotations: unknown): boolean =>
+  isObject(annotations) && Array.isArray(annotations.audience) && !annotations.audience.includes("user");
+
+const mcpSource = (part: unknown): TranscriptImageSource[] => {
+  if (!isObject(part) || isAssistantOnly(part.annotations)) {
+    return [];
+  }
+  if (part.type === "resource" && isObject(part.resource)) {
+    return resourceSource(part.resource);
+  }
+  if (part.type !== "image") {
+    return [];
+  }
+  if (typeof part.data === "string" && typeof part.mimeType === "string") {
+    return [{ base64: part.data, mimeType: part.mimeType }];
+  }
+  return [{}];
+};
+
+const inlineResult = (result: string): TranscriptImageSource => {
+  if (result.startsWith("data:")) {
+    return { url: result };
+  }
+  return { base64: result };
+};
+
+type FunctionOutput = Extract<ThreadItem, { type: "functionCallOutput" }>["output"];
+const functionSources = (output: DeepReadonly<FunctionOutput>): TranscriptImageSource[] => {
+  if (typeof output === "string") {
+    return [];
+  }
+  return output.flatMap((part): TranscriptImageSource[] => {
+    if (part.type !== "input_image") {
+      return [];
+    }
+    if ("image_url" in part) {
+      return [{ url: part.image_url }];
+    }
+    return [{ fileId: part.file_id }];
+  });
+};
+
+type GenerationImage = Extract<ThreadItem, { type: "imageGeneration" }>;
+type ActivityStatus = ActivityMessage["activity"]["status"];
+const millisecondsPerSecond = 1000;
+const limitDetail = (resetsAt: number | null): string => {
+  const detail = "Image generation limit reached.";
+  if (typeof resetsAt === "number") {
+    const date = new Date(resetsAt * millisecondsPerSecond);
+    if (Number.isFinite(date.getTime())) {
+      return `${detail} The limit resets at ${date.toLocaleString()}.`;
+    }
+  }
+  return detail;
+};
+
+const generationStatus = (
+  item: DeepReadonly<Pick<GenerationImage, "status" | "savedPath" | "failure">>,
+  recorded: ActivityStatus,
+): { status: ActivityStatus; text?: string } => {
+  if (item.failure?.type === "usageLimitExceeded") {
+    return { status: "failed", text: limitDetail(item.failure.resetsAt) };
+  }
+  if (item.failure || item.status === "failed" || item.status === "error") {
+    return { status: "failed", text: "Image generation failed." };
+  }
+  if (item.status === "in_progress" || item.status === "inProgress") {
+    return { status: "running" };
+  }
+  if (item.status === "completed") {
+    return { status: "completed", text: item.savedPath };
+  }
+  return { status: recorded, text: item.savedPath };
+};
+
+type GenerationOutput = { readonly fileId: string } | { readonly result: string };
+const generationSource = (item: Readonly<Pick<GenerationImage, "savedPath">> & GenerationOutput): TranscriptImageSource => {
+  const source = { generated: true, name: "Generated image", path: item.savedPath };
+  if ("fileId" in item) {
+    return { ...source, fileId: item.fileId };
+  }
+  return { ...source, ...inlineResult(item.result) };
+};
+
+type DynamicOutput = Extract<ThreadItem, { type: "dynamicToolCall" }>["contentItems"];
+const dynamicSources = (items: DeepReadonly<DynamicOutput>): TranscriptImageSource[] =>
+  items?.filter((part) => part.type === "inputImage").map((part) => ({ url: part.imageUrl })) ?? [];
+
+const toolSources = (item: ThreadItem): TranscriptImageSource[] => {
+  if (item.type === "mcpToolCall") {
+    return item.result?.content.flatMap(mcpSource) ?? [];
+  }
+  if (item.type === "dynamicToolCall") {
+    return dynamicSources(item.contentItems);
+  }
+  if (item.type === "functionCallOutput") {
+    return functionSources(item.output);
+  }
+  return [];
+};
+
+const imageSources = (item: ThreadItem): TranscriptImageSource[] => {
+  if (item.type === "userMessage") {
+    return userSources(item.content);
+  }
+  if (item.type === "imageGeneration") {
+    return [generationSource(item)];
+  }
+  return toolSources(item);
+};
+
+const projectItemImages = (item: ThreadItem, projectImage?: ProjectImage): Pick<Message, "images"> => {
+  if (!projectImage) {
+    return {};
+  }
+  const images = imageSources(item).map((source, index) => projectImage(item.id, index, source));
+  if (images.length > 0) {
+    return { images };
+  }
+  return {};
+};
+
+export { type ProjectImage, type TranscriptImageSource, generationStatus, projectItemImages };

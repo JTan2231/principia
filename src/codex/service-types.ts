@@ -1,12 +1,14 @@
 import type { AppRequests, ApprovalRequest, ChatSummary, PermissionMode } from "#src/shared/rpc";
+import type { ManagedCiScope, ManagedCiSummary } from "#src/shared/managed-ci";
 import type { AshtrayStorage } from "./ashtray";
+import type { ChatImages } from "#src/main/chat-images";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { IncomingMessage } from "./transport";
 import type { LiveTranscript } from "./transcript";
-import type { ManagedCiScope } from "#src/shared/managed-ci";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
 
 interface CodexServiceOptions {
+  readonly images: Readonly<Pick<ChatImages, "projector" | "inputs" | "readMarkdown">>;
   readonly binary: string;
   readonly codexHome: string;
   readonly cwd: string;
@@ -22,6 +24,7 @@ interface CodexServiceOptions {
     readonly begin: (
       request: DeepReadonly<{ threadId: string; clientId: string; cwd: string; scope: ManagedCiScope }>,
     ) => Promise<{ worktree: string }>;
+    readonly list: () => Promise<ManagedCiSummary[]>;
     readonly finish: (threadId: string, clientId: string, completed: boolean) => void;
     readonly pendingImplementations: () => Promise<{ threadId: string; clientId: string }[]>;
     readonly remove: (threadId: string) => Promise<void>;

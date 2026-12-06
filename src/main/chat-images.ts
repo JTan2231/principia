@@ -1,0 +1,159 @@
+import type { ProjectImage, TranscriptImageSource } from "#src/codex/transcript-images";
+import { containsFile, dataUrl, imageBytes, imageMime, maxBase64Length, readScopedImage, unpackImage } from "./image-content";
+import { createHash, randomUUID } from "node:crypto";
+import { readFile, realpath } from "node:fs/promises";
+import type { ChatImage } from "#src/shared/rpc";
+import { ImageCopies } from "./image-copies";
+import type { UserInput } from "#src/codex/generated/v2/UserInput";
+import { hasText } from "#src/shared/text";
+import { maxImageDataLength } from "#src/shared/image-limits";
+import nodePath from "node:path";
+
+interface ImageEntry {
+  readonly image: ChatImage;
+  readonly load: () => Promise<string>;
+}
+
+const dataHeaderAllowance = 64;
+const firstImageNumber = 1;
+const unavailable = "This image is unavailable in local chat history.";
+
+class ChatImages {
+  private readonly codexHome: string;
+  private readonly entries = new Map<string, ImageEntry>();
+  private readonly copies = new ImageCopies();
+
+  public constructor(codexHome: string) {
+    this.codexHome = codexHome;
+  }
+
+  public async stage(name: string, url: string): Promise<ChatImage> {
+    if (typeof url !== "string" || url.length > maxImageDataLength) {
+      throw new Error("Use up to 12 MiB of encoded images per message.");
+    }
+    const { bytes, mime } = unpackImage(url);
+    await imageMime(bytes, mime);
+    const file = await this.copies.save(bytes);
+    if (!hasText(file)) {
+      throw new Error("Could not keep the selected image. Attach it again.");
+    }
+    const image = { encodedLength: url.length, id: randomUUID(), name: nodePath.basename(name).trim() || "Image" };
+    this.entries.set(image.id, { image, load: async () => dataUrl(await readFile(file)) });
+    return image;
+  }
+
+  public projector(threadId: string, cwd?: string): ProjectImage {
+    return (itemId, index, source) => {
+      const raw = source.url ?? source.base64 ?? "";
+      const key = createHash("sha256").update(JSON.stringify([threadId, itemId, index, cwd, source.path, source.fileId]))
+        .update(raw).digest("hex");
+      const existing = this.entries.get(key);
+      if (existing) {
+        return existing.image;
+      }
+      const image = {
+        ...(source.url?.startsWith("data:") === true && { encodedLength: source.url.length }),
+        id: key,
+        name: source.name ?? `Image ${index + firstImageNumber}`,
+      };
+      this.entries.set(key, { image, load: this.loader(threadId, cwd, source) });
+      return image;
+    };
+  }
+
+  private loader(threadId: string, cwd: string | undefined, source: TranscriptImageSource): ImageEntry["load"] {
+    const copy = this.inlineCopy(source);
+    const path = source.path ?? "";
+    const generated = source.generated === true;
+    return async () => {
+      if (path) {
+        try {
+          if (generated) {
+            return await readScopedImage(await this.artifactDirectory(threadId), path);
+          }
+          if (hasText(cwd)) {
+            return await readScopedImage(cwd, path);
+          }
+        } catch {
+          // Codex can retain inline pixels after an artifact moves.
+        }
+      }
+      const saved = await copy;
+      if (hasText(saved)) {
+        return dataUrl(await readFile(saved));
+      }
+      throw new Error(unavailable);
+    };
+  }
+
+  private inlineCopy(source: TranscriptImageSource): Promise<string | undefined> | undefined {
+    try {
+      if (source.url?.startsWith("data:") === true && source.url.length <= maxBase64Length + dataHeaderAllowance) {
+        return this.copies.save(unpackImage(source.url).bytes);
+      }
+      if (hasText(source.base64)) {
+        return this.copies.save(imageBytes(source.base64));
+      }
+    } catch {
+      // A malformed inline payload can still have a readable saved artifact.
+    }
+    // oxlint-disable-next-line no-undefined -- File-backed entries can omit inline pixels.
+    return undefined;
+  }
+
+  private async artifactDirectory(threadId: string): Promise<string> {
+    if (!/^[a-zA-Z0-9_-]+$/u.test(threadId)) {
+      throw new Error(unavailable);
+    }
+    const home = await realpath(this.codexHome);
+    return nodePath.join(home, "generated_images", threadId);
+  }
+
+  public async read(id: string): Promise<string> {
+    const entry = this.entries.get(id);
+    if (!entry) {
+      throw new Error(unavailable);
+    }
+    return entry.load();
+  }
+
+  public async inputs(images: readonly ChatImage[]): Promise<Extract<UserInput, { type: "image" }>[]> {
+    let total = 0;
+    const inputs: Extract<UserInput, { type: "image" }>[] = [];
+    for (const image of images) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Stop loading pixels as soon as the combined message reaches its limit.
+      const url = await this.read(image.id);
+      total += url.length;
+      if (total > maxImageDataLength) {
+        throw new Error("Use up to 12 MiB of encoded images per message.");
+      }
+      inputs.push({ type: "image", url });
+    }
+    return inputs;
+  }
+
+  public async readMarkdown(threadId: string, cwd: string | readonly string[], path: string): Promise<string> {
+    const roots = [cwd].flat();
+    for (const root of roots) {
+      if (!nodePath.isAbsolute(path) || containsFile(root, path)) {
+        try {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Prefer the first readable chat workspace.
+          return await readScopedImage(root, path);
+        } catch {
+          // A chat can have a managed worktree as well as its project folder.
+        }
+      }
+    }
+    try {
+      return await readScopedImage(await this.artifactDirectory(threadId), path);
+    } catch {
+      throw new Error(unavailable);
+    }
+  }
+
+  public async close(): Promise<void> {
+    await this.copies.close();
+  }
+}
+
+export { ChatImages };

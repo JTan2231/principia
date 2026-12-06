@@ -1,13 +1,14 @@
 import type { AshtrayChat, ChatSummary, ChatTurn, Message } from "#src/shared/rpc";
 import { displayActivity, settleActivity } from "./activity-message";
 import type { DeepReadonly } from "#src/shared/readonly";
+import type { ProjectImage } from "./transcript-images";
 import type { Thread } from "./generated/v2/Thread";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
 import type { Turn } from "./generated/v2/Turn";
 import { TurnActivity } from "./activity";
-import type { UserInput } from "./generated/v2/UserInput";
 import { hasText } from "#src/shared/text";
 import { nullable } from "./protocol-fields";
+import { projectItemImages } from "./transcript-images";
 
 type AgentMessage = Extract<ThreadItem, { type: "agentMessage" }>;
 
@@ -28,7 +29,7 @@ const summarize = (thread: Thread, ashtray = false): ChatSummary => ({
 
 type TranscriptMode = "chat" | "drafting" | "implementing";
 
-const userText = (content: DeepReadonly<readonly UserInput[]>, mode: TranscriptMode): string => {
+const userText = (content: DeepReadonly<Extract<ThreadItem, { type: "userMessage" }>["content"]>, mode: TranscriptMode): string => {
   if (mode === "implementing") {
     return ASHTRAY_APPROVAL_LABEL;
   }
@@ -38,10 +39,10 @@ const userText = (content: DeepReadonly<readonly UserInput[]>, mode: TranscriptM
     .join("\n");
 };
 
-const displayMessage = (item: ThreadItem, mode: TranscriptMode = "chat"): Message | undefined => {
+const displayMessage = (item: ThreadItem, mode: TranscriptMode = "chat", projectImage?: ProjectImage): Message | undefined => {
   if (item.type === "agentMessage") {
     if (mode === "drafting") {
-      return displayActivity(item, true);
+      return displayActivity(item, true, projectImage);
     }
     return { id: item.id, kind: "assistant", ...(item.phase && { phase: item.phase }), text: item.text };
   }
@@ -50,10 +51,11 @@ const displayMessage = (item: ThreadItem, mode: TranscriptMode = "chat"): Messag
       id: item.id,
       kind: "user",
       text: userText(item.content, mode),
+      ...(mode !== "implementing" && projectItemImages(item, projectImage)),
       ...(hasText(item.clientId) && { clientId: item.clientId }),
     };
   }
-  return displayActivity(item, true);
+  return displayActivity(item, true, projectImage);
 };
 
 const matchesClient = (turn: Turn, clientId: string): boolean =>
@@ -69,11 +71,11 @@ const transcriptMode = (turn: Turn, ashtray: DeepReadonly<AshtrayChat | null | u
   return "drafting";
 };
 
-const displayTurn = (turn: Turn, ashtray?: DeepReadonly<AshtrayChat | null>): ChatTurn => {
+const displayTurn = (turn: Turn, ashtray?: DeepReadonly<AshtrayChat | null>, projectImage?: ProjectImage): ChatTurn => {
   const mode = transcriptMode(turn, ashtray);
   const messages: Message[] = [];
   for (const item of turn.items) {
-    const message = displayMessage(item, mode);
+    const message = displayMessage(item, mode, projectImage);
     if (message) {
       messages.push(settleActivity(message, turn.status));
     }
@@ -88,20 +90,28 @@ const upsert = (messages: DeepReadonly<readonly Message[]>, message: DeepReadonl
   if (index === NO_MATCH) {
     return [...messages, message];
   }
+  const previous = messages[index];
+  if (message.kind === "user" && previous.kind === "user" && previous.images && previous.images.length > 0 &&
+      previous.images.length >= (message.images?.length ?? 0)) {
+    // Codex can omit media in live echoes. Keep the submitted images and their filenames.
+    return messages.with(index, { ...message, images: previous.images });
+  }
   return messages.with(index, message);
 };
 
 class LiveTranscript {
   private readonly mode: TranscriptMode;
+  private readonly projectImage?: ProjectImage;
 
   public readonly draftItems?: Map<string, AgentMessage>;
   private readonly completedItems = new Set<string>();
   private readonly activity: TurnActivity;
 
-  public constructor(mode: TranscriptMode) {
+  public constructor(mode: TranscriptMode, projectImage?: ProjectImage) {
     this.mode = mode;
+    this.projectImage = projectImage;
 
-    this.activity = new TurnActivity(mode === "drafting");
+    this.activity = new TurnActivity(mode === "drafting", projectImage);
     if (mode === "drafting") {
       this.draftItems = new Map();
     }
@@ -138,7 +148,7 @@ class LiveTranscript {
     item: ThreadItem,
     completed: boolean,
   ): Message | undefined {
-    const entry = displayMessage(item, this.mode);
+    const entry = displayMessage(item, this.mode, this.projectImage);
     if (completed) {
       return entry;
     }

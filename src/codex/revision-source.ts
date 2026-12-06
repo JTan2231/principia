@@ -1,9 +1,10 @@
 import type { AppRequests, AppState, AshtrayChat } from "#src/shared/rpc";
 import type { AshtrayCellComment, AshtrayDraft } from "#src/shared/ashtray";
-import { ashtrayDeveloperInstructions, ashtrayOutputSchema } from "./ashtray";
-import type { AshtrayStorage } from "./ashtray";
+import { ashtrayDeveloperInstructions, ashtrayOutputSchema, originalRequest } from "./ashtray";
+import type { CodexServiceOptions } from "./service-types";
 import type { CodexTransport } from "./transport";
 import type { DeepReadonly } from "#src/shared/readonly";
+import type { ImageInput } from "./ashtray";
 import type { Thread } from "./generated/v2/Thread";
 import type { Turn } from "./generated/v2/Turn";
 import { ashtrayCellKey } from "#src/shared/ashtray";
@@ -16,12 +17,14 @@ interface ForkContext {
   readonly cwd: string;
   readonly guidelines: string | null | undefined;
   readonly lastTurnId: string;
+  readonly imageInputs: DeepReadonly<readonly ImageInput[]>;
 }
 const JSON_INDENT = 2;
 type RevisionRequest = AppRequests["reviseAshtrayDraft"]["params"];
 interface RevisionOptions {
   readonly transport: CodexTransport;
-  readonly ashtray?: AshtrayStorage;
+  readonly images: Pick<CodexServiceOptions["images"], "projector">;
+  readonly ashtray?: CodexServiceOptions["ashtray"];
   readonly readAshtrayGuidelines?: () => Promise<string | null>;
   readonly findTurn: (threadId: string, clientId: string) => Promise<Turn | undefined>;
   readonly checkCwd: (source: Thread) => Promise<string>;
@@ -102,7 +105,12 @@ class RevisionForks {
     if (turn?.status !== "completed") {
       throw new Error("Could not find the original Ashtray drafting turn.");
     }
-    return { cwd: await this.options.checkCwd(thread), guidelines, lastTurnId: turn.id, source: thread };
+    // A fork ends at the drafting turn. Compaction inside that turn can remove the source pixels.
+    let imageInputs: readonly ImageInput[] = [];
+    if (turn.items.some((item) => item.type === "contextCompaction")) {
+      ({ imageInputs } = originalRequest(turn, sourceClientId, thread.cwd));
+    }
+    return { cwd: await this.options.checkCwd(thread), guidelines, imageInputs, lastTurnId: turn.id, source: thread };
   }
   public async fork(
     threadId: string,
@@ -122,7 +130,7 @@ class RevisionForks {
   }
   public async start(
     target: Readonly<{ forkId: string; clientId: string }>,
-    { source, guidelines }: ForkContext,
+    { source, guidelines, imageInputs }: ForkContext,
     { draft, comments }: RevisionSource,
   ): Promise<Turn> {
     const prompt = [
@@ -137,7 +145,7 @@ class RevisionForks {
       approvalPolicy: "never",
       clientUserMessageId: target.clientId,
       effort: optional(source.reasoningEffort),
-      input: [{ text: prompt, text_elements: [], type: "text" }],
+      input: [{ text: prompt, text_elements: [], type: "text" }, ...imageInputs],
       model: optional(source.model),
       outputSchema: ashtrayOutputSchema(guidelines),
       sandboxPolicy: { networkAccess: false, type: "readOnly" },

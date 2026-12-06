@@ -73,10 +73,11 @@ class CodexAccount {
       "model catalog",
     );
     for await (const data of catalog) {
-      for (const { model, displayName, isDefault, defaultReasoningEffort, supportedReasoningEfforts } of data) {
+      for (const { model, displayName, isDefault, inputModalities, defaultReasoningEffort, supportedReasoningEfforts } of data) {
         models.push({
           defaultReasoningEffort,
           displayName,
+          inputModalities,
           isDefault,
           model,
           supportedReasoningEfforts: (supportedReasoningEfforts ?? []).map(

@@ -11,7 +11,7 @@ import { verifyCodexPackage } from "./pin";
 interface Startup {
   readonly binaryDirectory: string;
   readonly dataDirectory: string;
-  readonly host: Pick<RpcHost, "guidelines" | "isClosing">;
+  readonly host: Pick<RpcHost, "guidelines" | "images" | "isClosing">;
   readonly managedCi: NonNullable<ConstructorParameters<typeof CodexService>[0]["managedCi"]>;
   readonly openSignInUrl: (url: string) => void;
   readonly publish: (event: DeepReadonly<AppEvent>) => void;
@@ -38,6 +38,7 @@ const connectService = async (startup: Startup): Promise<CodexService | undefine
           ashtray: ashtrayChats(startup.dataDirectory),
           binary,
           chatPermissions: chatPermissions(startup.dataDirectory),
+          images: startup.host.images,
           managedCi: startup.managedCi,
           openSignInUrl: startup.openSignInUrl,
           readAshtrayGuidelines: startup.host.guidelines.read,
@@ -50,4 +51,5 @@ const connectService = async (startup: Startup): Promise<CodexService | undefine
   return undefined;
 };
 
+export { ChatImages } from "./chat-images";
 export { connectService, startupError };

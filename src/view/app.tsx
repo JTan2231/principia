@@ -2,6 +2,7 @@ import { chatCommands, useChatConfirmation } from "./chat-commands";
 import type { AppBridge } from "#src/shared/rpc";
 import { ChatSidebar } from "./chat-sidebar";
 import type { ChatWorkspace } from "./use-chat-workspace";
+import { ImageBridge } from "./image-bridge";
 import React from "react";
 import { WorkspaceDialogs } from "./workspace-dialogs";
 import { WorkspaceMain } from "./workspace-main";
@@ -45,7 +46,7 @@ const App = ({ bridge }: { readonly bridge: AppBridge }): React.ReactNode => {
   const statusText = accountStatus(workspace.connection);
 
   return (
-    <div className="app-shell">
+    <ImageBridge value={bridge}><div className="app-shell">
       <ChatSidebar
         connection={workspace.connection}
         navigation={workspace.navigation}
@@ -72,7 +73,7 @@ const App = ({ bridge }: { readonly bridge: AppBridge }): React.ReactNode => {
         guidelines={guidelines}
         telete={telete}
       />
-    </div>
+    </div></ImageBridge>
   );
 };
 

@@ -12,6 +12,7 @@ import type { RevisionAttempt } from "./revision-attempt";
 import { RevisionForks } from "./revision-source";
 import { RevisionRegistry } from "./revision-state";
 import type { Turn } from "./generated/v2/Turn";
+import { TurnActivity } from "./activity";
 import { hasText } from "#src/shared/text";
 import { persistRevision } from "./revision-save";
 import { readTurnNotification } from "./notifications";
@@ -58,9 +59,7 @@ class AshtrayRevisions extends RevisionRegistry {
       return;
     }
     const { thread, cwd } = await this.forks.fork(attempt.threadId, context);
-    if (thread.ephemeral && thread.id !== attempt.threadId) {
-      attempt.forkId = thread.id;
-    }
+    this.recordFork(attempt, thread, cwd);
     if (!this.acceptFork(attempt, cwd === context.cwd && thread.projectId === context.source.projectId)) {
       return;
     }
@@ -69,6 +68,12 @@ class AshtrayRevisions extends RevisionRegistry {
       attempt,
       await this.forks.start({ clientId: attempt.clientId, forkId: thread.id }, context, source),
     );
+  }
+  private recordFork(attempt: RevisionAttempt, thread: Readonly<{ ephemeral: boolean; id: string }>, cwd: string): void {
+    if (thread.ephemeral && thread.id !== attempt.threadId) {
+      attempt.forkId = thread.id;
+      attempt.projection = new TurnActivity(true, this.options.images.projector(thread.id, cwd));
+    }
   }
   private acceptFork(attempt: RevisionAttempt, matches: boolean): boolean {
     if (this.attempts.get(attempt.threadId) !== attempt) {

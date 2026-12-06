@@ -22,6 +22,29 @@ Each chat can have one response in progress. You can open or send a message in
 another chat while Codex responds. Select **Stop response** in the chat that
 you want to stop.
 
+## Send and receive images
+
+1. Select a model that supports image input.
+2. Select **Attach images** and choose one or more files. You can also paste
+   a screenshot into the message field or drop image files on the composer.
+3. Review the previews in order. Use the remove button on a preview to
+   remove that image.
+4. Add a question if needed. Select **Send message**.
+
+Use PNG, JPEG, WebP, or GIF files. A message supports up to 16 images and
+12 MiB of encoded image data in total. Each image can have up to 32 million
+pixels. If a selection exceeds a limit, resize the image or select fewer
+files. Your existing draft stays in the composer.
+
+To receive a generated image, ask Codex to create one. For example, enter
+“Create an image of a red bicycle.” The conversation shows generation
+progress and then the image or the reason generation failed.
+
+Select an image to open a larger view. Principia can display an image file
+up to 20 MiB and 32 million pixels. Open the chat in **History** to see
+its images again. An Ashtray chat shows images in its **Chat log**. If an
+image is unavailable, attach a local copy or ask Codex to create it again.
+
 ## Follow Codex activity
 
 Read Codex activity in the conversation. The activity can include reasoning
@@ -115,5 +138,5 @@ for chats with paginated history. These turn actions apply to regular chats.
 
 Select **Reconnect** if Codex goes offline. If delivery is uncertain, check
 saved history before you send the message again. When the original chat
-cannot load, **Move draft to a new chat** lets you recover the message text
-and its chat settings.
+cannot load, **Move draft to a new chat** lets you recover the message text,
+images, and chat settings.

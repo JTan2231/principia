@@ -53,7 +53,7 @@ class TurnSubmission {
     return this.submitTurn(await this.requests.approval(input));
   }
 
-  private async context({ input, ashtray, ciScope }: DeepReadonly<Request>): Promise<Context> {
+  private async context({ input, ashtray, ciScope, imageInputs }: DeepReadonly<Request>): Promise<Context> {
     const { projectId, clientId = crypto.randomUUID() } = input;
     const folder = await this.requireFolder(projectId);
     const permissions = input.permissions ?? "read-only";
@@ -63,6 +63,7 @@ class TurnSubmission {
       clientId,
       cwd: folder?.path ?? this.options.settings.cwd,
       folder,
+      imageInputs,
       input,
       mode: submissionMode(ashtray),
       permissions,
@@ -95,7 +96,7 @@ class TurnSubmission {
     const thread = await this.prepareThread(context);
     this.publishFreshChat(thread.threadId, context);
     const outputSchema = await this.prepareDispatch(thread.threadId, context);
-    return { ...thread, outputSchema };
+    return { ...thread, imageInputs: context.imageInputs, outputSchema };
   }
 
   private async prepareDispatch(
@@ -154,7 +155,7 @@ class TurnSubmission {
       submission,
       {
         error: nullable(),
-        messages: [{ clientId, id: clientId, kind: "user", text: userText }],
+        messages: [{ clientId, id: clientId, kind: "user", text: userText, ...(mode !== "implementing" && { images: input.images }) }],
         phase: "sending",
         threadId: nullable(threadId),
         turnId: nullable(),
@@ -194,7 +195,7 @@ class TurnSubmission {
     const { text, effort } = input;
     fresh.chat = {
       ...fresh.chat,
-      preview: text.trim().slice(0, PREVIEW_LENGTH),
+      preview: (text.trim() || (input.images?.[0]?.name ?? "")).slice(0, PREVIEW_LENGTH),
       ...(hasText(effort) && { reasoningEffort: effort }),
       ...((Boolean(input.permissions) || Boolean(attempt)) && { permissions }),
     };
@@ -256,14 +257,14 @@ class TurnSubmission {
     options: Dispatch,
   ): Promise<{ threadId: string }> {
     const { threadId, worktree } = options;
-    const { clientId } = context;
-    if (this.options.conversation.getGeneration(clientId)?.phase === "stopping") {
-      this.cancelBeforeDispatch(threadId, clientId, worktree);
+    if (this.options.conversation.getGeneration(context.clientId)?.phase === "stopping") {
+      this.cancelBeforeDispatch(threadId, context.clientId, worktree);
       return { threadId };
     }
+    submission.transcript = new LiveTranscript(context.mode, this.options.settings.images.projector(threadId, worktree ?? context.cwd));
     submission.turnRequested = true;
     const { turn } = await this.options.transport.request("turn/start", startParams(context, options));
-    if (this.options.conversation.submissions.get(clientId) === submission) {
+    if (this.options.conversation.submissions.get(context.clientId) === submission) {
       await this.options.handleTurn(threadId, turn);
     }
     return { threadId };

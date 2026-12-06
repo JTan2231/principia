@@ -76,7 +76,7 @@ const useChatWorkspace = (bridge: AppBridge): ChatWorkspaceResult => {
   });
   useWorkspaceLayout({
     conversation,
-    draft: delivery.drafts[navigation.draftKey] ?? "",
+    draft: delivery.drafts[navigation.draftKey]?.text ?? "",
     feeds,
     navigation,
     viewport,

@@ -1,4 +1,6 @@
 import type { CodexTransport } from "./transport";
+import type { Thread } from "./generated/v2/Thread";
+import type { ThreadItem } from "./generated/v2/ThreadItem";
 import type { ThreadTurnsListResponse } from "./generated/v2/ThreadTurnsListResponse";
 import type { Turn } from "./generated/v2/Turn";
 import { matchesClient } from "./transcript";
@@ -6,6 +8,8 @@ import { optional } from "./protocol-fields";
 import { pages } from "./pages";
 
 const PAGE_SIZE = 25;
+const HISTORY_PAGE_SIZE = 5;
+const SINGLE_ITEM = 1;
 
 const isBranchPoint = (turn: Turn, beforeTurnId: string): boolean => {
   if (turn.id !== beforeTurnId) {
@@ -24,14 +28,37 @@ class TurnHistory {
     this.transport = transport;
   }
 
-  public async listTurns(threadId: string, cursor?: string): Promise<ThreadTurnsListResponse> {
-    return this.transport.request("thread/turns/list", {
-      cursor,
-      itemsView: "full",
-      limit: PAGE_SIZE,
-      sortDirection: "desc",
-      threadId,
+  public async listTurns(threadId: string, cursor?: string, historyMode?: Thread["historyMode"]): Promise<ThreadTurnsListResponse> {
+    let mode = historyMode;
+    if (!mode) {
+      const { thread } = await this.transport.request("thread/read", { threadId });
+      mode = thread.historyMode;
+    }
+    if (mode === "legacy") {
+      return this.transport.request("thread/turns/list", {
+        cursor, itemsView: "full", limit: SINGLE_ITEM, sortDirection: "desc", threadId,
+      });
+    }
+    const page = await this.transport.request("thread/turns/list", {
+      cursor, itemsView: "notLoaded", limit: HISTORY_PAGE_SIZE, sortDirection: "desc", threadId,
     });
+    return { ...page, data: await Promise.all(page.data.map(async (turn) => this.readItems(threadId, turn))) };
+  }
+
+  private async readItems(threadId: string, turn: Turn): Promise<Turn> {
+    const items: ThreadItem[] = [];
+    const itemPages = pages(
+      async (cursor) => this.transport.request("thread/items/list", {
+        cursor, limit: SINGLE_ITEM, sortDirection: "asc", threadId, turnId: turn.id,
+      }),
+      "turn item",
+    );
+    for await (const entries of itemPages) {
+      for (const entry of entries) {
+        items.push(entry.item);
+      }
+    }
+    return { ...turn, items, itemsView: "full" };
   }
 
   public async completedDraftTurn(threadId: string, clientId: string): Promise<Turn | undefined> {
