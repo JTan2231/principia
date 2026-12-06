@@ -56,7 +56,7 @@ const bridge: AppBridge = {
   },
 };
 
-const root = document.querySelector("#root");
+const root = globalThis.document.querySelector("#root");
 if (root === null) {
   throw new Error("The Principia view is missing its root element.");
 }

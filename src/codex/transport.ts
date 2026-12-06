@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { CodexConnectionError } from "./connection-error";
+import { CodexRpcError } from "./rpc-error";
 import type { CollaborationMode } from "./generated/CollaborationMode";
 import type { InitializeParams } from "./generated/InitializeParams";
 import type { InitializeResponse } from "./generated/InitializeResponse";
@@ -112,18 +114,6 @@ export type IncomingMessage =
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_FRAME_LENGTH = 32 * 1024 * 1024;
 const MAX_PENDING_REQUESTS = 128;
-
-export class CodexRpcError extends Error {
-  override readonly name = "CodexRpcError";
-
-  constructor(readonly code: number, message: string) {
-    super(message);
-  }
-}
-
-export class CodexConnectionError extends Error {
-  override readonly name = "CodexConnectionError";
-}
 
 export function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);

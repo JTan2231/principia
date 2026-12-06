@@ -89,7 +89,7 @@ function DraftCell({ row, column, layer, operation, entries, openLink, review, o
     data-reviewable={editable && !expanded ? "" : undefined}
     onClick={event => {
       const source = event.target;
-      if (editable && !expanded && source instanceof Element &&
+      if (editable && !expanded && source instanceof globalThis.Element &&
           !source.closest("a, button, label, textarea") && !globalThis.getSelection()?.toString()) toggle(key);
     }}>
     {entries ? <ul className="ashtray-changes">{entries.map(entry => <li key={entry.id}>

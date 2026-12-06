@@ -32,7 +32,7 @@ function MarkdownLink({ href, children, title, id, "aria-label": ariaLabel, "ari
       aria-describedby={ariaDescription ? `${context.footnotePrefix}label` : undefined}
       onClick={event => {
         event.preventDefault();
-        document.querySelector(`#${CSS.escape(href.slice(1))}`)?.scrollIntoView({ block: "nearest" });
+        globalThis.document.querySelector(`#${globalThis.CSS.escape(href.slice(1))}`)?.scrollIntoView({ block: "nearest" });
       }}>{children}</a>;
   }
   const url = chatLinkUrl(href);

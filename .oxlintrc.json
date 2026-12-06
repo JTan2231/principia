@@ -106,44 +106,5 @@
     "react-perf/jsx-no-new-array-as-prop": ["error", { "nativeAllowList": "all" }],
     "react-perf/jsx-no-new-object-as-prop": ["error", { "nativeAllowList": "all" }],
     "react-perf/jsx-no-jsx-as-prop": ["error", { "nativeAllowList": "all" }]
-  },
-  "overrides": [
-    {
-      "files": ["src/view/**"],
-      "env": { "browser": true, "node": false },
-      "globals": { "Bun": "off" }
-    },
-    {
-      "files": ["scripts/*.ts"],
-      "rules": { "eslint/no-console": ["error", { "allow": ["log", "error"] }] }
-    },
-    {
-      // The existing renderer and service exceed the general file size limit.
-      "files": ["src/codex/service.ts", "src/view/App.tsx"],
-      "rules": {
-        "eslint/max-lines": ["error", { "max": 1200, "skipBlankLines": true, "skipComments": true }]
-      }
-    },
-    {
-      "files": ["src/codex/service.ts"],
-      "rules": {
-        "eslint/complexity": ["error", 75],
-        "eslint/max-depth": ["error", 5],
-        "eslint/max-lines-per-function": ["error", { "max": 125, "skipBlankLines": true, "skipComments": true }],
-        "eslint/max-statements": ["error", { "max": 65 }]
-      }
-    },
-    {
-      "files": ["src/view/App.tsx"],
-      "rules": {
-        "eslint/complexity": ["error", 425],
-        "eslint/max-lines-per-function": ["error", { "max": 1000, "skipBlankLines": true, "skipComments": true }],
-        "eslint/max-statements": ["error", { "max": 180 }]
-      }
-    },
-    {
-      "files": ["src/codex/transport.ts"],
-      "rules": { "eslint/max-classes-per-file": ["error", 3] }
-    }
-  ]
+  }
 }

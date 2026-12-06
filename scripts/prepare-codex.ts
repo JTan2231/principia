@@ -31,7 +31,7 @@ async function prepare() {
     throw new Error(`Prepare the first release on an Apple silicon Mac (${CODEX_TARGET}).`);
   }
   if (await verifyCodexPackage(destination).catch(() => null)) {
-    console.log(`Verified the existing pinned Codex package at ${destination}.`);
+    process.stdout.write(`Verified the existing pinned Codex package at ${destination}.\n`);
     return;
   }
 
@@ -79,7 +79,7 @@ async function prepare() {
       if (movedPrevious) await rename(previous, destination);
       throw error;
     }
-    console.log(`Prepared the pinned Codex package at ${destination}.`);
+    process.stdout.write(`Prepared the pinned Codex package at ${destination}.\n`);
   } finally {
     await rm(staging, { recursive: true, force: true });
   }
@@ -88,6 +88,6 @@ async function prepare() {
 try {
   await prepare();
 } catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
+  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
   process.exitCode = 1;
 }
