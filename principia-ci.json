@@ -1,7 +1,7 @@
 {
   "scopes": {
     "install": {
-      "label": "Check, build, and install",
+      "label": "Check, merge, and install",
       "config": "ci/workflow.json",
       "endpoint": "installation",
       "prepare": "ci/prepare-managed.sh",

@@ -30,6 +30,9 @@ Telete checked after a repair. Use **Responsible job**, **Stage**, **Blocker**,
 and **Diagnostics** to investigate a job that needs attention. The responsible
 job can be a different member of a shared release.
 
+Read **Merged commit** to see which revision Telete published. If **Worktree
+cleanup** appears, read the message for the affected job and worktree.
+
 ## Restore status or resume submission
 
 - Restore access to the repository or queue volume if it is unavailable.
@@ -75,8 +78,12 @@ work when Principia quits or the app bundle changes. Keep the versioned
 executable copies and queue state while jobs can continue. Reopen Principia
 to resume observation.
 
-Keep the development worktree until the project retains its changes. If the
-project enables cleanup, Principia can remove that worktree after success.
-It verifies that the worktree is clean and still points to the submitted
-commit. It checks that the commit is in the primary checkout's history and
-that Git refs retain any separate result and release commits.
+Keep the development worktree until the project retains its changes. When
+integration is enabled, Telete can remove the worktree and its branch after
+the merge. Ignored files can cause Telete to keep the worktree.
+
+If the project enables cleanup, Principia can remove the worktree and its
+ignored files after a successful job. It verifies that the worktree is clean
+and its original branch still points to the submitted commit. It checks that
+the primary checkout retains the commit and that Git refs retain any separate
+result and release commits.

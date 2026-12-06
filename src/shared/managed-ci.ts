@@ -24,6 +24,8 @@ export type ManagedCiJob = {
   releaseId?: string;
   releasePhase?: string;
   releaseCommit?: string;
+  mergedCommit?: string;
+  mergeCleanup?: string[];
   retryId?: string;
   blocker?: string;
   responsibleJob?: string;

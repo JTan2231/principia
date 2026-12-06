@@ -47,7 +47,7 @@ function message(error: unknown) {
 }
 
 async function cleanHead(worktree: string): Promise<string> {
-  if (await gitValue(worktree, "status", "--porcelain", "--untracked-files=all")) {
+  if (await gitValue(worktree, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none")) {
     throw new Error("The implementation worktree has uncommitted changes. Commit them before submitting CI.");
   }
   const commit = await gitValue(worktree, "rev-parse", "--verify", "HEAD^{commit}");
@@ -359,23 +359,32 @@ export class ManagedCi {
       }
       const warning = next.id === previous.id && next.phase === previous.phase ? record.status.warning : undefined;
       record.status = { ...record.status, lastChecked: Date.now(), job: next, warning, error: undefined, unavailable: false, actions: next.actions };
+      if (succeeded(next) && record.scope.cleanup) {
+        // The pinned Telete includes ignored files in this check. Match only this job's checkout.
+        const localFiles = `Job ${next.id} worktree cleanup: worktree has local files or changes: ${record.status.worktree}`;
+        const warningForWorktree = next.mergeCleanup?.find(entry => entry === localFiles || entry === `${localFiles}/`);
+        if (next.mergedCommit && !warningForWorktree) record.cleanupComplete = true;
+        if (record.cleanupComplete !== true) await ManagedCi.cleanup(record).catch(() => null);
+        if (record.cleanupComplete === true && warningForWorktree) {
+          next.mergeCleanup = next.mergeCleanup?.filter(entry => entry !== warningForWorktree);
+        }
+      }
       await this.save(record);
-      if (succeeded(next)) await this.cleanup(record).catch(() => null);
     } catch (error) {
       record.status = { ...record.status, lastChecked: Date.now(), error: message(error), unavailable: true, actions: ["refresh"] };
       await this.save(record);
     }
   }
 
-  private async cleanup(record: Attempt) {
-    if (record.cleanupComplete === true || !record.scope.cleanup) return;
-    const { worktree, commit } = record.status;
+  private static async cleanup(record: Attempt) {
+    const { worktree, commit, clientId } = record.status;
     const exists = await stat(worktree).then(() => true, (error: unknown) => {
       if (!isMissingFile(error)) throw error;
       return false;
     });
     if (exists) {
       if (await commonDirectory(worktree) !== record.common) return;
+      if (await gitValue(worktree, "symbolic-ref", "HEAD") !== `refs/heads/principia-${clientId}`) return;
       const head = await cleanHead(worktree).catch(() => null);
       if (!head || commit !== head) return;
       const primaryHead = await gitValue(record.primary, "rev-parse", "--verify", "HEAD^{commit}");
@@ -390,7 +399,6 @@ export class ManagedCi {
       if (removed.error) return;
     }
     record.cleanupComplete = true;
-    await this.save(record);
   }
 
   private schedule(delay: number) {

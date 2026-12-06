@@ -56,7 +56,7 @@ export function terminal(phase: string): boolean {
 }
 
 export function succeeded(job: ManagedCiJob): boolean {
-  return (job.releasePhase ?? job.phase) === "succeeded";
+  return job.phase === "succeeded" && (job.releasePhase === undefined || job.releasePhase === "succeeded");
 }
 
 const stageByPhase: Record<string, string> = {
@@ -98,6 +98,9 @@ export async function snapshot(value: JsonObject, stateRoot?: string): Promise<M
     resultRef: textField(value.result_ref), releaseId: jobIdField(value.release_id) ?? jobIdField(release.id),
     releasePhase: textField(release.phase, 128) ?? textField(value.release_phase, 128),
     releaseCommit: textField(value.release_commit, 128) ?? textField(release.candidate_commit, 128),
+    mergedCommit: textField(value.merged_commit, 128),
+    mergeCleanup: Array.isArray(value.merge_cleanup) ? value.merge_cleanup.filter((warning): warning is string =>
+      typeof warning === "string" && warning.length > 0) : undefined,
     retryId: jobIdField(release.retry_id), blocker: textField(blocker.kind, 128) ?? textField(value.wait_reason), responsibleJob,
     stage: textField(failure.stage, 128) ?? textField(stage.stage, 128) ?? textField(value.stopped_phase, 128),
     diagnosticPath: textField(failure.diagnostic_path) ?? await retainedDiagnostic(value, stateRoot, id) ?? undefined,
