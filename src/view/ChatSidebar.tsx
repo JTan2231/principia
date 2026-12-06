@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ChatSummary } from "../shared/rpc";
 import { ChatTitle } from "./ChatTitle";
 import { displayName } from "./conversation";
@@ -24,6 +25,8 @@ type SidebarProps = {
 
 type HistoryProps = Pick<SidebarProps, "navigation" | "feeds" | "ciAttention" | "busy" | "addProjectFolder" | "openTelete"> & {
   ready: boolean;
+  collapsedProjects: ReadonlySet<string>;
+  toggleProject: (projectId: string) => void;
 };
 
 const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
@@ -61,7 +64,8 @@ function ChatLinks({ items, navigation, ciAttention }: {
   </ul>;
 }
 
-function ProjectHistory({ navigation, feeds, ciAttention, ready, busy, addProjectFolder, openTelete }: HistoryProps) {
+function ProjectHistory({ navigation, feeds, ciAttention, ready, busy, addProjectFolder, openTelete,
+  collapsedProjects, toggleProject }: HistoryProps) {
   const { folders, projectChats, projectId, projects } = feeds;
   return <section className="projects" aria-labelledby="projects-heading" aria-busy={projects.busy}>
     <div className="projects-heading">
@@ -71,24 +75,32 @@ function ProjectHistory({ navigation, feeds, ciAttention, ready, busy, addProjec
         <Icon name="plus" size={14} />Add folder
       </button>
     </div>
-    {folders.map(folder => <section className="project-group" key={folder.id} aria-label={folder.name}>
-      <div className={`project-heading${folder.id === projectId ? " active-project" : ""}`}>
-        <span className="project-name" title={folder.path}><Icon name="folder" size={17} /><span>{folder.name}</span></span>
-        <div className="project-actions">
-          <button type="button" className="icon-button" aria-haspopup="dialog"
-            aria-label={`Telete configuration for ${folder.name}`} title="Telete configuration"
-            onClick={() => openTelete(folder.id)}>
-            <Icon name="settings" size={16} />
+    {folders.map(folder => {
+      const expanded = !collapsedProjects.has(folder.id);
+      return <section className="project-group" key={folder.id} aria-label={folder.name}>
+        <div className={`project-heading${folder.id === projectId ? " active-project" : ""}`}>
+          <button type="button" className="project-name" title={folder.path}
+            aria-expanded={expanded} onClick={() => toggleProject(folder.id)}>
+            <Icon name="chevron" size={14} />
+            <Icon name="folder" size={17} />
+            <span>{folder.name}</span>
           </button>
-          <button type="button" className="icon-button"
-            aria-label={`New chat in ${folder.name}`} title={`New chat in ${folder.path}`}
-            onClick={() => navigation.newChat(folder.id)}>
-            <Icon name="plus" size={16} />
-          </button>
+          <div className="project-actions">
+            <button type="button" className="icon-button" aria-haspopup="dialog"
+              aria-label={`Telete configuration for ${folder.name}`} title="Telete configuration"
+              onClick={() => openTelete(folder.id)}>
+              <Icon name="settings" size={16} />
+            </button>
+            <button type="button" className="icon-button"
+              aria-label={`New chat in ${folder.name}`} title={`New chat in ${folder.path}`}
+              onClick={() => navigation.newChat(folder.id)}>
+              <Icon name="plus" size={16} />
+            </button>
+          </div>
         </div>
-      </div>
-      <ChatLinks items={projectChats.get(folder.id) ?? noChats} navigation={navigation} ciAttention={ciAttention} />
-    </section>)}
+        {expanded && <ChatLinks items={projectChats.get(folder.id) ?? noChats} navigation={navigation} ciAttention={ciAttention} />}
+      </section>;
+    })}
     {projects.error && <div className="sidebar-note" role="alert">
       <p>{projects.error}</p>
       <button type="button" className="text-button" onClick={() => { void projects.load(); }}>Retry loading projects</button>
@@ -96,12 +108,12 @@ function ProjectHistory({ navigation, feeds, ciAttention, ready, busy, addProjec
   </section>;
 }
 
-function HistoryList({ navigation, feeds, ciAttention, ready, busy, addProjectFolder, openTelete }: HistoryProps) {
+function HistoryList(props: HistoryProps) {
+  const { navigation, feeds, ciAttention, ready } = props;
   const { archived } = navigation;
   const { history, historyCursor, chats, otherChats } = feeds;
   return <div className="history-list" aria-busy={history.busy}>
-    {!archived && <ProjectHistory navigation={navigation} feeds={feeds} ciAttention={ciAttention}
-      ready={ready} busy={busy} addProjectFolder={addProjectFolder} openTelete={openTelete} />}
+    {!archived && <ProjectHistory {...props} />}
     <ChatLinks items={otherChats} navigation={navigation} ciAttention={ciAttention} />
     {history.busy && chats.length === 0 && <output className="sidebar-note loading-chats">Loading chats…</output>}
     {ready && !history.busy && !history.error && chats.length === 0 &&
@@ -121,6 +133,14 @@ export function ChatSidebar({
 }: SidebarProps) {
   const { appState, ready, online } = connection;
   const { archived, changeHistory, newChat, sidebarOpen, setSidebarOpen } = navigation;
+  const [collapsedProjects, setCollapsedProjects] = useState(() => new Set<string>());
+  function toggleProject(projectId: string) {
+    setCollapsedProjects(previous => {
+      const next = new Set(previous);
+      if (!next.delete(projectId)) next.add(projectId);
+      return next;
+    });
+  }
   return <>
     {sidebarOpen && <button type="button" className="sidebar-scrim" aria-label="Close history" onClick={() => setSidebarOpen(false)} />}
     <aside className={`sidebar${sidebarOpen ? " sidebar-open" : ""}`} aria-label="Chat history">
@@ -144,7 +164,8 @@ export function ChatSidebar({
       </div>
 
       <HistoryList navigation={navigation} feeds={feeds} ciAttention={ciAttention}
-        busy={busy} ready={ready} addProjectFolder={addProjectFolder} openTelete={openTelete} />
+        busy={busy} ready={ready} addProjectFolder={addProjectFolder} openTelete={openTelete}
+        collapsedProjects={collapsedProjects} toggleProject={toggleProject} />
 
       <div className="sidebar-footer">
         <button type="button" className="chat-link sidebar-guidelines" aria-haspopup="dialog" onClick={openGuidelines}>

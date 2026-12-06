@@ -152,10 +152,27 @@ p, h1, h2 { margin: 0; }
 .projects-heading { padding: 0 3px; }
 .projects-heading h2 { color: #4f495d; font-size: 12px; font-weight: 680; }
 .project-add { display: flex; align-items: center; gap: 3px; }
-.project-heading { min-height: 34px; padding-left: 7px; color: var(--muted); }
+.project-heading { min-height: 34px; color: var(--muted); }
 .project-heading.active-project { color: var(--primary-dark); }
-.project-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; font-weight: 650; }
+.project-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 650;
+}
+.project-name:hover { background: #e9e6f0; }
 .project-name svg { flex: none; }
+.project-name[aria-expanded="true"] > svg:first-child { transform: rotate(90deg); }
 .project-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-actions { display: flex; flex: none; }
 .project-actions .icon-button { width: 28px; height: 28px; }

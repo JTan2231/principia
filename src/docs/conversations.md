@@ -44,6 +44,12 @@ app session.
 2. Select **Add folder** under **Projects**. Choose an existing local folder.
 3. Select the plus button beside the folder to start a chat in that project.
 
+Select a folder name to hide its chats. Select the name again to show them.
+The current chat stays open, and the plus button stays available.
+
+Principia keeps each folder's state for the current app session. All folders
+show their chats when you open the app.
+
 Codex stores the project and uses its folder as the chat's working directory.
 The chat header shows the project folder. A chat keeps that project when you
 reopen it or branch it. Make an unavailable folder accessible again before
