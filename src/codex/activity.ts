@@ -32,7 +32,7 @@ const collaborationLabels: Record<CollabAgentTool, [string, string]> = {
 
 const subAgentLabels: Record<SubAgentActivityKind, string> = {
   started: "Subagent started",
-  interacted: "Subagent received input",
+  interacted: "Subagent interaction",
   interrupted: "Subagent interrupted",
   completed: "Subagent completed",
 };
@@ -172,7 +172,14 @@ export class TurnActivity {
   item(item: ThreadItem, completed: boolean): ActivityMessage | undefined {
     if (item.type === "agentMessage" && !this.structured) return undefined;
     const entry = displayActivity(item, completed);
-    if (!entry || (entry.activity.status === "running" && this.entries.has(item.id))) return undefined;
+    const previous = this.entries.get(item.id);
+    if (!entry) {
+      // The final item can suppress commentary whose text was available while streaming.
+      return completed && previous?.activity.label === commentaryLabel
+        ? this.store(message(item.id, commentaryLabel, "Writing an update", "completed"))
+        : undefined;
+    }
+    if (entry.activity.status === "running" && previous) return undefined;
     if (item.type === "reasoning") {
       if (entry.activity.status === "running") {
         this.reasoning.set(item.id, new Map(item.summary.map((summary, index) => [index, summary])));
