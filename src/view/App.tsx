@@ -9,12 +9,14 @@ import { useAshtrayReview } from "./ashtray-review";
 import AshtrayDraftView, { AshtrayDraftActions } from "./AshtrayDraftView";
 import AshtrayGuidelinesForm from "./AshtrayGuidelinesForm";
 import { ActivityRow, ActivityStatus, RevisionActivity } from "./ConversationActivity";
-import { currentActivity, mergeTurns, upsertLateActivity } from "./conversation";
+import { currentActivity, generationFor, mergeTurns, upsertLateActivity } from "./conversation";
 import type { LateActivity } from "./conversation";
 import { Markdown, MarkdownPreview } from "./Markdown";
 import ManagedCiView from "./ManagedCiView";
 import { useManagedCi } from "./use-managed-ci";
 import { messageFor, useFeed } from "./feed";
+import { newDraftKey, useNavigation } from "./use-navigation";
+import type { SelectedChat } from "./use-navigation";
 
 type IconName = "brand" | "plus" | "message" | "matrix" | "archive" | "chevron" | "more" |
   "edit" | "trash" | "restore" | "arrow-up" | "stop" | "branch" | "revert" |
@@ -50,9 +52,7 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   </svg>;
 }
 
-type SelectedChat = { id: string; archived: boolean; summary?: ChatSummary; projectId?: string | null };
 type ChatOptions = Omit<NewChatDefaults, "type">;
-type DraftSubmission = { clientId: string; projectId?: string; pending: boolean };
 type Confirmation =
   | { type: "logout" }
   | { type: "rename" | "delete"; chat: SelectedChat }
@@ -97,10 +97,6 @@ function ChatTitle({ chat }: { chat?: ChatSummary }) {
   return chat?.name?.trim() || !chat?.preview.trim() ? title : <MarkdownPreview text={title} />;
 }
 
-function newDraftKey(projectId?: string | null) {
-  return projectId ? `project:${projectId}` : "";
-}
-
 function effortLabel(effort: string) {
   if (effort === "xhigh") return "Extra high";
   const words = effort.replaceAll(/[-_]/gu, " ");
@@ -110,10 +106,6 @@ function effortLabel(effort: string) {
 function isGenerating(generation?: Generation | null) {
   return generation?.phase === "sending" || generation?.phase === "running" ||
     generation?.phase === "stopping" || generation?.phase === "saving";
-}
-
-function generationFor(state: AppState, clientId: string) {
-  return Object.hasOwn(state.generations, clientId) ? state.generations[clientId] : undefined;
 }
 
 function withPending(previous: Set<string>, id: string, pending: boolean) {
@@ -178,27 +170,18 @@ function confirmationLabels(confirmation: Confirmation | null) {
 export default function App({ bridge }: { bridge: AppBridge }) {
   const [appState, setAppState] = useState<AppState>(initialState);
   const latestApp = useRef(initialState);
-  const setApp = useCallback((state: AppState) => {
-    latestApp.current = state;
-    setAppState(state);
-  }, []);
   const [revision, setRevision] = useState(0);
   const [chatRevision, setChatRevision] = useState(0);
   const [projectRevision, setProjectRevision] = useState(0);
   const [lateActivity, setLateActivity] = useState<LateActivity>(() => new Map());
-  const [archived, setArchived] = useState(false);
-  const [selected, setSelected] = useState<SelectedChat | null>(null);
   const [newChatDefaults, setNewChatDefaults] = useState<NewChatDefaults | null>(null);
   const [defaultsError, setDefaultsError] = useState<string | null>(null);
   const [defaultsRetry, setDefaultsRetry] = useState(0);
-  const [recoveredOptions, setRecoveredOptions] = useState<NewChatDefaults>();
-  const [newProjectId, setNewProjectId] = useState<string>();
   const [drafts, setDrafts] = useState<Partial<Record<string, string>>>({});
   const [approvalComments, setApprovalComments] = useState(() => new Map<string, string>());
   const [chatOptions, setChatOptions] = useState(new Map<string, ChatOptions>());
   const [modelCatalog, setModelCatalog] = useState<ModelOption[] | "loading" | "failed">("loading");
   const [modelRetry, setModelRetry] = useState(0);
-  const [draftSubmission, setDraftSubmission] = useState<DraftSubmission | null>(null);
   const [sendingThreads, setSendingThreads] = useState(() => new Set<string>());
   const [stoppingThreads, setStoppingThreads] = useState(() => new Set<string>());
   const [responseErrors, setResponseErrors] = useState(() => new Map<string, string>());
@@ -223,9 +206,26 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const scrollToBottom = useRef(true);
   const earlierPosition = useRef<{ top: number; height: number } | null>(null);
   const actionInFlight = useRef(false);
-  const currentSelection = useRef("");
-  const currentDraftSubmission = useRef<string | null>(null);
   const defaultsWrite = useRef(0);
+  const resetView = useCallback(() => {
+    scrollToBottom.current = true;
+    earlierPosition.current = null;
+    setLateActivity(new Map());
+    setFollowing(true);
+    setShowMenu(false);
+    setSidebarOpen(false);
+    setActionError(null);
+  }, []);
+  const {
+    view, selected, submission, composer: composerView, archived, draftKey,
+    openComposer, changeHistory, openChat, closeChat, isCurrentChat, updateRecoveredOptions,
+    startFirstSend, resolveFirstSend, observeAppState, failFirstSend,
+  } = useNavigation(resetView);
+  const setApp = useCallback((state: AppState) => {
+    latestApp.current = state;
+    setAppState(state);
+    observeAppState(state);
+  }, [observeAppState]);
   const ready = appState.connection === "ready";
   const signedIn = appState.account === "signedIn";
   const online = appState.connection !== "offline";
@@ -244,10 +244,10 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         setProjectRevision(value => value + 1);
       } else if (event.type === "historyChanged") {
         setRevision(value => value + 1);
-        if (!event.threadId || event.threadId === currentSelection.current) {
+        if (!event.threadId || isCurrentChat(event.threadId)) {
           setChatRevision(value => value + 1);
         }
-      } else if (event.type === "chatActivity" && event.threadId === currentSelection.current) {
+      } else if (event.type === "chatActivity" && isCurrentChat(event.threadId)) {
         setLateActivity(previous => upsertLateActivity(previous, event.turnId, event.message));
       }
     });
@@ -260,7 +260,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       active = false;
       unsubscribe();
     };
-  }, [bridge, setApp]);
+  }, [bridge, isCurrentChat, setApp]);
 
   useEffect(() => {
     let active = true;
@@ -343,14 +343,13 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       otherChats.push(item);
     }
   }
-  const draftGeneration = draftSubmission ? generationFor(appState, draftSubmission.clientId) ?? null : null;
+  const draftGeneration = submission ? generationFor(appState, submission.clientId) ?? null : null;
   const live = selectedId ? generations.find(generation => generation.threadId === selectedId) ?? null : draftGeneration;
   const page = chat.pages.at(0);
   const activeChat = page?.chat ?? (selectedId ? listedChats.get(selectedId) ?? selected.summary ?? live?.chat : undefined);
-  const projectId = selected ? (activeChat ? activeChat.projectId : selected.projectId) : newProjectId;
+  const projectId = selected ? (activeChat ? activeChat.projectId : selected.projectId) : composerView?.projectId;
   const project = projectId ? foldersById.get(projectId) : undefined;
-  const draftKey = selectedId ?? newDraftKey(newProjectId);
-  const sendingDraft = Boolean(draftSubmission?.pending);
+  const sendingDraft = submission?.pending === true;
   const saving = live?.phase === "saving";
   const generating = isGenerating(live) || (selectedId ? sendingThreads.has(selectedId) : sendingDraft);
   const stopping = Boolean(live?.threadId && stoppingThreads.has(live.threadId));
@@ -364,8 +363,8 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   });
   const ashtrayDraft = review.draft;
   const anyGenerating = generations.some(generation => isGenerating(generation)) ||
-    sendingThreads.size > 0 || Boolean(draftSubmission?.pending) || review.anyRevising;
-  const newOptions = recoveredOptions ?? newChatDefaults;
+    sendingThreads.size > 0 || sendingDraft || review.anyRevising;
+  const newOptions = composerView?.recoveredOptions ?? newChatDefaults;
   const newChatType: ChatType = newOptions?.type ?? "chat";
   const isAshtray = Boolean(ashtray) || (selected ? activeChat?.type === "ashtray" : newChatType === "ashtray");
   const chatTitle = selected ? displayName(activeChat) : archived ? "Archived chats" : isAshtray ? "New Ashtray draft" : "New chat";
@@ -374,9 +373,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     implementing: Boolean(ashtrayDraft), review: review.controls });
   const historyCursor = history.pages.at(-1)?.nextCursor;
   const chatCursor = chat.pages.at(-1)?.nextCursor;
-  const isArchiveLanding = archived && !selected;
-  const isNewChat = !selected && !draftSubmission && !isArchiveLanding;
-  const isTranscript = !isNewChat && !isArchiveLanding;
+  const isArchiveLanding = view.kind === "archive";
+  const isNewChat = view.kind === "composer";
+  const isTranscript = view.kind === "first-send" || view.kind === "chat";
   const canCompose = ready && signedIn && selected?.archived !== true && !isArchiveLanding &&
     !ashtrayDraft && ashtray?.canRetrySave !== true && (selected ? Boolean(activeChat) : newChatDefaults !== null);
   const implementationTurn = implementationId
@@ -448,8 +447,8 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   function updateChatSettings(changes: NewChatDefaults) {
     if (selectedId) {
       setOptions(selectedId, { ...options, ...changes });
-    } else if (recoveredOptions) {
-      setRecoveredOptions({ ...recoveredOptions, ...changes });
+    } else if (composerView?.recoveredOptions) {
+      updateRecoveredOptions(changes);
     } else if (newChatDefaults) {
       saveNewChatDefaults({ ...newChatDefaults, ...changes });
     }
@@ -488,39 +487,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Restore scrolling after changes to the rendered transcript.
   }, [activityLabel, chat.busy, chat.pages, lateActivity, live, review.controls.revision, selectedId, sendingDraft]);
 
-  const selectChat = useCallback((next: SelectedChat | null, nextProjectId?: string, recovery?: NewChatDefaults) => {
-    currentSelection.current = next?.id ?? newDraftKey(nextProjectId);
-    currentDraftSubmission.current = null;
-    scrollToBottom.current = true;
-    earlierPosition.current = null;
-    setLateActivity(new Map());
-    setFollowing(true);
-    setSelected(next);
-    setNewProjectId(nextProjectId);
-    setRecoveredOptions(recovery);
-    setDraftSubmission(null);
-    setShowMenu(false);
-    setSidebarOpen(false);
-    setActionError(null);
-  }, []);
-
-  useEffect(() => {
-    const threadId = draftGeneration?.threadId;
-    if (threadId && draftSubmission && currentDraftSubmission.current === draftSubmission.clientId) {
-      selectChat({ id: threadId, archived: false, summary: draftGeneration.chat, projectId: draftSubmission.projectId });
-    }
-  }, [draftGeneration, draftSubmission, selectChat]);
-
   function newChat(folderId?: string, recovery?: NewChatDefaults) {
-    setArchived(false);
-    selectChat(null, folderId, recovery);
+    openComposer(folderId, recovery);
     requestAnimationFrame(() => composer.current?.focus());
-  }
-
-  function changeHistory(value: boolean) {
-    if (archived === value) return;
-    setArchived(value);
-    selectChat(null);
   }
 
   function setDraft(key: string, text: string) {
@@ -533,7 +502,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
 
   function refresh(threadId?: string) {
     setRevision(value => value + 1);
-    if (!threadId || threadId === currentSelection.current) setChatRevision(value => value + 1);
+    if (!threadId || isCurrentChat(threadId)) setChatRevision(value => value + 1);
   }
 
   async function run(task: () => Promise<void>, inDialog = false) {
@@ -598,31 +567,25 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     void sendMessage({
       threadId: from?.id, text,
       ...(!from && newChatType === "ashtray" ? { type: newChatType } : {}),
-      ...(!from && newProjectId ? { projectId: newProjectId } : {}),
+      ...(!from && composerView?.projectId ? { projectId: composerView.projectId } : {}),
       ...settings,
     }, draftKey);
   }
 
   async function sendMessage(params: Parameters<AppBridge["send"]>[0], key: string) {
-    const { threadId, projectId: folderId, text, model, effort, permissions } = params;
+    const { threadId, text, model, effort, permissions } = params;
     const clientId = crypto.getRandomValues(new Uint32Array(4)).join("-");
-    const submission = { clientId, projectId: folderId, pending: true };
+    if (!threadId && !startFirstSend(clientId, key)) return;
     setActionError(null);
     if (threadId) {
       setResponseError(threadId);
       setSendingThreads(previous => withPending(previous, threadId, true));
-    } else {
-      currentDraftSubmission.current = clientId;
-      setDraftSubmission(submission);
     }
     setDrafts(previous => previous[key] === text ? { ...previous, [key]: "" } : previous);
     try {
       const result = await bridge.send({ ...params, clientId });
-      if (!threadId && currentDraftSubmission.current === clientId) {
-        selectChat({
-          id: result.threadId, archived: false, projectId: folderId,
-          summary: generationFor(latestApp.current, clientId)?.chat,
-        });
+      if (!threadId) {
+        resolveFirstSend(clientId, result.threadId, generationFor(latestApp.current, clientId)?.chat);
       }
       refresh(result.threadId);
     } catch (error) {
@@ -634,15 +597,12 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       if (targetId) {
         if (!threadId) {
           setOptions(targetId, { model, effort, permissions });
-          if (currentDraftSubmission.current === clientId) {
-            selectChat({ id: targetId, archived: false, summary: generation?.chat, projectId: folderId });
-          }
+          resolveFirstSend(clientId, targetId, generation?.chat);
+          refresh(targetId);
         }
         if (!generation?.error) setResponseError(targetId, message);
-      } else if (currentDraftSubmission.current === clientId) {
-        setDraftSubmission(generation ? { ...submission, pending: false } : null);
-        if (!generation) currentDraftSubmission.current = null;
-        if (!generation?.error) setActionError(message);
+      } else if (failFirstSend(clientId, generation !== undefined) && !generation?.error) {
+        setActionError(message);
       }
     } finally {
       if (threadId) setSendingThreads(previous => withPending(previous, threadId, false));
@@ -686,7 +646,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
           break;
         case "delete":
           await bridge.deleteChat({ threadId: choice.chat.id });
-          if (currentSelection.current === choice.chat.id) selectChat(null);
+          closeChat(choice.chat.id);
           setDraft(choice.chat.id, "");
           setApprovalComment(choice.chat.id);
           review.clearComments(choice.chat.id);
@@ -704,8 +664,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
             permissions: "read-only",
           };
           const result = await bridge.branchChat({ threadId: choice.chat.id, beforeTurnId: choice.turnId });
-          setArchived(false);
-          selectChat({ id: result.threadId, archived: false, projectId });
+          openChat({ id: result.threadId, archived: false, projectId });
           setOptions(result.threadId, branchOptions);
           closeConfirmation();
           void sendMessage({ threadId: result.threadId, text: dialogValue, ...branchOptions }, result.threadId);
@@ -725,10 +684,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     setShowMenu(false);
     void run(async () => {
       await (target.archived ? bridge.restoreChat({ threadId: target.id }) : bridge.archiveChat({ threadId: target.id }));
-      if (currentSelection.current === target.id) {
-        setArchived(!target.archived);
-        selectChat({ ...target, archived: !target.archived });
-      }
+      openChat({ ...target, archived: !target.archived }, target.id);
       refresh(target.id);
     });
   }
@@ -816,7 +772,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         return <li key={item.id}>
           <button type="button" aria-current={item.id === selectedId ? "true" : undefined}
             className="chat-link" title={title}
-            onClick={() => selectChat({ id: item.id, archived, summary: item })}>
+            onClick={() => openChat({ id: item.id, archived, summary: item })}>
             <Icon name={item.type === "ashtray" ? "matrix" : archived ? "archive" : "message"} size={17} />
             <span className="chat-link-title"><ChatTitle chat={item} /></span>
             {ci.attention.has(item.id) && <span className="chat-ci-attention ci-attention" title="CI needs attention">
