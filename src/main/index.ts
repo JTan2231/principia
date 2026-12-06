@@ -19,7 +19,7 @@ let canQuit = false;
 let state: AppState = {
   connection: "connecting",
   account: "unknown",
-  generation: null,
+  generations: {},
   error: null,
 };
 
@@ -148,6 +148,7 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
         return codex().readChat(params);
       },
       send: (params) => {
+        if (params.clientId !== undefined) text(params.clientId, "message ID", 128);
         if (params.threadId !== undefined) validateThread({ threadId: params.threadId });
         if (params.projectId !== undefined) {
           text(params.projectId, "project ID", 128);
@@ -178,7 +179,10 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
         validateThread(params);
         return codex().retryAshtraySave(params);
       },
-      stop: () => codex().stop(),
+      stop: (params) => {
+        validateThread(params);
+        return codex().stop(params);
+      },
       renameChat: (params) => {
         validateThread(params);
         text(params.name, "chat name", 256);

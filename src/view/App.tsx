@@ -43,6 +43,7 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
 
 type SelectedChat = { id: string; archived: boolean; summary?: ChatSummary; projectId?: string | null };
 type ChatOptions = Omit<NewChatDefaults, "type">;
+type DraftSubmission = { clientId: string; projectId?: string; pending: boolean };
 type Confirmation =
   | { type: "logout" }
   | { type: "rename" | "delete"; chat: SelectedChat }
@@ -50,7 +51,7 @@ type Confirmation =
   | { type: "revert"; chat: SelectedChat; turnId: string };
 
 const initialState: AppState = {
-  connection: "connecting", account: "unknown", generation: null, error: null,
+  connection: "connecting", account: "unknown", generations: {}, error: null,
 };
 const approvalTitle = {
   command: "Allow this command?",
@@ -136,9 +137,16 @@ function generationStatus(phase: Generation["phase"]): ChatTurn["status"] {
   }
 }
 
-function generationId(generation: Generation | null) {
-  const userMessage = generation?.messages.find(message => message.kind === "user");
-  return userMessage?.clientId ?? userMessage?.id ?? generation?.turnId ?? null;
+function isGenerating(generation?: Generation | null) {
+  return generation?.phase === "sending" || generation?.phase === "running" ||
+    generation?.phase === "stopping" || generation?.phase === "saving";
+}
+
+function withPending(previous: Set<string>, id: string, pending: boolean) {
+  const next = new Set(previous);
+  if (pending) next.add(id);
+  else next.delete(id);
+  return next;
 }
 
 function mergeTurns(pages: ChatPage[], generation: Generation | null): ChatTurn[] {
@@ -148,7 +156,12 @@ function mergeTurns(pages: ChatPage[], generation: Generation | null): ChatTurn[
   }
 
   if (generation && (generation.turnId || generation.messages.length)) {
-    const id = generation.turnId ?? "starting";
+    let id = generation.turnId;
+    if (!id) {
+      const clientId = generation.messages.find(message => message.kind === "user")?.clientId;
+      const saved = clientId ? [...turns.values()].find(turn => turn.messages.some(message => message.clientId === clientId)) : undefined;
+      id = saved?.id ?? "starting";
+    }
     const status = generationStatus(generation.phase);
     const existing = turns.get(id);
     if (!existing || existing.status === "inProgress") {
@@ -187,8 +200,14 @@ function AppDialog({ title, children, onCancel, busy }: {
 }
 
 export default function App({ bridge }: { bridge: AppBridge }) {
-  const [app, setApp] = useState<AppState>(initialState);
+  const [app, setAppState] = useState<AppState>(initialState);
+  const latestApp = useRef(initialState);
+  const setApp = useCallback((state: AppState) => {
+    latestApp.current = state;
+    setAppState(state);
+  }, []);
   const [revision, setRevision] = useState(0);
+  const [chatRevision, setChatRevision] = useState(0);
   const [projectRevision, setProjectRevision] = useState(0);
   const [archived, setArchived] = useState(false);
   const [selected, setSelected] = useState<SelectedChat | null>(null);
@@ -201,12 +220,11 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const [chatOptions, setChatOptions] = useState(new Map<string, ChatOptions>());
   const [modelCatalog, setModelCatalog] = useState<ModelOption[] | "loading" | "failed">("loading");
   const [modelRetry, setModelRetry] = useState(0);
-  const [sendingDraftKey, setSendingDraftKey] = useState<string | null>(null);
-  const [draftOutcome, setDraftOutcome] = useState<{
-    key: string; previousId: string | null; text: string; options: ChatOptions;
-  } | null>(null);
-  const [stopping, setStopping] = useState(false);
-  const [answeringApproval, setAnsweringApproval] = useState<string | null>(null);
+  const [draftSubmission, setDraftSubmission] = useState<DraftSubmission | null>(null);
+  const [sendingThreads, setSendingThreads] = useState(() => new Set<string>());
+  const [stoppingThreads, setStoppingThreads] = useState(() => new Set<string>());
+  const [responseErrors, setResponseErrors] = useState(() => new Map<string, string>());
+  const [answeringApprovals, setAnsweringApprovals] = useState(() => new Set<string>());
   const [actionError, setActionError] = useState<string | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -222,15 +240,14 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const earlierPosition = useRef<{ top: number; height: number } | null>(null);
   const actionInFlight = useRef(false);
   const currentSelection = useRef("");
-  const previousGenerationId = useRef<string | null>(null);
+  const currentDraftSubmission = useRef<string | null>(null);
   const defaultsWrite = useRef(0);
   const ready = app.connection === "ready";
   const signedIn = app.account === "signedIn";
   const online = app.connection !== "offline";
   const signingIn = app.account === "signingIn";
-  const generation = app.generation;
-  const saving = generation?.phase === "saving";
-  const generating = generation !== null && ["sending", "running", "stopping", "saving"].includes(generation.phase);
+  const generations = Object.values(app.generations);
+  const anyGenerating = generations.some(isGenerating) || sendingThreads.size > 0 || Boolean(draftSubmission?.pending);
 
   useEffect(() => {
     let active = true;
@@ -244,6 +261,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         setProjectRevision(value => value + 1);
       } else {
         setRevision(value => value + 1);
+        if (!event.threadId || event.threadId === currentSelection.current) {
+          setChatRevision(value => value + 1);
+        }
       }
     });
     void bridge.getState().then(state => {
@@ -255,7 +275,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       active = false;
       unsubscribe();
     };
-  }, [bridge]);
+  }, [bridge, setApp]);
 
   useEffect(() => {
     let active = true;
@@ -309,8 +329,10 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   }), [bridge, selectedId]);
   const history = useFeed<Page<ChatSummary>>(archived ? "archived" : "current", ready, revision, readHistory);
   const projects = useFeed<ProjectFolder[]>("projects", ready, projectRevision, readProjects);
-  const chat = useFeed<ChatPage>(selectedId ?? null, ready, revision, readChat);
-  const chats = [...new Map(history.pages.flatMap(page => page.data).map(item => [item.id, item])).values()];
+  const chat = useFeed<ChatPage>(selectedId ?? null, ready, chatRevision, readChat);
+  const listedChats = new Map(history.pages.flatMap(page => page.data).map(item => [item.id, item]));
+  const pendingChats = archived ? [] : generations.flatMap(({ chat }) => chat && !listedChats.has(chat.id) ? [chat] : []);
+  const chats = [...pendingChats, ...listedChats.values()];
   const folders = projects.pages[0] ?? [];
   const foldersById = new Map(folders.map(folder => [folder.id, folder]));
   const projectChats = new Map<string, ChatSummary[]>();
@@ -324,16 +346,17 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       otherChats.push(item);
     }
   }
-  const activeChat = chat.pages[0]?.chat ?? selected?.summary;
+  const draftGeneration = draftSubmission ? app.generations[draftSubmission.clientId] ?? null : null;
+  const live = selectedId ? generations.find(generation => generation.threadId === selectedId) ?? null : draftGeneration;
+  const activeChat = chat.pages[0]?.chat ?? (selectedId ? listedChats.get(selectedId) ?? selected?.summary ?? live?.chat : undefined);
   const projectId = selected ? (activeChat ? activeChat.projectId : selected.projectId) : newProjectId;
   const project = projectId ? foldersById.get(projectId) : undefined;
   const draftKey = selectedId ?? newDraftKey(newProjectId);
-  const sendingDraft = sendingDraftKey === draftKey;
-  const unsentOutcome = draftOutcome?.key === draftKey && generationId(generation) !== draftOutcome.previousId &&
-    (generation?.phase === "unknown" || generation?.phase === "failed") ? generation : null;
-  const sendingGeneration = sendingDraft && generationId(generation) !== previousGenerationId.current ? generation : null;
-  const live = selectedId ? generation?.threadId === selectedId ? generation : null :
-    archived ? null : sendingGeneration ?? unsentOutcome;
+  const sendingDraft = Boolean(draftSubmission?.pending);
+  const saving = live?.phase === "saving";
+  const generating = isGenerating(live) || (selectedId ? sendingThreads.has(selectedId) : sendingDraft);
+  const stopping = Boolean(live?.threadId && stoppingThreads.has(live.threadId));
+  const stopThreadId = isGenerating(live) && !saving ? live?.threadId : null;
   const ashtray = live?.ashtray ?? chat.pages[0]?.ashtray;
   const ashtrayDraft = ashtray?.draft;
   const newOptions = recoveredOptions ?? newChatDefaults;
@@ -344,7 +367,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const historyCursor = history.pages.at(-1)?.nextCursor;
   const chatCursor = chat.pages.at(-1)?.nextCursor;
   const isArchiveLanding = archived && !selected;
-  const isNewChat = !selected && !sendingDraft && !unsentOutcome && !isArchiveLanding;
+  const isNewChat = !selected && !draftSubmission && !isArchiveLanding;
   const isTranscript = !isNewChat && !isArchiveLanding;
   const canCompose = ready && signedIn && !selected?.archived && !isArchiveLanding &&
     !ashtrayDraft && !ashtray?.canRetrySave && (selected ? Boolean(activeChat) : newChatDefaults !== null);
@@ -385,7 +408,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     ? options?.permissions ?? ashtray?.permissions ?? activeChat?.permissions
     : newOptions?.permissions) ?? "read-only";
   const canApproveAshtray = canChooseAshtrayAccess && permissionValue !== "read-only";
-  const approval = generation?.approvals?.[0];
+  const approvalGeneration = live?.approvals?.length ? live :
+    generations.find(generation => generation.approvals?.length);
+  const approval = approvalGeneration?.approvals?.[0];
 
   const setOptions = useCallback((key: string, value?: ChatOptions) => {
     setChatOptions(previous => {
@@ -446,25 +471,25 @@ export default function App({ bridge }: { bridge: AppBridge }) {
 
   const selectChat = useCallback((next: SelectedChat | null, nextProjectId?: string, recovery?: NewChatDefaults) => {
     currentSelection.current = next?.id ?? newDraftKey(nextProjectId);
+    currentDraftSubmission.current = null;
     scrollToBottom.current = true;
     earlierPosition.current = null;
     setFollowing(true);
     setSelected(next);
     setNewProjectId(nextProjectId);
     setRecoveredOptions(recovery);
-    setDraftOutcome(null);
+    setDraftSubmission(null);
     setShowMenu(false);
     setSidebarOpen(false);
     setActionError(null);
   }, []);
 
   useEffect(() => {
-    const threadId = unsentOutcome?.threadId;
-    if (!threadId || !draftOutcome || currentSelection.current !== draftOutcome.key || archived) return;
-    setDrafts(previous => ({ ...previous, [draftOutcome.key]: "", [threadId]: previous[draftOutcome.key] ?? draftOutcome.text }));
-    setOptions(threadId, draftOutcome.options);
-    selectChat({ id: threadId, archived: false, projectId: newProjectId });
-  }, [archived, draftOutcome, newProjectId, selectChat, setOptions, unsentOutcome]);
+    const threadId = draftGeneration?.threadId;
+    if (threadId && draftSubmission && currentDraftSubmission.current === draftSubmission.clientId) {
+      selectChat({ id: threadId, archived: false, summary: draftGeneration.chat, projectId: draftSubmission.projectId });
+    }
+  }, [draftGeneration, draftSubmission, selectChat]);
 
   function newChat(projectId?: string, recovery?: NewChatDefaults) {
     setArchived(false);
@@ -482,8 +507,18 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     setDrafts(previous => ({ ...previous, [key]: text }));
   }
 
-  function refresh() {
+  function setResponseError(threadId: string, error?: string) {
+    setResponseErrors(previous => {
+      const next = new Map(previous);
+      if (error) next.set(threadId, error);
+      else next.delete(threadId);
+      return next;
+    });
+  }
+
+  function refresh(threadId?: string) {
     setRevision(value => value + 1);
+    if (!threadId || threadId === currentSelection.current) setChatRevision(value => value + 1);
   }
 
   async function run(task: () => Promise<void>, inDialog = false) {
@@ -507,14 +542,20 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     });
   }
 
-  function approveAshtrayDraft(threadId: string) {
+  async function approveAshtrayDraft(threadId: string) {
     if (!canApproveAshtray) return;
     scrollToBottom.current = true;
     setFollowing(true);
-    void run(async () => {
+    setResponseError(threadId);
+    setSendingThreads(previous => withPending(previous, threadId, true));
+    try {
       await bridge.approveAshtrayDraft({ threadId, permissions: permissionValue });
-      refresh();
-    });
+      refresh(threadId);
+    } catch (error) {
+      setResponseError(threadId, messageFor(error));
+    } finally {
+      setSendingThreads(previous => withPending(previous, threadId, false));
+    }
   }
 
   function submitMessage(event?: FormEvent) {
@@ -527,38 +568,61 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       effort: (!from || selectedModel ? effortValue : pendingEffort) || undefined,
       permissions: permissionValue,
     };
-    void run(async () => {
-      const fromId = from?.id;
-      const previousId = generationId(generation);
-      if (!fromId) {
-        previousGenerationId.current = previousId;
-        setDraftOutcome(null);
-        setSendingDraftKey(draftKey);
-      }
-      setShowMenu(false);
-      scrollToBottom.current = true;
-      setFollowing(true);
-      try {
-        const result = await bridge.send({
-          threadId: fromId, text,
-          ...(!fromId && newChatType === "ashtray" ? { type: newChatType } : {}),
-          ...(!fromId && newProjectId ? { projectId: newProjectId } : {}),
-          ...settings,
+    setShowMenu(false);
+    scrollToBottom.current = true;
+    setFollowing(true);
+    void sendMessage({
+      threadId: from?.id, text,
+      ...(!from && newChatType === "ashtray" ? { type: newChatType } : {}),
+      ...(!from && newProjectId ? { projectId: newProjectId } : {}),
+      ...settings,
+    }, draftKey);
+  }
+
+  async function sendMessage(params: Parameters<AppBridge["send"]>[0], key: string) {
+    const { threadId, projectId, text, model, effort, permissions } = params;
+    const clientId = crypto.getRandomValues(new Uint32Array(4)).join("-");
+    const submission = { clientId, projectId, pending: true };
+    setActionError(null);
+    if (threadId) {
+      setResponseError(threadId);
+      setSendingThreads(previous => withPending(previous, threadId, true));
+    } else {
+      currentDraftSubmission.current = clientId;
+      setDraftSubmission(submission);
+    }
+    setDrafts(previous => previous[key] === text ? { ...previous, [key]: "" } : previous);
+    try {
+      const result = await bridge.send({ ...params, clientId });
+      if (!threadId && currentDraftSubmission.current === clientId) {
+        selectChat({
+          id: result.threadId, archived: false, projectId,
+          summary: latestApp.current.generations[clientId]?.chat,
         });
-        setDrafts(previous => previous[draftKey] === text ? { ...previous, [draftKey]: "" } : previous);
-        if (currentSelection.current === draftKey && result.threadId !== fromId) {
-          selectChat({ id: result.threadId, archived: false, projectId: newProjectId });
-        }
-        refresh();
-      } catch (error) {
-        if (!fromId && currentSelection.current === draftKey) {
-          setDraftOutcome({ key: draftKey, previousId, text, options: settings });
-        }
-        throw error;
-      } finally {
-        setSendingDraftKey(null);
       }
-    });
+      refresh(result.threadId);
+    } catch (error) {
+      const generation = latestApp.current.generations[clientId];
+      const targetId = generation?.threadId ?? threadId;
+      const targetKey = targetId ?? key;
+      const message = messageFor(error);
+      setDrafts(previous => previous[targetKey] ? previous : { ...previous, [targetKey]: text });
+      if (targetId) {
+        if (!threadId) {
+          setOptions(targetId, { model, effort, permissions });
+          if (currentDraftSubmission.current === clientId) {
+            selectChat({ id: targetId, archived: false, summary: generation?.chat, projectId });
+          }
+        }
+        if (!generation?.error) setResponseError(targetId, message);
+      } else if (currentDraftSubmission.current === clientId) {
+        setDraftSubmission(generation ? { ...submission, pending: false } : null);
+        if (!generation) currentDraftSubmission.current = null;
+        if (!generation?.error) setActionError(message);
+      }
+    } finally {
+      if (threadId) setSendingThreads(previous => withPending(previous, threadId, false));
+    }
   }
 
   function composerKey(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -601,6 +665,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
           if (currentSelection.current === choice.chat.id) selectChat(null);
           setDraft(choice.chat.id, "");
           setOptions(choice.chat.id);
+          setResponseError(choice.chat.id);
           break;
         case "revert":
           await bridge.revertChat({ threadId: choice.chat.id, beforeTurnId: choice.turnId });
@@ -615,22 +680,15 @@ export default function App({ bridge }: { bridge: AppBridge }) {
           const result = await bridge.branchChat({ threadId: choice.chat.id, beforeTurnId: choice.turnId });
           setArchived(false);
           selectChat({ id: result.threadId, archived: false, projectId });
-          setDraft(result.threadId, dialogValue);
           setOptions(result.threadId, branchOptions);
           closeConfirmation();
-          try {
-            await bridge.send({ threadId: result.threadId, text: dialogValue, ...branchOptions });
-            setDrafts(previous => previous[result.threadId] === dialogValue
-              ? { ...previous, [result.threadId]: "" } : previous);
-          } catch (error) {
-            setActionError(messageFor(error));
-          }
-          refresh();
+          void sendMessage({ threadId: result.threadId, text: dialogValue, ...branchOptions }, result.threadId);
+          refresh(result.threadId);
           return;
         }
       }
       closeConfirmation();
-      refresh();
+      refresh(choice.type === "logout" ? undefined : choice.chat.id);
     }, true);
   }
 
@@ -645,7 +703,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         setArchived(!target.archived);
         selectChat({ ...target, archived: !target.archived });
       }
-      refresh();
+      refresh(target.id);
     });
   }
 
@@ -662,16 +720,16 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     }
   }
 
-  async function stopResponse() {
-    if (stopping) return;
-    setStopping(true);
-    setActionError(null);
+  async function stopResponse(threadId: string) {
+    if (stoppingThreads.has(threadId)) return;
+    setStoppingThreads(previous => withPending(previous, threadId, true));
+    setResponseError(threadId);
     try {
-      await bridge.stop();
+      await bridge.stop({ threadId });
     } catch (error) {
-      setActionError(messageFor(error));
+      setResponseError(threadId, messageFor(error));
     } finally {
-      setStopping(false);
+      setStoppingThreads(previous => withPending(previous, threadId, false));
     }
   }
 
@@ -689,14 +747,17 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   }
 
   async function respondToApproval(id: string, decision: "accept" | "decline") {
-    setAnsweringApproval(id);
-    setActionError(null);
+    const threadId = approvalGeneration?.threadId;
+    setAnsweringApprovals(previous => withPending(previous, id, true));
+    if (threadId) setResponseError(threadId);
+    else setActionError(null);
     try {
       await bridge.respondToApproval({ id, decision });
     } catch (error) {
-      setActionError(messageFor(error));
+      if (threadId) setResponseError(threadId, messageFor(error));
+      else setActionError(messageFor(error));
     } finally {
-      setAnsweringApproval(current => current === id ? null : current);
+      setAnsweringApprovals(previous => withPending(previous, id, false));
     }
   }
 
@@ -718,12 +779,15 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   }[confirmation.type] : "";
   const textRequired = confirmation?.type === "rename" || confirmation?.type === "branch";
   const destructive = confirmation?.type === "delete" || confirmation?.type === "revert";
-  const blockingNotice = actionError ?? app.error;
+  const responseError = selectedId ? responseErrors.get(selectedId) : undefined;
+  const blockingNotice = actionError ?? responseError ?? app.error;
   const savedChat = Boolean(activeChat);
-  const approvalChat = generation?.threadId !== selectedId && generation?.threadId
-    ? chats.find(chat => chat.id === generation.threadId)
+  const approvalThreadId = approvalGeneration?.threadId;
+  const approvalChat = approvalThreadId && approvalThreadId !== selectedId
+    ? chats.find(chat => chat.id === approvalThreadId)
     : undefined;
-  const approvalBusy = answeringApproval === approval?.id || generation?.phase === "stopping" || stopping;
+  const approvalBusy = Boolean(approval && answeringApprovals.has(approval.id)) ||
+    approvalGeneration?.phase === "stopping" || Boolean(approvalThreadId && stoppingThreads.has(approvalThreadId));
 
   function renderChatLinks(items: ChatSummary[]) {
     if (!items.length) return null;
@@ -809,7 +873,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       <div className="sidebar-footer">
         <button className="account-button" type="button" onClick={accountAction}
           aria-label={app.account === "signedIn" && online ? "Codex account" : statusText}
-          disabled={app.connection === "connecting" || busy || (ready && generating)}>
+          disabled={app.connection === "connecting" || busy || (ready && anyGenerating)}>
           <span className="account-icon"><Icon name="account" size={17} /></span>
           <span className="account-label"><strong>Codex</strong>
             <span><i className={`status-dot ${ready && app.account === "signedIn" ? "connected" : ""}`} />{statusText}</span>
@@ -831,10 +895,6 @@ export default function App({ bridge }: { bridge: AppBridge }) {
           {selected?.archived && <small>Archived</small>}
           {selected?.archived && project && <span className="archived-project" title={project.path}>{project.name}</span>}
         </div>
-        {generating && !saving && !live && <button type="button" className="global-stop text-button"
-          disabled={generation?.phase === "stopping" || stopping} onClick={() => void stopResponse()}>
-          <Icon name="stop" size={16} />{generation?.phase === "stopping" ? "Stopping…" : "Stop response"}
-        </button>}
         {selected && savedChat && <div className="chat-actions" ref={actions}>
           <button type="button" className="icon-button" aria-label="Chat actions" aria-expanded={showMenu}
             onClick={() => setShowMenu(value => !value)} disabled={!ready || busy || generating}>
@@ -859,7 +919,10 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       {blockingNotice && <div className="workspace-notice" role="alert">
         <Icon name="alert" size={18} />
         <span>{blockingNotice}</span>
-        {actionError && <button type="button" className="icon-button" aria-label="Dismiss error" onClick={() => setActionError(null)}>
+        {(actionError || responseError) && <button type="button" className="icon-button" aria-label="Dismiss error" onClick={() => {
+          if (actionError) setActionError(null);
+          else if (selectedId) setResponseError(selectedId);
+        }}>
           <Icon name="close" size={16} />
         </button>}
       </div>}
@@ -874,7 +937,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
 
       {approval && <section className="approval-request" aria-label="Codex approval request" key={approval.id}>
         <h2 role="status">{approvalTitle[approval.kind]}</h2>
-        {generation?.threadId !== selectedId && !live && <p>
+        {approvalGeneration !== live && <p>
           {approvalChat ? <ChatTitle chat={approvalChat} /> : "Another chat"} is waiting for approval.
         </p>}
         {approval.delegated && <p>Requested by a delegated agent.</p>}
@@ -893,9 +956,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         {ashtrayDraft && <>
           <AshtrayDraftView key={selectedId} draft={ashtrayDraft} openLink={openChatLink}
             actions={selectedId && !selected?.archived && !implementationComplete ? (
-              live && generating && !saving
-                ? <button type="button" className="secondary-button" disabled={live.phase === "stopping" || stopping}
-                  onClick={() => void stopResponse()}>{live.phase === "stopping" ? "Stopping…" : "Stop response"}</button>
+              stopThreadId
+                ? <button type="button" className="secondary-button" disabled={live?.phase === "stopping" || stopping}
+                  onClick={() => void stopResponse(stopThreadId)}>{live?.phase === "stopping" ? "Stopping…" : "Stop response"}</button>
                 : <div>
                   <div className="ashtray-approval-actions">
                     <select className="composer-picker" aria-label="Implementation permissions"
@@ -906,7 +969,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
                         <option key={value} value={value}>{label}</option>)}
                     </select>
                     <button type="button" className="primary-button" disabled={!canApproveAshtray}
-                      onClick={() => approveAshtrayDraft(selectedId)}>
+                      onClick={() => void approveAshtrayDraft(selectedId)}>
                       {implementationTurn?.status === "completed" ? "Approve again" : "Approve"}
                     </button>
                   </div>
@@ -1019,7 +1082,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               {ashtray.canRetrySave && selectedId && !selected?.archived && ready && <button type="button"
                 className="text-button" disabled={generating || busy} onClick={() => void run(async () => {
                   await bridge.retryAshtraySave({ threadId: selectedId });
-                  refresh();
+                  refresh(selectedId);
                 })}>{busy ? "Saving draft…" : "Retry saving draft"}</button>}
             </div>}
             {(live && generating || sendingDraft && !selected) && <p className="generation-status" role="status">
@@ -1099,9 +1162,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
                   </>}
                 </div>
                 <span className="keyboard-hint"><kbd>Shift</kbd><span>+</span><kbd>Enter</kbd> for a new line</span>
-                {generating && live && !saving
+                {stopThreadId
                   ? <button type="button" className="send-button" aria-label="Stop response" title="Stop response"
-                    disabled={live.phase === "stopping" || stopping} onClick={() => void stopResponse()}>
+                    disabled={live?.phase === "stopping" || stopping} onClick={() => void stopResponse(stopThreadId)}>
                     <Icon name="stop" size={22} />
                   </button>
                   : <button type="submit" className="send-button" aria-label="Send message" title="Send message"

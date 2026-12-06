@@ -72,6 +72,8 @@ export type ChatPage = Page<ChatTurn> & { chat: ChatSummary; ashtray?: AshtrayCh
 
 export type Generation = {
   threadId: string | null;
+  /** Initial sidebar entry until the chat appears in history. */
+  chat?: ChatSummary;
   turnId: string | null;
   phase: "sending" | "running" | "stopping" | "saving" | "completed" | "interrupted" | "failed" | "unknown";
   messages: Message[];
@@ -83,7 +85,8 @@ export type Generation = {
 export type AppState = {
   connection: "connecting" | "ready" | "offline";
   account: "unknown" | "signedOut" | "signingIn" | "signedIn";
-  generation: Generation | null;
+  /** Keyed by client message ID, including sends that have no thread ID yet. */
+  generations: Record<string, Generation>;
   error: string | null;
 };
 
@@ -109,6 +112,7 @@ export type AppRequests = {
   listChats: Request<{ archived: boolean; cursor?: string }, Page<ChatSummary>>;
   readChat: Request<{ threadId: string; cursor?: string }, ChatPage>;
   send: Request<{
+    clientId?: string;
     threadId?: string;
     projectId?: string;
     text: string;
@@ -120,7 +124,7 @@ export type AppRequests = {
   respondToApproval: Request<{ id: string; decision: "accept" | "decline" }, void>;
   approveAshtrayDraft: Request<{ threadId: string; permissions?: PermissionMode }, { threadId: string }>;
   retryAshtraySave: Request<{ threadId: string }, void>;
-  stop: Request<undefined, void>;
+  stop: Request<{ threadId: string }, void>;
   renameChat: Request<{ threadId: string; name: string }, void>;
   archiveChat: Request<{ threadId: string }, void>;
   restoreChat: Request<{ threadId: string }, void>;

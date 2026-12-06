@@ -271,7 +271,6 @@ p, h1, h2 { margin: 0; }
 .icon-button:disabled { opacity: .45; }
 
 .chat-actions { position: relative; }
-.global-stop { display: flex; align-items: center; gap: 5px; flex: none; }
 
 .popover {
   position: absolute;

@@ -46,6 +46,7 @@ const expectedEfforts = new Map([
   ["switch model", "medium"],
 ]);
 let finishReviewedTurn: (() => void) | undefined;
+let startWaitingTurn: (() => void) | undefined;
 let pendingLogin: string | null = null;
 
 function finishLogin(loginId: string, error: string | null) {
@@ -279,16 +280,31 @@ lines.on("line", (line) => {
       } : { id: crypto.randomUUID(), type: "agentMessage", text: "Final 🟢" };
       const turn: Turn = { id: crypto.randomUUID(), items: [user], status: "inProgress", error: null };
       const { id: threadId } = thread;
-      thread.turns.push(turn);
-      if (!thread.preview) thread.preview = text;
+      const addTurn = () => {
+        thread.turns.push(turn);
+        if (!thread.preview) thread.preview = text;
+      };
+      const startTurn = () => {
+        notify("turn/started", { threadId, turn: { ...turn, items: [] } });
+        notify("item/completed", { threadId, turnId: turn.id, item: user });
+      };
+      if (text === "wait for another chat") {
+        startWaitingTurn = () => {
+          addTurn();
+          startTurn();
+          thread.status.type = "active";
+          reply({ turn });
+        };
+        break;
+      }
+      addTurn();
       if (text === "disconnect after save" || disconnectDraft) {
         turn.items.push(assistant);
         turn.status = "completed";
         save();
         process.exit(4);
       }
-      notify("turn/started", { threadId, turn: { ...turn, items: [] } });
-      notify("item/completed", { threadId, turnId: turn.id, item: user });
+      startTurn();
       if (implementation) {
         const commentary: Item = {
           id: crypto.randomUUID(), type: "agentMessage", phase: "commentary", text: "Checking the proposed changes.",
@@ -304,6 +320,8 @@ lines.on("line", (line) => {
       if (text === "keep running" || text === "ashtray interrupted") {
         thread.status.type = "active";
         reply({ turn });
+        startWaitingTurn?.();
+        startWaitingTurn = undefined;
         break;
       }
       if (review) {

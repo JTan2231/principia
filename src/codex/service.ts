@@ -64,6 +64,8 @@ type ApprovalItem = Extract<ThreadItem, { type: "commandExecution" | "fileChange
 type FreshChat = { chat: ChatSummary; cwd: string };
 type Submission = {
   clientId: string;
+  turnRequested: boolean;
+  previousTurnId?: string | null;
   interruptSent: boolean;
   completedItems: Set<string>;
   delegatedTurns: Map<string, string>;
@@ -73,6 +75,9 @@ type Submission = {
 };
 
 const PAGE_SIZE = 25;
+const RETAINED_TURNS = 10;
+const ACCOUNT_OPERATION = Symbol();
+const PROJECT_OPERATION = Symbol();
 const ASHTRAY_APPROVAL_LABEL = "Approved Ashtray draft.";
 const HISTORY_NOTIFICATIONS = new Set([
   "thread/name/updated",
@@ -195,7 +200,7 @@ function upsert(messages: Message[], message: Message): Message[] {
   return messages.map((current, i) => i === index ? message : current);
 }
 
-function inProgress(generation: Generation | null): boolean {
+function inProgress(generation: Generation | undefined): boolean {
   return generation?.phase === "sending" || generation?.phase === "running" ||
     generation?.phase === "stopping" || generation?.phase === "saving";
 }
@@ -205,28 +210,33 @@ export class CodexService implements Omit<AppBridge,
   private readonly transport: CodexTransport;
   private readonly fresh = new Map<string, FreshChat>();
   private readonly draftSaves = new Map<string, Promise<AshtrayChat>>();
-  private state: AppState = { connection: "offline", account: "unknown", generation: null, error: null };
+  private readonly submissions = new Map<string, Submission>();
+  private readonly mutating = new Set<string | symbol>();
+  private state: AppState = { connection: "offline", account: "unknown", generations: {}, error: null };
   private connectionAttempt: Promise<AppState> | null = null;
   private closeAttempt: Promise<void> | null = null;
   private loginId: string | null = null;
   private attempted = false;
-  private mutating = false;
-  private submission: Submission | null = null;
 
   constructor(private readonly options: Options, private readonly emit: AppEventListener) {
     this.transport = new CodexTransport(options, (message) => this.onMessage(message), (error) => {
       this.fresh.clear();
       this.loginId = null;
-      this.submission?.approvalItems?.clear();
-      this.submission?.approvals?.clear();
-      const generation = this.state.generation;
+      const generations = { ...this.state.generations };
+      for (const [clientId, submission] of this.submissions) {
+        submission.approvalItems?.clear();
+        submission.approvals?.clear();
+        submission.delegatedTurns.clear();
+        const generation = generations[clientId];
+        if (generation && inProgress(generation) && generation.phase !== "saving") {
+          generations[clientId] = { ...generation, phase: "unknown", approvals: undefined,
+            error: "Delivery is uncertain. Reconnect to check saved history." };
+        }
+      }
       this.update({
         connection: "offline",
         account: "unknown",
-        generation: generation && inProgress(generation) && generation.phase !== "saving"
-          ? { ...generation, phase: "unknown", approvals: undefined,
-              error: "Delivery is uncertain. Reconnect to check saved history." }
-          : generation,
+        generations,
         error: error.message,
       });
     });
@@ -245,7 +255,7 @@ export class CodexService implements Omit<AppBridge,
   }
 
   async login(): Promise<void> {
-    await this.mutate(async () => {
+    await this.mutate(ACCOUNT_OPERATION, async () => {
       if (this.loginId || this.state.account === "signedIn") return;
       const result = await this.transport.request("account/login/start", { type: "chatgpt" });
       if (result?.type !== "chatgpt" || typeof result.loginId !== "string" || !result.loginId) {
@@ -266,11 +276,11 @@ export class CodexService implements Omit<AppBridge,
   }
 
   async cancelLogin(): Promise<void> {
-    await this.mutate(() => this.cancelPendingLogin());
+    await this.mutate(ACCOUNT_OPERATION, () => this.cancelPendingLogin());
   }
 
   async logout(): Promise<AppState> {
-    return this.mutate(async () => {
+    return this.mutate(ACCOUNT_OPERATION, async () => {
       await this.transport.request("account/logout", undefined);
       this.loginId = null;
       this.update({ account: await this.readAccount(), error: null });
@@ -320,7 +330,7 @@ export class CodexService implements Omit<AppBridge,
   }
 
   async addProjectFolder(path: string): Promise<ProjectFolder> {
-    return this.mutate(async () => {
+    return this.mutate(PROJECT_OPERATION, async () => {
       const directory = await resolveDirectory(path);
       const existing = (await this.listProjects()).find(project => project.path === directory);
       if (existing) return existing;
@@ -345,19 +355,24 @@ export class CodexService implements Omit<AppBridge,
       sortKey: "updated_at",
       sortDirection: "desc",
     });
-    return {
-      data: await Promise.all(data.map(async (thread) => {
-        const ashtray = await this.options.ashtray?.read(thread.id);
-        return this.withPermissions(summarize(thread, Boolean(ashtray)), ashtray);
-      })),
-      nextCursor,
-    };
+    const listed = await Promise.all(data.map(async (thread) => {
+      const fresh = !archived ? this.fresh.get(thread.id)?.chat : undefined;
+      const ashtray = await this.options.ashtray?.read(thread.id);
+      const chat = summarize(thread, Boolean(ashtray) || fresh?.type === "ashtray");
+      if (fresh && !chat.preview) return { ...fresh, name: chat.name ?? fresh.name };
+      return this.withPermissions(chat, ashtray);
+    }));
+    if (archived || cursor) return { data: listed, nextCursor };
+    const listedIds = new Set(listed.map(chat => chat.id));
+    const pending = [...this.fresh.values()].reverse().flatMap(({ chat }) =>
+      chat.preview && !listedIds.has(chat.id) ? [chat] : []);
+    return { data: [...pending, ...listed], nextCursor };
   }
 
   async readChat({ threadId, cursor }: Params<"readChat">) {
     const fresh = this.fresh.get(threadId);
     if (fresh) {
-      const ashtray = await this.options.ashtray?.read(threadId);
+      const ashtray = await this.options.ashtray?.read(threadId) ?? this.findGeneration(threadId)?.[1].ashtray;
       return {
         chat: await this.withPermissions(fresh.chat, ashtray),
         data: [],
@@ -375,7 +390,7 @@ export class CodexService implements Omit<AppBridge,
     if (pending) {
       ashtray = await pending;
     } else if (!cursor && ashtray?.clientId && !ashtray.draft && !ashtray.error &&
-               !(this.state.generation?.threadId === threadId && inProgress(this.state.generation))) {
+               !inProgress(this.findGeneration(threadId)?.[1])) {
       const clientId = ashtray.clientId;
       const turn = data.find((item) => matchesClient(item, clientId));
       if (turn?.status === "completed") ashtray = await this.completeDraft(threadId, ashtray, finalDraftText(turn.items));
@@ -394,11 +409,11 @@ export class CodexService implements Omit<AppBridge,
   }
 
   async send(params: Params<"send">) {
-    return this.mutate(() => this.sendMessage(params));
+    return this.mutate(params.threadId, () => this.sendMessage(params));
   }
 
   async approveAshtrayDraft({ threadId, permissions }: Params<"approveAshtrayDraft">) {
-    return this.mutate(async () => {
+    return this.mutate(threadId, async () => {
       if (this.state.account !== "signedIn") throw new Error("Sign in before approving the draft.");
       const ashtray = await this.options.ashtray?.read(threadId);
       if (!ashtray?.draft || !ashtray.clientId) throw new Error("This chat has no saved Ashtray draft to approve.");
@@ -438,7 +453,7 @@ export class CodexService implements Omit<AppBridge,
     });
   }
 
-  private async sendMessage({ threadId, projectId, text, model, effort, permissions, type }: Params<"send">) {
+  private async sendMessage({ threadId, projectId, clientId, text, model, effort, permissions, type }: Params<"send">) {
     if (this.state.account !== "signedIn") throw new Error("Sign in before sending a message.");
     if (!text.trim()) throw new Error("Enter a message.");
     let previous = threadId ? await this.options.ashtray?.read(threadId) : null;
@@ -463,17 +478,17 @@ export class CodexService implements Omit<AppBridge,
     if (fresh) assignment = fresh.chat.projectId;
     else if (threadId) assignment = (await this.transport.request("thread/read", { threadId })).thread.projectId;
     return this.submitTurn({
-      threadId, projectId: assignment ?? undefined, text, model, effort, permissions,
+      threadId, projectId: assignment ?? undefined, clientId, text, model, effort, permissions,
     }, drafting ? { draft: null } : undefined);
   }
 
   private async submitTurn(
-    { threadId, projectId, text, model, effort, permissions: selectedPermissions }: Params<"send">,
+    { threadId, projectId, clientId = crypto.randomUUID(), text, model, effort, permissions: selectedPermissions }: Params<"send">,
     ashtray?: AshtrayChat,
   ) {
     const folder = projectId ? await this.requireProjectFolder(projectId) : undefined;
     const cwd = folder?.path ?? this.options.cwd;
-    const clientId = crypto.randomUUID();
+    if (Object.hasOwn(this.state.generations, clientId)) throw new Error("This message was already submitted.");
     const implementing = Boolean(ashtray?.draft);
     const drafting = Boolean(ashtray && !implementing);
     const permissions = selectedPermissions ?? "read-only";
@@ -489,19 +504,28 @@ export class CodexService implements Omit<AppBridge,
         excludeTmpdirEnvVar: false,
         excludeSlashTmp: false,
       } : { type: "readOnly", networkAccess: false };
-    this.submission = {
-      clientId, interruptSent: false, completedItems: new Set(), delegatedTurns: new Map(),
+    const previous = threadId ? this.findGeneration(threadId) : undefined;
+    const submission: Submission = {
+      clientId, turnRequested: false, interruptSent: false, completedItems: new Set(), delegatedTurns: new Map(),
+      previousTurnId: previous?.[1].turnId,
       ...(drafting ? { draftItems: new Map() } : {}),
       ...(ask ? { approvalItems: new Map(), approvals: new Map() } : {}),
     };
-    this.update({ generation: {
+    this.submissions.set(clientId, submission);
+    const generations = { ...this.state.generations };
+    if (previous) {
+      delete generations[previous[0]];
+      this.submissions.delete(previous[0]);
+    }
+    const generation: Generation = {
       threadId: threadId ?? null,
       turnId: null,
       phase: "sending",
       messages: [{ id: clientId, clientId, kind: "user", text: implementing ? ASHTRAY_APPROVAL_LABEL : text }],
       error: null,
       ...(attempt ? { ashtray: attempt } : {}),
-    } });
+    };
+    this.update({ generations: { ...generations, [clientId]: generation } });
 
     try {
       const turnModel = threadId ? model : undefined;
@@ -528,16 +552,25 @@ export class CodexService implements Omit<AppBridge,
         }
       } else {
         threadId = await this.startEmpty(model, drafting, folder);
-        this.patchGeneration({ threadId });
+      }
+      const fresh = this.fresh.get(threadId);
+      if (fresh) {
+        fresh.chat = { ...fresh.chat, preview: text.trim().slice(0, 200),
+          ...(effort ? { reasoningEffort: effort } : {}),
+          ...(selectedPermissions || attempt ? { permissions } : {}),
+        };
+        this.patchGeneration(clientId, { threadId, chat: fresh.chat });
+        this.historyChanged(threadId);
       }
       if (folder) await this.checkProjectPath(folder.path);
       if (attempt) await this.options.ashtray!.write(threadId, attempt);
       else if (selectedPermissions) await this.options.chatPermissions?.write(threadId, selectedPermissions);
-      if (this.state.generation?.phase === "stopping") {
-        this.patchGeneration({ phase: "interrupted" });
-        this.submission = null;
+      if (this.state.generations[clientId]?.phase === "stopping") {
+        this.patchGeneration(clientId, { phase: "interrupted" });
+        this.submissions.delete(clientId);
         return { threadId };
       }
+      submission.turnRequested = true;
       const { turn } = await this.transport.request("turn/start", {
         threadId,
         model: collaborationMode ? undefined : turnModel,
@@ -550,62 +583,71 @@ export class CodexService implements Omit<AppBridge,
         input: [{ type: "text", text, text_elements: [] }],
         outputSchema: drafting ? ashtrayOutputSchema : undefined,
       });
-      if (this.submission?.clientId === clientId) await this.handleTurn(threadId, turn);
+      if (this.submissions.get(clientId) === submission) await this.handleTurn(threadId, turn);
       return { threadId };
     } catch (error) {
-      if (this.submission?.clientId === clientId) {
+      if (this.submissions.get(clientId) === submission) {
         const phase = error instanceof CodexConnectionError ? "unknown" : "failed";
-        this.patchGeneration({
+        this.patchGeneration(clientId, {
           phase,
           approvals: undefined,
           error: phase === "unknown"
             ? "Delivery is uncertain. Reconnect to check saved history."
             : this.errorMessage(error),
         });
-        if (phase === "failed") this.submission = null;
+        if (phase === "failed") this.submissions.delete(clientId);
       }
       throw error;
     }
   }
 
   async respondToApproval({ id, decision }: Params<"respondToApproval">): Promise<void> {
-    const approvals = this.submission?.approvals;
-    const phase = this.state.generation?.phase;
+    const submission = [...this.submissions.values()].find(current => current.approvals?.has(id));
+    const approvals = submission?.approvals;
+    const phase = submission && this.state.generations[submission.clientId]?.phase;
     const pending = approvals?.get(id);
-    if (!approvals || !pending || (phase !== "sending" && phase !== "running")) {
+    if (!submission || !approvals || !pending || (phase !== "sending" && phase !== "running")) {
       throw new Error("This approval request is no longer pending.");
     }
     pending.message.respond({ result: { decision } });
     approvals.delete(id);
-    this.updateApprovals();
+    this.updateApprovals(submission);
   }
 
-  async stop(): Promise<void> {
-    const generation = this.state.generation;
+  async stop({ threadId }: Params<"stop">): Promise<void> {
+    const current = this.findGeneration(threadId);
+    if (current) await this.stopGeneration(current[0]);
+  }
+
+  private async stopGeneration(clientId: string): Promise<void> {
+    const generation = this.state.generations[clientId];
     if (!generation || !inProgress(generation) || generation.phase === "saving") return;
-    this.patchGeneration({ phase: "stopping", error: null });
-    await this.interrupt();
+    this.patchGeneration(clientId, { phase: "stopping", error: null });
+    await this.interrupt(clientId);
   }
 
   async retryAshtraySave({ threadId }: Params<"retryAshtraySave">): Promise<void> {
-    await this.mutate(async () => {
+    await this.mutate(threadId, async () => {
       const ashtray = await this.options.ashtray?.read(threadId);
       if (!ashtray?.clientId || !ashtray.canRetrySave) throw new Error("This chat has no Ashtray save to retry.");
       const turn = await this.completedDraftTurn(threadId, ashtray.clientId);
       if (!turn) throw new Error("Could not find the completed Ashtray response.");
       const result = await this.completeDraft(threadId, ashtray, finalDraftText(turn.items), true);
-      if (this.state.generation?.threadId === threadId) this.patchGeneration({ ashtray: result });
+      const current = this.findGeneration(threadId);
+      if (current) this.patchGeneration(current[0], { ashtray: result });
       this.historyChanged(threadId);
     });
   }
 
   async renameChat({ threadId, name }: Params<"renameChat">): Promise<void> {
-    await this.mutate(async () => {
+    await this.mutate(threadId, async () => {
       const title = name.trim();
       if (!title) throw new Error("Enter a chat name.");
       await this.transport.request("thread/name/set", { threadId, name: title });
       const fresh = this.fresh.get(threadId);
       if (fresh) fresh.chat = { ...fresh.chat, name: title };
+      const current = this.findGeneration(threadId);
+      if (current?.[1].chat) this.patchGeneration(current[0], { chat: { ...current[1].chat, name: title } });
       this.historyChanged(threadId);
     });
   }
@@ -623,7 +665,7 @@ export class CodexService implements Omit<AppBridge,
   }
 
   async branchChat({ threadId, beforeTurnId }: Params<"branchChat">) {
-    return this.mutate(async () => {
+    return this.mutate(threadId, async () => {
       if (await this.options.ashtray?.read(threadId)) throw new Error("Start a new chat to make another Ashtray draft.");
       const { thread: parent } = await this.transport.request("thread/read", { threadId });
       const folder = parent.projectId ? await this.requireProjectFolder(parent.projectId) : undefined;
@@ -648,7 +690,7 @@ export class CodexService implements Omit<AppBridge,
   }
 
   async revertChat({ threadId, beforeTurnId }: Params<"revertChat">): Promise<void> {
-    await this.mutate(async () => {
+    await this.mutate(threadId, async () => {
       if (await this.options.ashtray?.read(threadId)) throw new Error("Ashtray drafting chats do not support removing turns.");
       const { thread } = await this.transport.request("thread/read", { threadId });
       if (thread.historyMode !== "paginated") {
@@ -656,7 +698,7 @@ export class CodexService implements Omit<AppBridge,
       }
       await this.resumeIdle(threadId, thread.projectId ? undefined : this.options.cwd);
       await this.transport.request("thread/revert", { threadId, beforeTurnId });
-      if (this.state.generation?.threadId === threadId) this.update({ generation: null });
+      this.removeGeneration(threadId);
       this.historyChanged(threadId);
     });
   }
@@ -667,11 +709,11 @@ export class CodexService implements Omit<AppBridge,
   }
 
   private async shutdown(): Promise<void> {
-    if (inProgress(this.state.generation) && this.state.generation?.phase !== "saving") {
+    if (this.submissions.size) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         await Promise.race([
-          this.stop(),
+          Promise.allSettled([...this.submissions.keys()].map(clientId => this.stopGeneration(clientId))),
           new Promise<void>((resolve) => { timer = setTimeout(resolve, 500); }),
         ]);
       } catch {
@@ -697,7 +739,8 @@ export class CodexService implements Omit<AppBridge,
     } catch (error) {
       this.update({ account: "unknown", error: this.errorMessage(error) });
     }
-    await this.recoverUnknownTurn();
+    const unknown = Object.entries(this.state.generations).filter(([, generation]) => generation.phase === "unknown");
+    await Promise.all(unknown.map(([clientId, generation]) => this.recoverUnknownTurn(clientId, generation)));
     if (this.state.connection === "connecting") {
       this.update({ connection: "ready" });
       this.historyChanged();
@@ -705,20 +748,18 @@ export class CodexService implements Omit<AppBridge,
     return this.state;
   }
 
-  private async recoverUnknownTurn(): Promise<void> {
-    const generation = this.state.generation;
-    if (generation?.phase !== "unknown" || !generation.threadId) return;
+  private async recoverUnknownTurn(clientId: string, generation: Generation): Promise<void> {
+    if (!generation.threadId) return;
     const { threadId, turnId } = generation;
-    const clientId = this.submission?.clientId;
     try {
       const { data } = await this.listTurns(threadId);
-      const turn = data.find((current) => current.id === turnId || (clientId && matchesClient(current, clientId)));
-      if (this.state.generation !== generation) return;
+      const turn = data.find((current) => current.id === turnId || matchesClient(current, clientId));
+      if (this.state.generations[clientId] !== generation) return;
       if (turn && turn.status !== "inProgress") {
         await this.handleTurn(threadId, turn);
       } else if (!turn && generation.ashtray?.draft) {
-        this.submission = null;
-        this.patchGeneration({
+        this.submissions.delete(clientId);
+        this.patchGeneration(clientId, {
           phase: "failed",
           error: "No implementation turn was found in this chat. Check the log before approving again.",
         });
@@ -729,17 +770,18 @@ export class CodexService implements Omit<AppBridge,
     }
   }
 
-  private async mutate<Result>(action: () => Promise<Result>): Promise<Result> {
+  private async mutate<Result>(key: string | symbol | undefined, action: () => Promise<Result>): Promise<Result> {
     if (this.closeAttempt) throw new CodexConnectionError("Codex is closing.");
     if (this.state.connection !== "ready") throw new CodexConnectionError("Reconnect to Codex first.");
-    if (this.mutating || inProgress(this.state.generation) || this.draftSaves.size) {
-      throw new Error("Wait for the current Codex operation to finish.");
+    if (key !== undefined && (this.mutating.has(key) || (typeof key === "string" &&
+        (inProgress(this.findGeneration(key)?.[1]) || this.draftSaves.has(key))))) {
+      throw new Error("Wait for the current operation to finish.");
     }
-    this.mutating = true;
+    if (key !== undefined) this.mutating.add(key);
     try {
       return await action();
     } finally {
-      this.mutating = false;
+      if (key !== undefined) this.mutating.delete(key);
     }
   }
 
@@ -833,7 +875,7 @@ export class CodexService implements Omit<AppBridge,
   }
 
   private async removeOrRestore(method: "thread/archive" | "thread/unarchive" | "thread/delete", threadId: string) {
-    await this.mutate(async () => {
+    await this.mutate(threadId, async () => {
       await this.transport.request(method, { threadId });
       if (method === "thread/delete") {
         await Promise.allSettled([
@@ -842,9 +884,7 @@ export class CodexService implements Omit<AppBridge,
         ]);
       }
       this.fresh.delete(threadId);
-      if (method !== "thread/unarchive" && this.state.generation?.threadId === threadId) {
-        this.update({ generation: null });
-      }
+      if (method !== "thread/unarchive") this.removeGeneration(threadId);
       this.historyChanged(threadId);
     });
   }
@@ -882,9 +922,9 @@ export class CodexService implements Omit<AppBridge,
     });
   }
 
-  private async interrupt(): Promise<void> {
-    const generation = this.state.generation;
-    const submission = this.submission;
+  private async interrupt(clientId: string): Promise<void> {
+    const generation = this.state.generations[clientId];
+    const submission = this.submissions.get(clientId);
     if (!generation?.threadId || !generation.turnId || !submission || submission.interruptSent) return;
     submission.interruptSent = true;
     try {
@@ -893,9 +933,9 @@ export class CodexService implements Omit<AppBridge,
         ...[...submission.delegatedTurns].map(([threadId, turnId]) => this.interruptDelegate(threadId, turnId)),
       ]);
     } catch (error) {
-      if (this.submission === submission && this.state.generation?.phase === "stopping") {
+      if (this.submissions.get(clientId) === submission && this.state.generations[clientId]?.phase === "stopping") {
         submission.interruptSent = false;
-        this.patchGeneration({ phase: "running", error: this.errorMessage(error) });
+        this.patchGeneration(clientId, { phase: "running", error: this.errorMessage(error) });
       }
       throw error;
     }
@@ -928,85 +968,99 @@ export class CodexService implements Omit<AppBridge,
                (typeof params.projectId === "string" || params.projectId === null)) {
       const fresh = this.fresh.get(params.threadId);
       if (fresh) fresh.chat = { ...fresh.chat, projectId: params.projectId };
+      const current = this.findGeneration(params.threadId);
+      if (current?.[1].chat) {
+        this.patchGeneration(current[0], { chat: { ...current[1].chat, projectId: params.projectId } });
+      }
       this.historyChanged(params.threadId);
     } else if (method === "serverRequest/resolved") {
-      for (const [id, pending] of this.submission?.approvals ?? []) {
-        if (pending.message.id !== params.requestId) continue;
-        this.submission?.approvals?.delete(id);
-        this.updateApprovals();
-        break;
+      for (const submission of this.submissions.values()) {
+        for (const [id, pending] of submission.approvals ?? []) {
+          if (pending.message.id !== params.requestId || (params.threadId && pending.threadId !== params.threadId)) continue;
+          submission.approvals?.delete(id);
+          this.updateApprovals(submission);
+          return;
+        }
       }
     } else if (method === "turn/started" || method === "turn/completed") {
       const { threadId, turn } = params as TurnStartedNotification;
       void this.handleTurn(threadId, turn);
     } else if (method === "item/started" || method === "item/completed") {
       const { threadId, turnId, item } = params as ItemStartedNotification | ItemCompletedNotification;
-      const approvalItems = this.submission?.approvalItems;
-      if (approvalItems && (this.matchesGeneration(threadId, turnId) ||
-          this.submission?.delegatedTurns.get(threadId) === turnId) &&
-          (item.type === "commandExecution" || item.type === "fileChange")) {
+      const submission = this.rootSubmission(threadId, turnId);
+      const approvalItems = (submission ?? this.delegatedSubmission(threadId, turnId))?.approvalItems;
+      if (approvalItems && (item.type === "commandExecution" || item.type === "fileChange")) {
         const key = `${threadId}/${turnId}/${item.id}`;
         if (method === "item/started") approvalItems.set(key, item);
         else approvalItems.delete(key);
       }
-      if (!this.matchesGeneration(threadId, turnId) || !this.submission) return;
-      if (this.submission.draftItems && item.type === "agentMessage") {
-        if (method === "item/completed") this.submission.draftItems.set(item.id, item);
+      if (!submission) return;
+      const generation = this.state.generations[submission.clientId];
+      if (!generation) return;
+      if (submission.draftItems && item.type === "agentMessage") {
+        if (method === "item/completed") submission.draftItems.set(item.id, item);
         return;
       }
-      const displayed = displayMessage(item, Boolean(this.state.generation?.ashtray?.draft));
-      if (displayed && this.state.generation) {
-        const previous = this.state.generation.messages.find((current) => current.id === displayed.id);
+      const displayed = displayMessage(item, Boolean(generation.ashtray?.draft));
+      if (displayed) {
+        const previous = generation.messages.find((current) => current.id === displayed.id);
         if (method === "item/started" && previous) return;
-        if (method === "item/completed") this.submission.completedItems.add(displayed.id);
-        this.patchGeneration({ turnId, messages: upsert(this.state.generation.messages, displayed) });
+        if (method === "item/completed") submission.completedItems.add(displayed.id);
+        this.patchGeneration(submission.clientId, { turnId, messages: upsert(generation.messages, displayed) });
       }
     } else if (method === "item/agentMessage/delta") {
       const { threadId, turnId, itemId, delta } = params as AgentMessageDeltaNotification;
-      const generation = this.state.generation;
-      if (!generation || !this.matchesGeneration(threadId, turnId)) return;
-      if (this.submission?.draftItems) return;
-      if (this.submission?.completedItems.has(itemId)) return;
+      const submission = this.rootSubmission(threadId, turnId);
+      if (!submission || submission.draftItems || submission.completedItems.has(itemId)) return;
+      const generation = this.state.generations[submission.clientId];
+      if (!generation) return;
       const previous = generation.messages.find((item) => item.id === itemId);
-      this.patchGeneration({
+      this.patchGeneration(submission.clientId, {
         turnId,
         messages: upsert(generation.messages, { id: itemId, kind: "assistant", text: (previous?.text ?? "") + delta }),
       });
     } else if (HISTORY_NOTIFICATIONS.has(method)) {
       const threadId = typeof params.threadId === "string" ? params.threadId
         : isObject(params.thread) && typeof params.thread.id === "string" ? params.thread.id : undefined;
-      if (method === "thread/deleted" && threadId) this.fresh.delete(threadId);
+      if (threadId && (method === "thread/deleted" || method === "thread/archived")) {
+        this.fresh.delete(threadId);
+        const current = this.findGeneration(threadId);
+        if (current?.[1].chat) this.patchGeneration(current[0], { chat: undefined });
+      }
       this.historyChanged(threadId);
     }
   }
 
   private async handleTurn(threadId: string, turn: Turn) {
-    const generation = this.state.generation;
-    const submission = this.submission;
+    const submission = this.rootSubmission(threadId, turn.id);
+    const generation = submission && this.state.generations[submission.clientId];
     const terminal = turn.status !== "inProgress";
-    if (terminal) this.fresh.delete(threadId);
-    if (!generation || !submission || !this.matchesGeneration(threadId, turn.id)) {
-      if (submission && generation?.turnId && turn.rootTurnId === generation.turnId &&
-          threadId !== generation.threadId) {
+    if (!submission || !generation) {
+      const root = turn.rootTurnId ? [...this.submissions.values()].find(({ clientId }) => {
+        const current = this.state.generations[clientId];
+        return current && current.turnId === turn.rootTurnId && current.threadId !== threadId;
+      }) : undefined;
+      if (root) {
         if (!terminal) {
-          submission.delegatedTurns.set(threadId, turn.id);
-          if (generation.phase === "stopping") void this.interruptDelegate(threadId, turn.id);
+          root.delegatedTurns.set(threadId, turn.id);
+          if (this.state.generations[root.clientId]?.phase === "stopping") void this.interruptDelegate(threadId, turn.id);
         } else {
-          if (submission.delegatedTurns.get(threadId) === turn.id) submission.delegatedTurns.delete(threadId);
+          if (root.delegatedTurns.get(threadId) === turn.id) root.delegatedTurns.delete(threadId);
           let cleared = false;
-          for (const [id, approval] of submission.approvals ?? []) {
+          for (const [id, approval] of root.approvals ?? []) {
             if (approval.threadId === threadId && approval.turnId === turn.id) {
-              submission.approvals?.delete(id);
+              root.approvals?.delete(id);
               cleared = true;
             }
           }
-          if (cleared) this.updateApprovals();
+          if (cleared) this.updateApprovals(root);
         }
         return;
       }
       if (terminal) this.historyChanged(threadId);
       return;
     }
+    const { clientId } = submission;
     let messages = generation.messages;
     for (const item of turn.items) {
       if (submission.draftItems && item.type === "agentMessage") {
@@ -1018,30 +1072,31 @@ export class CodexService implements Omit<AppBridge,
       if (message) messages = upsert(messages, message);
     }
     if (terminal) {
-      this.submission = null;
+      this.fresh.delete(threadId);
+      this.submissions.delete(clientId);
       for (const { request, message } of submission.approvals?.values() ?? []) {
         if (request.delegated) this.rejectServerRequest(message);
       }
     }
     if (turn.status === "completed" && generation.ashtray && submission.draftItems) {
-      this.patchGeneration({ turnId: turn.id, phase: "saving", messages, error: null, approvals: undefined });
+      this.patchGeneration(clientId, { turnId: turn.id, phase: "saving", messages, error: null, approvals: undefined });
       // Notifications can omit turn items. Completed item events carry the
       // full text, while a recovered turn can supply it from saved history.
       const output = finalDraftText(submission.draftItems.values());
       const ashtray = await this.completeDraft(threadId, generation.ashtray, output);
-      this.patchGeneration({ phase: "completed", ashtray });
+      this.patchGeneration(clientId, { phase: "completed", ashtray });
       this.historyChanged(threadId);
       return;
     }
     const phase = turn.status === "inProgress"
       ? generation.phase === "stopping" ? "stopping" : "running"
       : turn.status;
-    this.patchGeneration({
+    this.patchGeneration(clientId, {
       turnId: turn.id, phase, messages, error: turn.error?.message ?? null,
       ...(terminal ? { approvals: undefined } : {}),
     });
     if (terminal) this.historyChanged(threadId);
-    if (phase === "stopping") void this.interrupt().catch(() => {});
+    if (phase === "stopping") void this.interrupt(clientId).catch(() => {});
   }
 
   private completeDraft(threadId: string, attempt: AshtrayChat, output: string | undefined, retry = false): Promise<AshtrayChat> {
@@ -1074,20 +1129,30 @@ export class CodexService implements Omit<AppBridge,
     return save;
   }
 
-  private matchesGeneration(threadId: string, turnId: string): boolean {
-    const generation = this.state.generation;
-    return Boolean(this.submission && generation?.threadId === threadId && (!generation.turnId || generation.turnId === turnId));
+  private findGeneration(threadId: string): [string, Generation] | undefined {
+    return Object.entries(this.state.generations).find(([, generation]) => generation.threadId === threadId);
+  }
+
+  private rootSubmission(threadId: string, turnId: string): Submission | undefined {
+    const current = this.findGeneration(threadId);
+    if (!current) return;
+    const [clientId, generation] = current;
+    const submission = this.submissions.get(clientId);
+    if (submission?.turnRequested && submission.previousTurnId !== turnId &&
+        (!generation.turnId || generation.turnId === turnId)) return submission;
+  }
+
+  private delegatedSubmission(threadId: string, turnId: string): Submission | undefined {
+    return [...this.submissions.values()].find(submission => submission.delegatedTurns.get(threadId) === turnId);
   }
 
   private requestApproval(message: ServerRequest): boolean {
     const { method, params } = message;
-    const submission = this.submission;
-    const generation = this.state.generation;
-    const rootId = generation?.threadId;
-    if (!submission?.approvals || !rootId || (generation.phase !== "sending" && generation.phase !== "running") ||
-        !isObject(params) || typeof params.threadId !== "string" || typeof params.turnId !== "string") return false;
-    const delegated = params.threadId !== rootId && submission.delegatedTurns.get(params.threadId) === params.turnId;
-    if (!delegated && !this.matchesGeneration(params.threadId, params.turnId)) return false;
+    if (!isObject(params) || typeof params.threadId !== "string" || typeof params.turnId !== "string") return false;
+    const root = this.rootSubmission(params.threadId, params.turnId);
+    const submission = root ?? this.delegatedSubmission(params.threadId, params.turnId);
+    const generation = submission && this.state.generations[submission.clientId];
+    if (!submission?.approvals || !generation || (generation.phase !== "sending" && generation.phase !== "running")) return false;
 
     const item = typeof params.itemId === "string"
       ? submission.approvalItems?.get(`${params.threadId}/${params.turnId}/${params.itemId}`) : undefined;
@@ -1117,15 +1182,15 @@ export class CodexService implements Omit<AppBridge,
     } else {
       return false;
     }
-    if (delegated) request.delegated = true;
+    if (!root) request.delegated = true;
     submission.approvals.set(id, { request, message, threadId: params.threadId, turnId: params.turnId });
-    this.updateApprovals();
+    this.updateApprovals(submission);
     return true;
   }
 
-  private updateApprovals() {
-    const approvals = this.submission?.approvals;
-    this.patchGeneration({ approvals: approvals?.size ? [...approvals.values()].map(value => value.request) : undefined });
+  private updateApprovals(submission: Submission) {
+    const { approvals } = submission;
+    this.patchGeneration(submission.clientId, { approvals: approvals?.size ? [...approvals.values()].map(value => value.request) : undefined });
   }
 
   private rejectServerRequest(message: ServerRequest) {
@@ -1156,8 +1221,26 @@ export class CodexService implements Omit<AppBridge,
     this.emit({ type: "state", state: this.state });
   }
 
-  private patchGeneration(change: Partial<Generation>) {
-    if (this.state.generation) this.update({ generation: { ...this.state.generation, ...change } });
+  private patchGeneration(clientId: string, change: Partial<Generation>) {
+    const generation = this.state.generations[clientId];
+    if (!generation) return;
+    const generations = { ...this.state.generations, [clientId]: { ...generation, ...change } };
+    if (change.phase === "completed" || change.phase === "interrupted") {
+      const settled = Object.entries(generations).filter(([id, current]) =>
+        id !== clientId && current.turnId && (current.phase === "completed" || current.phase === "interrupted"));
+      for (const [id] of settled.slice(0, Math.max(0, settled.length - RETAINED_TURNS + 1))) delete generations[id];
+    }
+    this.update({ generations });
+  }
+
+  private removeGeneration(threadId: string) {
+    const current = this.findGeneration(threadId);
+    if (!current) return;
+    const [clientId] = current;
+    this.submissions.delete(clientId);
+    const generations = { ...this.state.generations };
+    delete generations[clientId];
+    this.update({ generations });
   }
 
   private historyChanged(threadId?: string) {

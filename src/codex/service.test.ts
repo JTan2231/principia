@@ -44,9 +44,15 @@ async function withService(
   }
 }
 
-async function waitForPhase(service: CodexService, phase: Generation["phase"]) {
+function latestGeneration(state: AppState): Generation | undefined {
+  return Object.values(state.generations).at(-1);
+}
+
+async function waitForPhase(service: CodexService, phase: Generation["phase"], clientId?: string) {
   for (let attempt = 0; attempt < 100; attempt++) {
-    if ((await service.getState()).generation?.phase === phase) return;
+    const state = await service.getState();
+    const generation = clientId ? state.generations[clientId] : latestGeneration(state);
+    if (generation?.phase === phase && generation.threadId) return;
     await Bun.sleep(5);
   }
   throw new Error(`Turn did not reach ${phase}`);
@@ -199,15 +205,15 @@ test("keeps project history readable when the folder is missing and resumes afte
 
     await expect(service.send({ projectId: project.id, text: "disconnect after save" })).rejects.toThrow();
     const recovered = await service.reconnect();
-    const threadId = recovered.generation?.threadId;
-    expect(recovered.generation?.phase).toBe("completed");
+    const threadId = latestGeneration(recovered)?.threadId;
+    expect(latestGeneration(recovered)?.phase).toBe("completed");
     if (!threadId) throw new Error("Test chat was not restored.");
     expect(await service.listProjects()).toEqual([project]);
 
     await rename(directory, moved);
     await expect(service.send({ threadId, text: "retry when available" })).rejects.toThrow(project.path);
     await expect(service.send({ projectId: project.id, text: "new chat in missing folder" })).rejects.toThrow(project.path);
-    expect((await service.getState()).generation).toEqual(recovered.generation);
+    expect(latestGeneration(await service.getState())).toEqual(latestGeneration(recovered));
     expect((await service.readChat({ threadId })).data).toHaveLength(1);
 
     await rename(moved, directory);
@@ -221,7 +227,7 @@ test("passes command and file approval decisions back to Codex", async () => {
   await withService(async (service, _events, finishSignIn) => {
     await signIn(service, finishSignIn);
     await service.send({ permissions: "ask", text: "review changes" });
-    const generation = (await service.getState()).generation;
+    const generation = latestGeneration(await service.getState());
     expect(generation?.phase).toBe("running");
     expect(generation?.approvals).toMatchObject([
       { kind: "command", detail: "pwd", reason: "Run the command" },
@@ -229,10 +235,10 @@ test("passes command and file approval decisions back to Codex", async () => {
     ]);
     const [command, file] = generation!.approvals!;
     await service.respondToApproval({ id: command!.id, decision: "accept" });
-    expect((await service.getState()).generation?.approvals).toEqual([file]);
+    expect(latestGeneration(await service.getState())?.approvals).toEqual([file]);
     await service.respondToApproval({ id: file!.id, decision: "decline" });
     await waitForPhase(service, "completed");
-    expect((await service.getState()).generation?.approvals ?? []).toEqual([]);
+    expect(latestGeneration(await service.getState())?.approvals ?? []).toEqual([]);
   });
 });
 
@@ -240,10 +246,10 @@ test("merges streamed items and applies saved chat mutations across pages", asyn
   await withService(async (service, events, finishSignIn) => {
     await signIn(service, finishSignIn);
     const { threadId } = await service.send({ text: "first" });
-    const generation = (await service.getState()).generation;
+    const generation = latestGeneration(await service.getState());
     expect(generation?.phase).toBe("completed");
     expect(generation?.messages.map((message) => message.text)).toEqual(["first", "Final 🟢"]);
-    expect(events.some((event) => event.type === "state" && event.state.generation?.messages.some(
+    expect(events.some((event) => event.type === "state" && latestGeneration(event.state)?.messages.some(
       (message) => message.text === "Streaming 🟢",
     ))).toBe(true);
 
@@ -276,23 +282,58 @@ test("merges streamed items and applies saved chat mutations across pages", asyn
 test("stops a live turn and reconciles a lost acknowledgement from saved history", async () => {
   await withService(async (service, _events, finishSignIn) => {
     await signIn(service, finishSignIn);
-    await service.send({ text: "keep running" });
-    expect((await service.getState()).generation?.phase).toBe("running");
-    await service.stop();
+    const { threadId } = await service.send({ text: "keep running" });
+    expect(latestGeneration(await service.getState())?.phase).toBe("running");
+    await service.stop({ threadId });
     await waitForPhase(service, "interrupted");
 
     await expect(service.send({ text: "disconnect after save" })).rejects.toThrow();
     const lost = await service.getState();
     expect(lost.connection).toBe("offline");
-    expect(lost.generation?.phase).toBe("unknown");
-    expect(lost.generation?.threadId).toBeString();
+    expect(latestGeneration(lost)?.phase).toBe("unknown");
+    expect(latestGeneration(lost)?.threadId).toBeString();
 
     const recovered = await service.reconnect();
     expect(recovered.connection).toBe("ready");
     expect(recovered.account).toBe("signedIn");
-    expect(recovered.generation?.phase).toBe("completed");
-    expect(recovered.generation?.messages.map((message) => message.text)).toEqual(["disconnect after save", "Final 🟢"]);
-    expect((await service.readChat({ threadId: recovered.generation!.threadId! })).data).toHaveLength(1);
+    expect(latestGeneration(recovered)?.phase).toBe("completed");
+    expect(latestGeneration(recovered)?.messages.map((message) => message.text)).toEqual(["disconnect after save", "Final 🟢"]);
+    expect((await service.readChat({ threadId: latestGeneration(recovered)!.threadId! })).data).toHaveLength(1);
+  });
+});
+
+test("lists a first message before turn admission and stops only the selected concurrent chat", async () => {
+  await withService(async (service, events, finishSignIn) => {
+    await signIn(service, finishSignIn);
+    const clientId = "waiting-chat";
+    const text = "wait for another chat";
+    const first = service.send({ clientId, text });
+    void first.catch(() => {});
+    await waitForPhase(service, "sending", clientId);
+
+    const pending = (await service.getState()).generations[clientId]!;
+    const threadId = pending.threadId!;
+    expect(pending).toMatchObject({ chat: { id: threadId, preview: text }, messages: [{ clientId, text }] });
+    expect(events).toContainEqual({ type: "historyChanged", threadId });
+    expect((await service.listChats({ archived: false })).data).toMatchObject([{ id: threadId, preview: text }]);
+    expect((await service.listChats({ archived: true })).data).toEqual([]);
+    expect((await service.readChat({ threadId })).chat.preview).toBe(text);
+    await expect(service.send({ threadId, text: "overlap in the same chat" })).rejects.toThrow("current operation");
+
+    const secondClientId = "running-chat";
+    const second = await service.send({ clientId: secondClientId, text: "keep running" });
+    expect(await first).toEqual({ threadId });
+    expect((await service.getState()).generations).toMatchObject({
+      [clientId]: { threadId, phase: "running" },
+      [secondClientId]: { threadId: second.threadId, phase: "running" },
+    });
+    await service.stop({ threadId });
+    await waitForPhase(service, "interrupted", clientId);
+    expect((await service.getState()).generations[secondClientId]?.phase).toBe("running");
+    await service.renameChat({ threadId, name: "First chat" });
+    expect((await service.readChat({ threadId })).chat.name).toBe("First chat");
+    await service.stop(second);
+    await waitForPhase(service, "interrupted", secondClientId);
   });
 });
 
@@ -321,7 +362,7 @@ test("saves only the structured final item for a project draft when turn complet
     const { threadId } = await service.send({ type: "ashtray", projectId: project.id, text: "ashtray fixture" });
     await waitForPhase(service, "completed");
     expect(outputs).toEqual([JSON.stringify(draft)]);
-    expect((await service.getState()).generation?.ashtray?.draft).toEqual(draft);
+    expect(latestGeneration(await service.getState())?.ashtray?.draft).toEqual(draft);
     expect((await service.listChats({ archived: false })).data).toMatchObject([
       { id: threadId, type: "ashtray", projectId: project.id },
     ]);
@@ -329,7 +370,7 @@ test("saves only the structured final item for a project draft when turn complet
     expect(chat.chat).toMatchObject({ type: "ashtray", projectId: project.id });
     expect(chat.ashtray?.draft).toEqual(draft);
     expect(chat.data.flatMap((turn) => turn.messages.map((message) => message.text))).toEqual(["ashtray fixture"]);
-    expect(events.some((event) => event.type === "state" && event.state.generation?.messages.some(
+    expect(events.some((event) => event.type === "state" && latestGeneration(event.state)?.messages.some(
       ({ kind }) => kind === "assistant",
     ))).toBe(false);
     await expect(service.send({ threadId, text: "another request" })).rejects.toThrow("already has a saved Ashtray draft");
@@ -347,8 +388,8 @@ test("retries saving the recovered Ashtray result without another model turn", a
     await signIn(service, finishSignIn);
     await expect(service.send({ type: "ashtray", text: "ashtray disconnect after save" })).rejects.toThrow();
     const recovered = await service.reconnect();
-    expect(recovered.generation?.ashtray).toMatchObject({ draft: null, error: "Ashtray is unavailable.", canRetrySave: true });
-    const threadId = recovered.generation!.threadId!;
+    expect(latestGeneration(recovered)?.ashtray).toMatchObject({ draft: null, error: "Ashtray is unavailable.", canRetrySave: true });
+    const threadId = latestGeneration(recovered)!.threadId!;
     await service.retryAshtraySave({ threadId });
     const chat = await service.readChat({ threadId });
     expect(chat.ashtray?.draft).toEqual(draft);
@@ -375,13 +416,13 @@ test("implements a recovered Ashtray draft in the original project chat with its
 
     const { threadId } = await service.send({ type: "ashtray", projectId: project.id, text: "ashtray interrupted" });
     await waitForPhase(service, "running");
-    await service.stop();
+    await service.stop({ threadId });
     await waitForPhase(service, "interrupted");
     await expect(service.approveAshtrayDraft({ threadId })).rejects.toThrow("no saved Ashtray draft");
     await expect(service.send({
       threadId, text: original, model: "test-other", effort: "ultra", permissions: "full-access",
     })).rejects.toThrow();
-    expect((await service.reconnect()).generation?.ashtray?.draft).toEqual(plan);
+    expect(latestGeneration(await service.reconnect())?.ashtray?.draft).toEqual(plan);
     const source = await service.readChat({ threadId });
     expect(source.data.flatMap(turn => turn.messages.map(message => message.text)))
       .toEqual(["ashtray interrupted", original]);
@@ -390,7 +431,7 @@ test("implements a recovered Ashtray draft in the original project chat with its
     expect(await service.approveAshtrayDraft({ threadId })).toEqual({ threadId });
     await waitForPhase(service, "completed");
     const updates = events.slice(beforeApproval).flatMap(event =>
-      event.type === "state" && event.state.generation ? [event.state.generation] : []);
+      event.type === "state" ? Object.values(event.state.generations) : []);
     expect(updates).toContainEqual(expect.objectContaining({
       threadId, phase: "running",
       messages: expect.arrayContaining([
@@ -409,7 +450,7 @@ test("implements a recovered Ashtray draft in the original project chat with its
       binary: join(home, "fake-codex.ts"), codexHome: home, cwd: home, ashtray, openSignInUrl: () => {},
     }, () => {});
     try {
-      expect((await reopened.getState()).generation).toBeNull();
+      expect((await reopened.getState()).generations).toEqual({});
       const chat = await reopened.readChat({ threadId });
       expect(chat.chat).toMatchObject({
         id: threadId, type: "ashtray", projectId: project.id, model: "test-other", reasoningEffort: "ultra",
@@ -440,7 +481,7 @@ test("retries a completed legacy Read-only Ashtray approval with explicitly sele
       type: "ashtray", projectId: project.id, text: "ashtray disconnect after save with full access",
       model: "test-other", effort: "ultra", permissions: "full-access",
     })).rejects.toThrow();
-    const recovered = (await service.reconnect()).generation;
+    const recovered = latestGeneration(await service.reconnect());
     if (!recovered?.threadId || !recovered.ashtray?.clientId) throw new Error("The draft was not recovered.");
     const { threadId, ashtray: savedDraft } = recovered;
     expect(savedDraft.draft).toEqual(draft);
