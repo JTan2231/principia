@@ -1,15 +1,18 @@
-import { resolve } from "node:path";
-import { verifyCodexPackage } from "../src/main/pin";
 import { isMissingFile } from "../src/main/private-json";
+import path from "node:path";
+import { verifyCodexPackage } from "../src/main/pin";
 
-const directory = process.argv.at(2);
+const argumentIndex = 2,
+  directory = process.argv.at(argumentIndex);
 try {
-  await verifyCodexPackage(directory ?? resolve(import.meta.dir, "../.local/codex"));
+  await verifyCodexPackage(directory ?? path.resolve(import.meta.dir, "../.local/codex"));
 } catch (error) {
-  const message =
-    directory === undefined && isMissingFile(error)
-      ? "The pinned Codex package is missing. Run bun run codex:prepare."
-      : error instanceof Error ? error.message : "The Codex package could not be verified.";
-  console.error(message);
+  if (process.argv.length <= argumentIndex && isMissingFile(error)) {
+    process.stderr.write("The pinned Codex package is missing. Run bun run codex:prepare.\n");
+  } else if (error instanceof Error) {
+    process.stderr.write(`${error.message}\n`);
+  } else {
+    process.stderr.write("The Codex package could not be verified.\n");
+  }
   process.exitCode = 1;
 }

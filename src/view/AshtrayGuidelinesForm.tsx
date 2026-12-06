@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from "react";
-import type { SubmitEvent } from "react";
+import { type SubmitEvent, useEffect, useRef, useState } from "react";
 import { ASHTRAY_GUIDELINES_MAX_LENGTH } from "../shared/ashtray";
 import type { AppBridge } from "../shared/rpc";
 
@@ -28,7 +27,6 @@ export default function AshtrayGuidelinesForm({ bridge, busy, onBusyChange, onCl
       if (active) setError(guidelinesError("load", error_));
     });
     return () => { active = false; };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A retry starts a new bridge request.
   }, [bridge, retry]);
 
   useEffect(() => {

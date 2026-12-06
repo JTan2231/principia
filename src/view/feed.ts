@@ -35,10 +35,8 @@ export function useFeed<Result>(key: string | null, ready: boolean, revision: nu
   }, []);
 
   useEffect(() => {
-    // oxlint-disable-next-line react/set-state-in-effect -- The feed marks a new bridge request as busy before awaiting it.
     void load();
     return invalidate;
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- History notifications invalidate the current feed.
   }, [invalidate, load, revision]);
 
   const current = feed.key === key ? feed : { pages: [], busy: key !== null, error: null };

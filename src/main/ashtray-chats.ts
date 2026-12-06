@@ -14,7 +14,6 @@ export function ashtrayChats(dataDirectory: string) {
   return {
     async read(threadId: string): Promise<AshtrayChat | null> {
       try {
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The private store is written by write() below.
         return JSON.parse(await readFile(pathFor(threadId), "utf8")) as AshtrayChat | null;
       } catch (error) {
         if (isMissingFile(error)) return null;

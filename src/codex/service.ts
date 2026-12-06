@@ -17,6 +17,7 @@ import type {
 import { displayActivity, settleActivity } from "./activity";
 import { AshtrayRevisions } from "./ashtray-revisions";
 import {
+  type AshtrayStorage,
   ashtrayApprovalPrompt,
   ashtrayDeveloperInstructions,
   ashtrayImplementationInstructions,
@@ -25,7 +26,6 @@ import {
   completeAshtrayDraft,
   finalDraftText,
 } from "./ashtray";
-import type { AshtrayStorage } from "./ashtray";
 import type { ApplyPatchApprovalResponse } from "./generated/ApplyPatchApprovalResponse";
 import type { CollaborationMode } from "./generated/CollaborationMode";
 import type { CommandExecutionRequestApprovalResponse } from "./generated/v2/CommandExecutionRequestApprovalResponse";
@@ -41,8 +41,7 @@ import type { Turn } from "./generated/v2/Turn";
 import type { TurnStartedNotification } from "./generated/v2/TurnStartedNotification";
 import type { SandboxPolicy } from "./generated/v2/SandboxPolicy";
 import { ASHTRAY_APPROVAL_LABEL, displayMessage, displayTurn, LiveTranscript, matchesClient, summarize, upsert } from "./transcript";
-import { CodexConnectionError, CodexTransport, isObject } from "./transport";
-import type { IncomingMessage } from "./transport";
+import { CodexConnectionError, CodexTransport, type IncomingMessage, isObject } from "./transport";
 
 type Options = {
   binary: string;
@@ -102,7 +101,6 @@ async function resolveDirectory(path: string): Promise<string> {
     if (!isAbsolute(path)) throw new Error("Project folder path is relative.");
     const resolved = await realpath(path);
     if (!(await stat(resolved)).isDirectory()) throw new Error("Project folder path is not a directory.");
-    // oxlint-disable-next-line eslint/no-bitwise -- Request read and search access in one filesystem check.
     await access(resolved, constants.R_OK | constants.X_OK);
     return resolved;
   } catch {
@@ -271,7 +269,6 @@ export class CodexService implements Omit<AppBridge,
 
   async logout(): Promise<AppState> {
     return this.mutate(ACCOUNT_OPERATION, async () => {
-      // oxlint-disable-next-line unicorn/no-useless-undefined -- The typed positional RPC argument is required.
       await this.transport.request("account/logout", undefined);
       this.loginId = null;
       this.update({ account: await this.readAccount(), error: null });
@@ -285,14 +282,12 @@ export class CodexService implements Omit<AppBridge,
     const visited = new Set<string>();
     let cursor: string | undefined;
     do {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- Each response supplies the next page cursor.
       const { data, nextCursor } = await this.transport.request("model/list", {
         cursor, limit: PAGE_SIZE, includeHidden: false,
       });
       for (const { model, displayName, isDefault, defaultReasoningEffort, supportedReasoningEfforts } of data) {
         models.push({
           model, displayName, isDefault, defaultReasoningEffort,
-          // oxlint-disable-next-line typescript/no-unnecessary-condition -- Accept catalog responses that omit the list.
           supportedReasoningEfforts: (supportedReasoningEfforts ?? []).map(option => option.reasoningEffort),
         });
       }
@@ -309,7 +304,6 @@ export class CodexService implements Omit<AppBridge,
     const visited = new Set<string>();
     let cursor: string | undefined;
     do {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- Each response supplies the next page cursor.
       const { data, nextCursor } = await this.transport.request("project/list", { cursor, limit: PAGE_SIZE });
       for (const project of data) {
         const folder = projectFolder(project);
@@ -349,7 +343,6 @@ export class CodexService implements Omit<AppBridge,
       sortKey: "updated_at",
       sortDirection: "desc",
     });
-    // oxlint-disable-next-line oxc/no-map-spread -- Keep the cached fresh chat immutable when its listed name differs.
     const listed = await Promise.all(data.filter(thread => !thread.ephemeral).map(async (thread) => {
       const fresh = archived ? undefined : this.fresh.get(thread.id)?.chat;
       const ashtray = await this.options.ashtray?.read(thread.id);
@@ -637,7 +630,6 @@ export class CodexService implements Omit<AppBridge,
     }
   }
 
-  // oxlint-disable-next-line typescript/require-await -- This RPC handler must reject asynchronously when an approval is stale.
   async respondToApproval({ id, decision }: Params<"respondToApproval">): Promise<void> {
     const submission = [...this.submissions.values()].find(current => current.approvals?.has(id) === true);
     const approvals = submission?.approvals;
@@ -803,12 +795,10 @@ export class CodexService implements Omit<AppBridge,
       for (const { threadId, clientId } of pending) {
         const generation = this.getGeneration(clientId);
         if (this.submissions.has(clientId) && generation?.phase !== "unknown") continue;
-        // oxlint-disable-next-line eslint/no-await-in-loop -- Bound requests to the Codex App Server.
         const turn = await this.findClientTurn(threadId, clientId).catch(() => null);
         if (turn === null || turn?.status === "inProgress") {
           retry = true;
         } else if (turn && generation?.phase === "unknown") {
-          // oxlint-disable-next-line eslint/no-await-in-loop -- Reconcile the same saved turn with the live generation.
           await this.handleTurn(threadId, turn);
         } else {
           ci.finish(threadId, clientId, turn?.status === "completed");
@@ -916,7 +906,6 @@ export class CodexService implements Omit<AppBridge,
     const visited = new Set<string>();
     let cursor: string | undefined;
     do {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- Each response supplies the next page cursor.
       const { data, nextCursor } = await this.listTurns(threadId, cursor);
       const turn = data.find(candidate => matchesClient(candidate, clientId));
       if (turn) return turn;
@@ -933,7 +922,6 @@ export class CodexService implements Omit<AppBridge,
     let cursor: string | undefined;
     let found = false;
     do {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- Each response supplies the next page cursor.
       const { data, nextCursor } = await this.listTurns(threadId, cursor);
       for (const turn of data) {
         if (found) return turn;
@@ -1065,11 +1053,9 @@ export class CodexService implements Omit<AppBridge,
         }
       }
     } else if (method === "turn/started" || method === "turn/completed") {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The method selects the pinned server's generated notification contract.
       const { threadId, turn } = params as TurnStartedNotification;
       void this.handleTurn(threadId, turn);
     } else if (method === "item/started" || method === "item/completed") {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Both methods carry the same generated item shape.
       const { threadId, turnId, item } = params as ItemStartedNotification | ItemCompletedNotification;
       const completed = method === "item/completed";
       const submission = this.rootSubmission(threadId, turnId);

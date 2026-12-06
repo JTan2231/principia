@@ -1,9 +1,7 @@
 import type { ManagedCiOptions, ManagedCiScope } from "../shared/managed-ci";
 import { ciEndpointLabels } from "./managed-ci";
-import { useCallback, useId, useMemo, useState } from "react";
-import type { KeyboardEvent, ReactNode } from "react";
-import { ashtrayCellKey } from "../shared/ashtray";
-import type { AshtrayCellComment, AshtrayChange, AshtrayDraft } from "../shared/ashtray";
+import { type KeyboardEvent, type ReactNode, useCallback, useId, useMemo, useState } from "react";
+import { type AshtrayCellComment, type AshtrayChange, type AshtrayDraft, ashtrayCellKey } from "../shared/ashtray";
 import type { PermissionMode } from "../shared/rpc";
 import type { DraftReview, RevisionControls } from "./ashtray-review";
 import { Markdown } from "./Markdown";

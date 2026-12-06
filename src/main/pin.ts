@@ -42,11 +42,9 @@ export async function verifyCodexPackage(directory: string): Promise<string> {
       throw new Error("The Codex package has an invalid file entry.");
     }
     const path = join(root, filename);
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Verify files one at a time to bound disk I/O and open handles.
     if (relative(root, await realpath(path)) !== filename || !(await lstat(path)).isFile()) {
       throw new Error(`The Codex package has an invalid file at ${filename}.`);
     }
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Finish each file's digest before opening the next file.
     if (await sha256File(path) !== digest) {
       throw new Error(`The Codex package failed verification for ${filename}.`);
     }

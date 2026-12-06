@@ -41,7 +41,6 @@ export function useManagedCi(
       });
     }
     return () => { active = false; };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A new review reads any project configuration changes.
   }, [bridge, key, projectId, ready, retry]);
 
   const act = useCallback((entry: ManagedCiSummary, action: ManagedCiAction, revision?: string) =>

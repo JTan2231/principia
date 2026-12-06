@@ -43,10 +43,8 @@ function initService(): Promise<AppState> {
     try {
       if (!service) {
         const binary = await verifyCodexPackage(resolve(VIEWS_FOLDER, "../codex"));
-        // oxlint-disable-next-line typescript/no-unnecessary-condition -- The quit handler can run while package verification is pending.
         if (closing) return state;
         const profile = await prepareProfile(Utils.paths.userData);
-        // oxlint-disable-next-line typescript/no-unnecessary-condition -- Profile setup also yields to the quit handler.
         if (closing) return state;
         service = new CodexService({
           binary,
@@ -333,7 +331,6 @@ ApplicationMenu.setApplicationMenu([
   { label: "Window", submenu: [{ role: "close", accelerator: "w" }] },
 ]);
 
-// oxlint-disable-next-line eslint/no-new -- Electrobun registers and retains the window when constructed.
 new BrowserWindow({
   title: "Principia",
   url: page,

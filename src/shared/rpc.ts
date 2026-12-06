@@ -1,3 +1,4 @@
+import type { RPCSchema } from "electrobun/view";
 import type { ManagedCiAction, ManagedCiOptions, ManagedCiScope, ManagedCiSummary } from "./managed-ci";
 import type { AshtrayCellComment, AshtrayDraft } from "./ashtray";
 
@@ -185,10 +186,7 @@ export type AppBridge = {
   ) => Promise<AppRequests[Method]["response"]>;
 } & { subscribe(listener: AppEventListener): () => void };
 
-// oxlint-disable-next-line typescript/no-generated-empty-object-type -- Electrobun's RPC schema uses an empty map for an unused direction.
-type EmptyRpcMap = Record<never, never>;
-
 export type DesktopRPC = {
-  bun: { requests: AppRequests; messages: EmptyRpcMap };
-  webview: { requests: EmptyRpcMap; messages: { appEvent: AppEvent } };
+  bun: RPCSchema<{ requests: AppRequests }>;
+  webview: RPCSchema<{ messages: { appEvent: AppEvent } }>;
 };

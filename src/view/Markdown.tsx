@@ -1,7 +1,5 @@
-import { createContext, memo, useContext, useId, useMemo } from "react";
-import type { ComponentProps } from "react";
-import ReactMarkdown from "react-markdown";
-import type { Components } from "react-markdown";
+import { type ComponentProps, createContext, memo, useContext, useId, useMemo } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { chatLinkUrl } from "../shared/chat-link";
@@ -52,9 +50,7 @@ const markdownComponents: Components = {
   "a": MarkdownLink,
   h2: MarkdownHeading,
   img: ({ alt }) => alt === "" ? "Image" : alt ?? "Image",
-  // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard users need to scroll overflowing code.
   pre: ({ children }) => <pre tabIndex={0}>{children}</pre>,
-  // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard users need to scroll overflowing tables.
   table: ({ children }) => <div className="markdown-table" tabIndex={0}><table>{children}</table></div>,
 };
 

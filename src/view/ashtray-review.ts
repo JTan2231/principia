@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
-import { ashtrayCellKey } from "../shared/ashtray";
-import type { AshtrayCellComment, AshtrayDraft } from "../shared/ashtray";
+import { type AshtrayCellComment, type AshtrayDraft, ashtrayCellKey } from "../shared/ashtray";
 import type { AppBridge, AppState, AshtrayRevision } from "../shared/rpc";
 
 type CellComments = { draftName: string; cells: Map<string, AshtrayCellComment> };
@@ -33,7 +32,6 @@ function useReviewComments(revisions: AppState["ashtrayRevisions"], threadId?: s
   const [comments, setComments] = useState(() => new Map<string, CellComments>());
   useEffect(() => {
     if (!revisions) return;
-    // oxlint-disable-next-line react/set-state-in-effect -- A completed bridge operation clears the submitted comments.
     setComments(previous => {
       let next = previous;
       for (const [id, entry] of previous) {

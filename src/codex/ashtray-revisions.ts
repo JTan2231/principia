@@ -1,11 +1,15 @@
-import { ashtrayCellKey } from "../shared/ashtray";
-import type { AshtrayCellComment, AshtrayDraft } from "../shared/ashtray";
+import { type AshtrayCellComment, type AshtrayDraft, ashtrayCellKey } from "../shared/ashtray";
 import type { ActivityMessage, AppRequests, AppState, AshtrayChat, AshtrayRevision, TurnStatus } from "../shared/rpc";
 import { settleActivity, TurnActivity } from "./activity";
 import {
-  AshtrayOutputError, ashtrayDeveloperInstructions, ashtrayOutputSchema, finalDraftText, saveAshtrayDraft,
+  type AgentMessage,
+  AshtrayOutputError,
+  type AshtrayStorage,
+  ashtrayDeveloperInstructions,
+  ashtrayOutputSchema,
+  finalDraftText,
+  saveAshtrayDraft,
 } from "./ashtray";
-import type { AgentMessage, AshtrayStorage } from "./ashtray";
 import type { ItemCompletedNotification } from "./generated/v2/ItemCompletedNotification";
 import type { Thread } from "./generated/v2/Thread";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
@@ -214,7 +218,6 @@ export class AshtrayRevisions {
     const revision = this.revisions.get(attempt.threadId);
     if (!revision || revision.phase === "saving" || !revisionInProgress(revision)) return true;
     if (method === "turn/started" || method === "turn/completed") {
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The method selects the pinned server's notification contract.
       const { turn } = params as TurnStartedNotification;
       this.handleRevisionTurn(attempt, turn);
     } else if (method === "thread/closed") {
@@ -222,7 +225,6 @@ export class AshtrayRevisions {
     } else if (attempt.turnId && params.turnId === attempt.turnId) {
       let activity: ActivityMessage | undefined;
       if (method === "item/started" || method === "item/completed") {
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Both item notifications carry the same item shape.
         const { item } = params as ItemCompletedNotification;
         activity = projectItem(attempt, item, method === "item/completed");
       } else {

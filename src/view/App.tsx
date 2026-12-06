@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { KeyboardEvent, ReactNode, SubmitEvent } from "react";
+import { type KeyboardEvent, type ReactNode, type SubmitEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { ManagedCiScope } from "../shared/managed-ci";
 import type {
   AppBridge, AppState, ChatPage, ChatSummary, ChatTurn, ChatType, Generation, ModelOption, Page, PermissionMode,
@@ -9,8 +8,7 @@ import { useAshtrayReview } from "./ashtray-review";
 import AshtrayDraftView, { AshtrayDraftActions } from "./AshtrayDraftView";
 import AshtrayGuidelinesForm from "./AshtrayGuidelinesForm";
 import { ActivityRow, ActivityStatus, RevisionActivity } from "./ConversationActivity";
-import { currentActivity, mergeTurns, upsertLateActivity } from "./conversation";
-import type { LateActivity } from "./conversation";
+import { type LateActivity, currentActivity, mergeTurns, upsertLateActivity } from "./conversation";
 import { Markdown, MarkdownPreview } from "./Markdown";
 import ManagedCiView from "./ManagedCiView";
 import { useManagedCi } from "./use-managed-ci";
@@ -272,13 +270,11 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       if (active) setDefaultsError(`Could not load new chat settings. ${messageFor(error)}`);
     });
     return () => { active = false; };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A retry starts a new bridge request.
   }, [bridge, defaultsRetry]);
 
   useEffect(() => {
     let active = true;
     if (ready && signedIn) {
-      // oxlint-disable-next-line react/set-state-in-effect -- Clear the stale model list before requesting the current account's models.
       setModelCatalog("loading");
       void bridge.listModels().then(models => {
         if (active) setModelCatalog(models);
@@ -287,11 +283,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       });
     }
     return () => { active = false; };
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A retry requests the catalog again for this account.
   }, [bridge, modelRetry, ready, signedIn]);
 
   useEffect(() => {
-    // oxlint-disable-next-line react/set-state-in-effect -- A bridge sign-out invalidates this account's temporary chat options.
     if (appState.account === "signedOut") setChatOptions(new Map());
   }, [appState.account]);
 
@@ -455,14 +449,12 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     }
   }
 
-  // oxlint-disable-next-line react-perf/jsx-no-new-function-as-prop -- Apply the change to the options for the currently rendered chat.
   function choosePermissions(value: string) {
     if (isPermissionMode(value)) updateChatSettings({ permissions: value });
   }
 
   useEffect(() => {
     if (selectedId && pendingModel && pendingModel === currentModel) {
-      // oxlint-disable-next-line react/set-state-in-effect -- The saved chat model now includes the pending option.
       setOptions(selectedId, { ...options, model: undefined });
     }
   }, [currentModel, options, pendingModel, selectedId, setOptions]);
@@ -472,7 +464,6 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 176)}px`;
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Remeasure after replacing or resizing the composer.
   }, [draft, draftKey, canCompose]);
 
   useEffect(() => {
@@ -485,7 +476,6 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     } else if (!earlier && scrollToBottom.current) {
       el.scrollTop = el.scrollHeight;
     }
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Restore scrolling after changes to the rendered transcript.
   }, [activityLabel, chat.busy, chat.pages, lateActivity, live, review.controls.revision, selectedId, sendingDraft]);
 
   const selectChat = useCallback((next: SelectedChat | null, nextProjectId?: string, recovery?: NewChatDefaults) => {
@@ -557,7 +547,6 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     });
   }
 
-  // oxlint-disable-next-line react-perf/jsx-no-new-function-as-prop -- Approve the draft and permissions from the current render.
   async function approveAshtrayDraft(threadId: string, ciScope?: ManagedCiScope) {
     if (!canApproveAshtray || !ashtrayDraft) return;
     const comments = approvalComments.get(threadId);
@@ -985,7 +974,6 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               onClick={() => setShowMenu(value => !value)} disabled={!ready || busy || generating || review.revising}>
               <Icon name="more" />
             </button>
-            {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This popover groups action buttons outside a form. */}
             {showMenu && <div className="popover" role="group" aria-label="Chat actions">
               {!selected.archived && <button type="button"
                 onClick={() => openConfirmation({ type: "rename", chat: selected }, activeChat?.name ?? displayName(activeChat))}>

@@ -1,5 +1,4 @@
-import { spawn } from "node:child_process";
-import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
 import type { CollaborationMode } from "./generated/CollaborationMode";
 import type { InitializeParams } from "./generated/InitializeParams";
 import type { InitializeResponse } from "./generated/InitializeResponse";
@@ -146,7 +145,6 @@ export class CodexTransport {
 
     const env: Record<string, string> = { CODEX_HOME: this.options.codexHome };
     for (const name of ["HOME", "USER", "LOGNAME", "PATH", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE"]) {
-      // oxlint-disable-next-line node/no-process-env -- Pass only allowlisted values to the child.
       const value = process.env[name];
       if (value !== undefined) env[name] = value;
     }
@@ -241,7 +239,6 @@ export class CodexTransport {
         reject(error instanceof Error ? error : new CodexConnectionError("Could not write to Codex."));
       }
     });
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Response IDs tie results to the pinned server's generated method contracts.
     return result as Methods[Method][1];
   }
 

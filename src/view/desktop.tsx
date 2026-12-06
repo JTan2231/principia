@@ -14,7 +14,6 @@ const rpc = Electroview.defineRPC<DesktopRPC>({
     },
   },
 });
-// oxlint-disable-next-line eslint/no-new -- Construction connects RPC to the webview.
 new Electroview({ rpc });
 
 const bridge: AppBridge = {

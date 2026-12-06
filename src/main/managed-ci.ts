@@ -2,11 +2,28 @@ import { readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { ManagedCiAction, ManagedCiScope, ManagedCiSummary } from "../shared/managed-ci";
 import { isJsonObject, isMissingFile, writePrivateJson } from "./private-json";
-import { commitPattern, commonDirectory, git, gitValue, prepareConfig, projectOptions, readConfig, selectedScope } from "./telete-project";
-import type { ProjectScope } from "./telete-project";
+import {
+  type ProjectScope,
+  commitPattern,
+  commonDirectory,
+  git,
+  gitValue,
+  prepareConfig,
+  projectOptions,
+  readConfig,
+  selectedScope,
+} from "./telete-project";
 import { commandError, runCommand } from "./telete-runtime";
-import { jobByReference, jobStatus, linkedRetry, queueCommand, snapshot, succeeded, terminal } from "./telete-status";
-import type { TeleteQueue } from "./telete-status";
+import {
+  type TeleteQueue,
+  jobByReference,
+  jobStatus,
+  linkedRetry,
+  queueCommand,
+  snapshot,
+  succeeded,
+  terminal,
+} from "./telete-status";
 
 const recordName = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u;
 const pollInterval = 5000;
@@ -207,7 +224,6 @@ export class ManagedCi {
     await Promise.all(files.map(async file => {
       const id = file.slice(0, -5);
       if (!file.endsWith(".json") || !recordName.test(id)) return;
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Only save() creates these private records.
       const record = JSON.parse(await readFile(this.recordPath(id), "utf8")) as Attempt;
       if (record.status.phase === "creating") {
         record.status = { ...record.status, phase: "failed", error: "Principia closed while Telete was creating the worktree." };
