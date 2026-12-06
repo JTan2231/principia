@@ -62,6 +62,32 @@ p, h1, h2 { margin: 0; }
 
 .sidebar-header { padding: 23px 16px 24px; }
 
+.workspace-nav {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: #e8e5ef;
+}
+.workspace-nav button {
+  min-height: 34px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--muted);
+  background: transparent;
+  font-size: 13px;
+  font-weight: 650;
+}
+.workspace-nav button:hover { color: var(--ink); }
+.workspace-nav button[aria-current] {
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: 0 1px 3px #2e21441a;
+}
+.workspace-nav + .new-chat-button { margin-top: 12px; }
+
 .brand {
   display: flex;
   align-items: center;
@@ -255,6 +281,7 @@ p, h1, h2 { margin: 0; }
   min-width: 0;
   background: var(--canvas);
 }
+.workspace[hidden] { display: none; }
 
 .workspace-header {
   display: flex;
@@ -286,6 +313,43 @@ p, h1, h2 { margin: 0; }
 
 .workspace-heading > svg { color: var(--quiet); }
 .workspace-heading > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.telete-dashboard-content {
+  display: grid;
+  align-content: start;
+  gap: 28px;
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(16px, 4vw, 42px);
+}
+.telete-dashboard-content > * { width: min(100%, 880px); margin-inline: auto; }
+.telete-job-section h2 { margin-bottom: 10px; font-size: 16px; font-weight: 690; }
+.telete-job-list { display: grid; gap: 6px; padding: 0; margin-block: 0; list-style: none; }
+.telete-job-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 120px) max-content;
+  align-items: center;
+  gap: 8px 14px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--ink);
+  background: var(--surface);
+  text-align: left;
+  font-size: 13px;
+}
+button.telete-job-row:hover { border-color: #cfc2f2; background: #f8f5ff; }
+.telete-job-identity { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.telete-job-identity > span, .telete-job-no-chat { color: var(--muted); font-size: 12px; }
+.telete-job-phase { justify-self: start; overflow-wrap: anywhere; color: var(--muted); }
+.telete-job-link { display: flex; align-items: center; gap: 4px; color: var(--primary-dark); font-weight: 650; }
+.telete-dashboard-status { color: var(--muted); font-size: 13px; }
+.telete-dashboard-error { color: var(--danger); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .telete-job-row { grid-template-columns: minmax(0, 1fr) max-content; }
+  .telete-job-identity { grid-column: 1 / -1; }
+}
 
 .chat-settings {
   display: flex;

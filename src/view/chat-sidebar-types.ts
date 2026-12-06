@@ -5,7 +5,7 @@ import type { useWorkspaceNavigation } from "./use-workspace-navigation";
 interface SidebarProps {
   readonly connection: Pick<ReturnType<typeof useWorkspaceConnection>, "appState" | "online" | "ready">;
   readonly navigation: Pick<ReturnType<typeof useWorkspaceNavigation>,
-    "newChat" | "openChat" | "selectedId" | "sidebarOpen" | "setSidebarOpen">;
+    "newChat" | "openChat" | "selectedId" | "sidebarOpen" | "setSidebarOpen" | "showSurface" | "surface">;
   readonly feeds: Pick<ReturnType<typeof useChatFeeds>,
     "folders" | "history" | "historyCursor" | "otherChats" | "projectChats" | "projectId" | "projects" |
     "historyType" | "setHistoryType" | "draftApproval" | "setDraftApproval" | "hasVisibleChats">;

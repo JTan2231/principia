@@ -26,8 +26,10 @@ const useWorkspaceLayout = ({
   feeds,
   conversation,
   draft,
+  visible,
 }: Pick<ChatWorkspaceResult, "viewport" | "navigation" | "feeds" | "conversation"> & {
   readonly draft: string;
+  readonly visible: boolean;
 }): void => {
   const { sizeComposer, restorePosition } = viewport;
   const { draftKey, selectedId, lateActivity } = navigation;
@@ -37,14 +39,14 @@ const useWorkspaceLayout = ({
   const { revision } = review.controls;
 
   useEffect(() => {
-    sizeComposer();
+    if (visible) { sizeComposer(); }
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Remeasure the text area after its text or mount changes.
-  }, [canCompose, draft, draftKey, sizeComposer]);
+  }, [canCompose, draft, draftKey, sizeComposer, visible]);
 
   useEffect(() => {
-    restorePosition(busy);
+    if (visible) { restorePosition(busy); }
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Restore scrolling after the transcript content changes.
-  }, [activityLabel, busy, lateActivity, live, pages, restorePosition, revision, selectedId, sendingDraft]);
+  }, [activityLabel, busy, lateActivity, live, pages, restorePosition, revision, selectedId, sendingDraft, visible]);
 };
 
 const useChatWorkspace = (bridge: AppBridge): ChatWorkspaceResult => {
@@ -80,6 +82,7 @@ const useChatWorkspace = (bridge: AppBridge): ChatWorkspaceResult => {
     feeds,
     navigation,
     viewport,
+    visible: navigation.surface === "chat",
   });
   return { actions, bridge, connection, conversation, delivery, feeds, navigation, settings, viewport };
 };

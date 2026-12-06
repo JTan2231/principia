@@ -3,6 +3,7 @@ import type { ManagedCiAction, ManagedCiOptions, ManagedCiScope, ManagedCiSummar
 import type { TeleteConfigDocument, TeleteConfigFile, TeleteConfigSaveResult, TeleteDryRun } from "./telete-configuration";
 import type { DeepReadonly } from "./readonly";
 import type { RPCSchema } from "electrobun/view";
+import type { TeleteDashboardSnapshot } from "./telete-dashboard";
 
 type TurnStatus = "inProgress" | "completed" | "interrupted" | "failed";
 
@@ -171,6 +172,7 @@ interface AppRequests {
   respondToApproval: Request<{ id: string; decision: "accept" | "decline"; }, void>;
   getManagedCiOptions: Request<{ projectId: string; }, ManagedCiOptions | null>;
   listManagedCi: Request<undefined, ManagedCiSummary[]>;
+  listTeleteQueues: Request<undefined, TeleteDashboardSnapshot>;
   listTeleteConfigs: Request<{ projectId: string; }, TeleteConfigFile[]>;
   loadTeleteConfig: Request<{ projectId: string; path: string; }, TeleteConfigDocument>;
   saveTeleteConfig: Request<TeleteConfigDocument & { projectId: string; }, TeleteConfigSaveResult>;

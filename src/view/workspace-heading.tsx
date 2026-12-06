@@ -12,7 +12,7 @@ const WorkspaceHeading = ({ workspace }: Pick<HeaderProps, "workspace">): React.
 
   let iconName: "message" | "matrix" = "message";
   if (isAshtray) { iconName = "matrix"; }
-  return <div className="workspace-heading">
+  return <div className="workspace-heading" id="chat-workspace-title">
     {selected && <Icon name={iconName} size={17} />}
     <span title={title}>{selected && <ChatTitle chat={activeChat} />}{!selected && title}</span>
   </div>;

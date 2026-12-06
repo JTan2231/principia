@@ -1,12 +1,13 @@
 import { BrowserView, Utils } from "electrobun/main";
+import type { DesktopRPC, ProjectFolder } from "#src/shared/rpc";
 import type { Reply, RequestHandlers, RpcHost } from "./rpc-host";
 import { chatActions, draftActions, imageActions, sessionActions } from "./chat-rpc";
 import { maxIdentifierLength, maxSettingLength, text, validateChatDefaults, validateThread } from "./rpc-validation";
 import { ASHTRAY_GUIDELINES_MAX_LENGTH } from "#src/shared/ashtray";
-import type { DesktopRPC } from "#src/shared/rpc";
 import { chatLinkUrl } from "#src/shared/chat-link";
 import { isDefined } from "#src/shared/optional";
 import { isJsonObject } from "./private-json";
+import { message } from "./managed-attempt";
 
 const validateAction = (action: string, revision?: string): void => {
   switch (action) {
@@ -34,12 +35,23 @@ const validateAction = (action: string, revision?: string): void => {
   }
 };
 
-const ciActions = (host: RpcHost): RequestHandlers<"getManagedCiOptions" | "listManagedCi" | "managedCiAction"> => ({
+const listTeleteQueues = async (host: RpcHost): Reply<"listTeleteQueues"> => {
+  const catalog: { projects?: ProjectFolder[]; error?: string } = {};
+  try {
+    catalog.projects = await host.codex().listProjects();
+  } catch (error) {
+    catalog.error = message(error);
+  }
+  return { projectError: catalog.error, queues: await host.managedCi.dashboard(catalog.projects) };
+};
+
+const ciActions = (host: RpcHost): RequestHandlers<"getManagedCiOptions" | "listManagedCi" | "listTeleteQueues" | "managedCiAction"> => ({
   getManagedCiOptions: async (params): Reply<"getManagedCiOptions"> => {
     text(params.projectId, "project ID", maxIdentifierLength);
     return host.managedCi.options(await host.codex().managedCiProjectPath(params.projectId));
   },
   listManagedCi: async () => host.managedCi.list(),
+  listTeleteQueues: async () => listTeleteQueues(host),
   managedCiAction: async (params): Reply<"managedCiAction"> => {
     if (host.isClosing()) {
       throw new Error("Principia is closing.");

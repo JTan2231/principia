@@ -156,6 +156,50 @@ const projectScopes = async (repository: string): Promise<Record<string, unknown
   return scopes;
 };
 
+const rootQueueConfig = async (repository: string): Promise<string> => {
+  try {
+    return await repositoryFile(repository, "telete.json", "config");
+  } catch (error) {
+    if (!isMissingFile(error)) {
+      throw error;
+    }
+    return "";
+  }
+};
+
+const scopeQueueConfig = async (repository: string, scope: unknown): Promise<string> => {
+  if (!isJsonObject(scope)) {
+    throw new TypeError("Set a Telete configuration for the workflow scope.");
+  }
+  return repositoryFile(repository, scope.config, "config");
+};
+
+const checkQueueConfigErrors = (results: readonly Readonly<PromiseSettledResult<unknown>>[]): void => {
+  const failure = results.find((result) => result.status === "rejected");
+  if (failure) {
+    const error: unknown = failure.reason;
+    if (error instanceof Error) {
+      throw error;
+    }
+    throw new Error("Could not read the project's Telete configuration.");
+  }
+};
+
+const projectQueueConfigs = async (repository: string): Promise<string[]> => {
+  const [scopes, root] = await Promise.allSettled([projectScopes(repository), rootQueueConfig(repository)]);
+  const files = [root];
+  if (scopes.status === "fulfilled") {
+    const declared = Object.values(scopes.value ?? {});
+    files.unshift(...await Promise.allSettled(declared.map(async (scope: unknown) => scopeQueueConfig(repository, scope))));
+  }
+  const available = files.filter((file: Readonly<PromiseSettledResult<string>>) => file.status === "fulfilled");
+  const configs = available.map(({ value }) => value).filter(Boolean);
+  if (configs.length === 0) {
+    checkQueueConfigErrors([scopes, ...files]);
+  }
+  return [...new Set(configs)];
+};
+
 const defaultScope = async (repository: string, config: string): Promise<ProjectScope> => {
   let label = "Check";
   let selectedEndpoint: ManagedCiScope["endpoint"] = "check";
@@ -232,6 +276,7 @@ export {
   git,
   gitValue,
   projectOptions,
+  projectQueueConfigs,
   projectRepository,
   projectScopes,
   selectedScope,

@@ -60,6 +60,7 @@ const commandResponse = (result: DeepReadonly<CommandResult>, operation: string,
     return { value: readObject(result.stdout) };
   }
   const error = commandError(result, `Telete ${operation} failed or timed out.`);
+  error.cause = result.error;
   if (!mutation || !result.stdout.trim()) {
     throw error;
   }
@@ -254,4 +255,5 @@ const jobStatus = async (queue: Readonly<TeleteQueue>, id: string): Promise<JobS
   return { job, members: memberIds(objectField(value.release).members), retryOf: jobIdField(value.retry_of) };
 };
 
-export { jobByReference, jobId, jobIdField, jobStatus, queueCommand, snapshot, succeeded, terminal, textField, type TeleteQueue };
+export { jobByReference, jobId, jobIdField, jobIdentity, jobStatus, queueCommand, snapshot, succeeded, terminal, textField };
+export type { TeleteQueue };

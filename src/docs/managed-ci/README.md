@@ -5,7 +5,8 @@ defines the workflows that you can select and what each workflow does.
 
 For example, open a saved draft in a project that offers a check workflow.
 Select that workflow and select **Approve with CI**. Open **CI status** in
-the draft to follow the job after implementation.
+the draft to follow the job after implementation. Select **Telete** in the
+sidebar to see the active and queued jobs across projects.
 
 ## Workflow endpoints
 
@@ -18,6 +19,8 @@ the draft to follow the job after implementation.
 ## Documentation
 
 - [Approve a draft](../ashtray.md#approve-a-draft) to start implementation.
+- [View active and queued jobs](operation.md#view-active-and-queued-jobs) in
+  the Telete dashboard.
 - [Operate managed CI](operation.md) to follow a job and recover it when it
   needs action.
 - [Edit and dry-run a Telete configuration](configuration.md#edit-a-telete-configuration)

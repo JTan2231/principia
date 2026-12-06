@@ -14,6 +14,25 @@ Telete with a reference that identifies the approval. Principia shows
 **CI skipped** for an incomplete implementation, an unchanged starting
 commit, or a skip reason from the preparation hook.
 
+## View active and queued jobs
+
+1. Select **Telete** in the sidebar to open the read-only dashboard.
+2. Check **Active** and **Queued** for the repository, ID, and phase of each
+   job.
+3. Select a linked job to open its source chat. You can open the chat even if
+   the history filters hide it.
+
+Select **Chat** to return to the last chat or composer.
+
+The dashboard reads queues from configured project workflows and earlier
+managed CI submissions. It refreshes automatically while it is open.
+
+**Chat unavailable** identifies a job whose source chat is unavailable.
+For example, a job can continue after you delete its source chat.
+
+**Queue unavailable** identifies a queue status error. Read the error and
+restore access to the repository or queue volume if necessary.
+
 ## Read the result
 
 1. Read **CI status** below the draft title.

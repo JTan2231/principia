@@ -8,8 +8,11 @@ import type { Attempt } from "./managed-attempt";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { Implementation } from "./managed-worktree";
 import { ManagedJobs } from "./managed-jobs";
+import type { ProjectFolder } from "#src/shared/rpc";
+import type { TeleteDashboardQueue } from "#src/shared/telete-dashboard";
 import nodePath from "node:path";
 import { projectOptions } from "./telete-project";
+import { readManagedDashboard } from "./managed-dashboard";
 import { savedAttempt } from "./saved-records";
 
 const recordName = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u;
@@ -27,7 +30,6 @@ class ManagedCi {
   private closing = false;
   private started = false;
   private pollCursor = 0;
-
   private readonly publish: (summary: DeepReadonly<ManagedCiSummary>) => void;
   private readonly binary: () => Promise<string>;
 
@@ -50,6 +52,15 @@ class ManagedCi {
   public async list(): Promise<ManagedCiSummary[]> {
     await this.loaded;
     return [...this.records.values()].map((record: Attempt) => record.status);
+  }
+
+  public async dashboard(projects?: readonly DeepReadonly<ProjectFolder>[]): Promise<TeleteDashboardQueue[]> {
+    await this.loaded;
+    return readManagedDashboard(projects, [...this.records.values()], {
+      binary: this.binary,
+      hasChat: (threadId) => !this.removed.has(threadId),
+      open: async (record, observerConfig) => this.jobs.queue(record, true, observerConfig),
+    });
   }
 
   public async pendingImplementations(): Promise<{ threadId: string; clientId: string }[]> {

@@ -24,7 +24,9 @@ interface ChatMenuResult {
   readonly showMenu: boolean;
 }
 
-type WorkspaceNavigationResult = ReturnType<typeof useNavigation> & {
+type WorkspaceSurface = "chat" | "telete";
+
+type WorkspaceNavigationResult = ReturnType<typeof useNavigation> & ReturnType<typeof useWorkspaceSurface> & {
   readonly lateActivity: LateActivity;
   readonly menu: ReturnType<typeof useChatMenu>;
   readonly newChat: (folderId?: string | null, recovery?: NewChatDefaults) => void;
@@ -131,6 +133,32 @@ const useChatMenu = (): ChatMenuResult => {
   return { actions, hideMenu, setShowMenu, showMenu };
 };
 
+const focusWorkspace = (surface: WorkspaceSurface): void => {
+  globalThis.requestAnimationFrame(() => globalThis.document.querySelector<HTMLElement>(`#${surface}-workspace`)?.focus());
+};
+
+const useWorkspaceSurface = (
+  openChat: ReturnType<typeof useNavigation>["openChat"],
+  setSidebarOpen: (open: boolean) => void,
+): {
+  readonly openSourceChat: (threadId: string) => void;
+  readonly showSurface: (surface: WorkspaceSurface) => void;
+  readonly surface: WorkspaceSurface;
+} => {
+  const [surface, setSurface] = useState<WorkspaceSurface>("chat");
+  const showSurface = useCallback((next: WorkspaceSurface) => {
+    setSurface(next);
+    setSidebarOpen(false);
+    focusWorkspace(next);
+  }, [setSidebarOpen]);
+  const openSourceChat = useCallback((threadId: string) => {
+    openChat({ id: threadId });
+    setSurface("chat");
+    focusWorkspace("chat");
+  }, [openChat]);
+  return { openSourceChat, showSurface, surface };
+};
+
 const useWorkspaceNavigation = (
   { composer, resetViewport }: ReturnType<typeof useWorkspaceViewport>,
   setActionError: (error: string) => void,
@@ -158,7 +186,8 @@ const useWorkspaceNavigation = (
   };
 
   return {
-    ...navigation, lateActivity, menu, newChat, recordLateActivity, selectedId: navigation.selected?.id, setSidebarOpen, sidebarOpen,
+    ...navigation, ...useWorkspaceSurface(navigation.openChat, setSidebarOpen),
+    lateActivity, menu, newChat, recordLateActivity, selectedId: navigation.selected?.id, setSidebarOpen, sidebarOpen,
   };
 };
 

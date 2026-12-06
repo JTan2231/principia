@@ -25,7 +25,7 @@ const phaseLabels: Record<ManagedCiSummary["phase"], string> = {
   skipped: "CI skipped",
   submitting: "Submitting to Telete",
 };
-const jobPhase = (job: DeepReadonly<ManagedCiJob>): string =>
+const jobPhase = (job: DeepReadonly<Pick<ManagedCiJob, "phase" | "releasePhase">>): string =>
   (job.releasePhase ?? job.phase).replaceAll("_", " ").replace(/^./u, char => char.toUpperCase());
 
 const runPhrase = (run: DeepReadonly<ManagedCiSummary>): string => {

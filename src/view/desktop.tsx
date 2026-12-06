@@ -38,6 +38,7 @@ const bridge: AppBridge = {
   listModels: request.listModels,
   listProjects: request.listProjects,
   listTeleteConfigs: request.listTeleteConfigs,
+  listTeleteQueues: request.listTeleteQueues,
   loadTeleteConfig: request.loadTeleteConfig,
   login: request.login,
   logout: request.logout,

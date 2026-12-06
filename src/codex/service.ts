@@ -33,6 +33,7 @@ class CodexService implements Omit<
   | "listManagedCi"
   | "managedCiAction"
   | "listTeleteConfigs"
+  | "listTeleteQueues"
   | "loadTeleteConfig"
   | "saveTeleteConfig"
   | "startTeleteDryRun"
