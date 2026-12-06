@@ -1,6 +1,6 @@
 import type { ElectrobunConfig } from "electrobun";
 
-export default {
+export = {
   app: {
     identifier: "dev.principia.chat",
     name: "Principia",

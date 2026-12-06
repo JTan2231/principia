@@ -3,4 +3,4 @@ const hutch = {
   packageManager: "bun",
 };
 
-export default hutch;
+export = hutch;
