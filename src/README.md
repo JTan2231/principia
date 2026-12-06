@@ -1,0 +1,25 @@
+# Desktop application
+
+Principia runs on Apple silicon Macs. The desktop application owns the chat
+interface and its connection to the bundled Codex App Server.
+
+The renderer sends requests to the main process through native Electrobun
+RPC. The main process communicates with Codex App Server over standard input
+and output.
+
+| Data | Owner |
+| --- | --- |
+| Projects, chat history, names, and archive state | Codex stores these records in the Principia profile. |
+| Composer defaults, chat permissions, and draft status | Principia stores these records in its application data directory. |
+| ChatGPT session credentials | Codex uses macOS Keychain. |
+| Saved proposals | Ashtray stores the draft files in `~/.ashtray`. |
+
+Open Principia and [sign in](docs/runtime.md#sign-in). Select **New chat**.
+Enter a message and select **Send message**. To open Principia from a checkout,
+follow [Run from source](../ci/docs/build.md#run-from-source).
+
+## Documentation
+
+- [Runtime and sign-in](docs/runtime.md)
+- [Chats, projects, and permissions](docs/conversations.md)
+- [Ashtray drafts](docs/ashtray.md)

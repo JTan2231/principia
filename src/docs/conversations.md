@@ -1,0 +1,83 @@
+# Conversations
+
+A turn starts with a user message and contains the related Codex response
+and activity. Codex stores chat history. Principia uses the term *chat* for
+a Codex thread in the interface.
+
+## Start a chat
+
+1. Select **New chat**.
+2. Select **Chat** in **Chat type**.
+3. Set **Model**, **Reasoning effort**, and [**Permissions**](#permissions).
+4. Enter a message. Select **Send message**.
+
+Principia saves these composer selections as defaults for new chats. A saved
+chat keeps its chat type and uses its own model, reasoning effort, and
+permissions. Changes to a saved chat's composer apply when you send a message.
+
+Each chat can have one response in progress. You can open or send a message in
+another chat while Codex responds. Select **Stop response** in the chat that
+you want to stop.
+
+## Project folders
+
+1. Open **Recent** in the sidebar.
+2. Select **Add folder** under **Projects**. Choose an existing local folder.
+3. Select the plus button beside the folder to start a chat in that project.
+
+Codex stores the project and uses its folder as the chat's working directory.
+A chat keeps that project when you reopen it or branch it. Make an unavailable
+folder accessible again before you retry the message.
+
+A chat without a project uses the [profile workspace](runtime.md#profile).
+Project folders also support [Ashtray drafts](ashtray.md).
+
+## Permissions
+
+Use **Permissions** to set the access for the next turn. Principia saves the
+selected mode with the chat when you send the message.
+
+| Mode | Access |
+| --- | --- |
+| **Read-only** | Codex can read files. The sandbox blocks tool writes and network access. |
+| **Ask for Approval** | Codex can write in the workspace. It can request approval for commands, file changes, network access, and terminal input. |
+| **Full Access** | Codex runs without a Codex sandbox or approval prompts. |
+
+When an approval request appears, review the action. Select **Approve once**
+or **Decline**. A request can come from a delegated agent or another chat.
+
+## Manage history
+
+Open a saved chat in **Recent** or **Archived**. Open **Chat actions** to
+rename, archive, restore, or delete it.
+
+| Action | Result |
+| --- | --- |
+| **Rename chat** | Saves a new name for the chat. This action is available in **Recent**. |
+| **Archive chat** | Moves the chat to **Archived**. Restore it to send more messages. |
+| **Restore chat** | Returns the chat to **Recent**. |
+| **Delete chat** | Removes the chat, its messages, and its subagent chats from local history. |
+
+A branch that depends on the chat's history can prevent deletion. Use
+[ChatGPT data controls](https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt)
+for service-side settings. Read the [Ashtray retention rules](ashtray.md#stored-drafts)
+for the effect on a saved draft.
+
+## Branch a chat or remove turns
+
+Select **Edit message in a new chat** on a user message to change it.
+Select **Regenerate reply in a new chat** to send it again. Both
+actions create a branch that starts with the history before the selected
+turn. The original chat stays in history. The first turn in the branch uses
+**Read-only**.
+
+Select **Remove this turn and later turns**, then **Remove turns**, to
+delete the selected turn and every later turn. Codex supports this action
+for chats with paginated history. These turn actions apply to regular chats.
+
+## Recover a message
+
+Select **Reconnect** if Codex goes offline. If delivery is uncertain, check
+saved history before you send the message again. When the original chat
+cannot load, **Move draft to a new chat** lets you recover the message text
+and its composer settings.
