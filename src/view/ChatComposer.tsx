@@ -8,7 +8,7 @@ export function ChatComposer({ workspace, accountAction, statusText }: {
   statusText: string;
 }) {
   const { navigation, connection, actions, conversation, settings, delivery, viewport, feeds } = workspace;
-  const { draftKey, selected, newProjectId } = navigation;
+  const { draftKey, selected, composerProjectId } = navigation;
   const { hideMenu } = navigation.menu;
   const { online, ready, signedIn, signingIn } = connection;
   const { busy } = actions;
@@ -37,7 +37,7 @@ export function ChatComposer({ workspace, accountAction, statusText }: {
     void sendMessage({
       threadId: from?.id, text,
       ...(!from && newChatType === "ashtray" ? { type: newChatType } : {}),
-      ...(!from && newProjectId ? { projectId: newProjectId } : {}),
+      ...(!from && composerProjectId ? { projectId: composerProjectId } : {}),
       ...messageOptions,
     }, draftKey);
   }

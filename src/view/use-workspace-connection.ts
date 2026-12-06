@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppBridge, AppState, Generation } from "../shared/rpc";
-import { upsertLateActivity } from "./conversation";
-import type { LateActivity } from "./conversation";
 import { messageFor } from "./feed";
+import type { useWorkspaceNavigation } from "./use-workspace-navigation";
+
+type NavigationEvents = Pick<ReturnType<typeof useWorkspaceNavigation>, "isCurrentChat" | "observeAppState" | "recordLateActivity">;
 
 const initialState: AppState = {
   connection: "connecting", account: "unknown", generations: {}, error: null,
@@ -13,22 +14,17 @@ export function isGenerating(generation?: Generation | null) {
     generation?.phase === "stopping" || generation?.phase === "saving";
 }
 
-export function generationFor(state: AppState, clientId: string) {
-  return Object.hasOwn(state.generations, clientId) ? state.generations[clientId] : undefined;
-}
-
-export function useWorkspaceConnection(bridge: AppBridge) {
+export function useWorkspaceConnection(bridge: AppBridge, { isCurrentChat, observeAppState, recordLateActivity }: NavigationEvents) {
   const [appState, setAppState] = useState<AppState>(initialState);
   const latestApp = useRef(initialState);
   const setApp = useCallback((state: AppState) => {
     latestApp.current = state;
     setAppState(state);
-  }, []);
+    observeAppState(state);
+  }, [observeAppState]);
   const [revision, setRevision] = useState(0);
   const [chatRevision, setChatRevision] = useState(0);
   const [projectRevision, setProjectRevision] = useState(0);
-  const [lateActivity, setLateActivity] = useState<LateActivity>(() => new Map());
-  const currentSelection = useRef("");
   const ready = appState.connection === "ready";
   const signedIn = appState.account === "signedIn";
   const online = appState.connection !== "offline";
@@ -47,11 +43,11 @@ export function useWorkspaceConnection(bridge: AppBridge) {
         setProjectRevision(value => value + 1);
       } else if (event.type === "historyChanged") {
         setRevision(value => value + 1);
-        if (!event.threadId || event.threadId === currentSelection.current) {
+        if (!event.threadId || isCurrentChat(event.threadId)) {
           setChatRevision(value => value + 1);
         }
-      } else if (event.type === "chatActivity" && event.threadId === currentSelection.current) {
-        setLateActivity(previous => upsertLateActivity(previous, event.turnId, event.message));
+      } else if (event.type === "chatActivity" && isCurrentChat(event.threadId)) {
+        recordLateActivity(event.turnId, event.message);
       }
     });
     void bridge.getState().then(state => {
@@ -63,18 +59,15 @@ export function useWorkspaceConnection(bridge: AppBridge) {
       active = false;
       unsubscribe();
     };
-  }, [bridge, setApp]);
+  }, [bridge, isCurrentChat, recordLateActivity, setApp]);
 
   const refresh = useCallback((threadId?: string) => {
     setRevision(value => value + 1);
-    if (!threadId || threadId === currentSelection.current) setChatRevision(value => value + 1);
-  }, []);
+    if (!threadId || isCurrentChat(threadId)) setChatRevision(value => value + 1);
+  }, [isCurrentChat]);
 
-  const getCurrentSelection = useCallback(() => currentSelection.current, []);
-  const setCurrentSelection = useCallback((selection: string) => { currentSelection.current = selection; }, []);
-  const clearLateActivity = useCallback(() => setLateActivity(new Map()), []);
   return {
-    appState, latestApp, setApp, revision, chatRevision, projectRevision, lateActivity, getCurrentSelection, setCurrentSelection,
-    ready, signedIn, online, signingIn, generations, refresh, clearLateActivity,
+    appState, latestApp, setApp, revision, chatRevision, projectRevision,
+    ready, signedIn, online, signingIn, generations, refresh,
   };
 }

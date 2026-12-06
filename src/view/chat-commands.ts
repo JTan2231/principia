@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import type { SubmitEvent } from "react";
 import type { ChatOptions } from "./use-chat-settings";
 import type { ChatWorkspace } from "./use-chat-workspace";
-import type { SelectedChat } from "./use-workspace-navigation";
+import type { SelectedChat } from "./use-navigation";
 
 export type Confirmation =
   | { type: "logout" }
@@ -35,8 +35,8 @@ export function useChatConfirmation({ actions, navigation }: ChatWorkspace) {
 
 export function chatCommands(workspace: ChatWorkspace, dialog: ReturnType<typeof useChatConfirmation>) {
   const { bridge, actions, connection, navigation, feeds, settings, delivery, conversation } = workspace;
-  const { appState, ready, signingIn, getCurrentSelection, refresh, setApp } = connection;
-  const { selected, selectChat, setArchived } = navigation;
+  const { appState, ready, signingIn, refresh, setApp } = connection;
+  const { selected, openChat, closeChat } = navigation;
   const { hideMenu } = navigation.menu;
   const { projectId, projects } = feeds;
   const { run, busy } = actions;
@@ -68,7 +68,7 @@ export function chatCommands(workspace: ChatWorkspace, dialog: ReturnType<typeof
           break;
         case "delete":
           await bridge.deleteChat({ threadId: choice.chat.id });
-          if (getCurrentSelection() === choice.chat.id) selectChat(null);
+          closeChat(choice.chat.id);
           setDraft(choice.chat.id, "");
           setApprovalComment(choice.chat.id);
           review.clearComments(choice.chat.id);
@@ -86,8 +86,7 @@ export function chatCommands(workspace: ChatWorkspace, dialog: ReturnType<typeof
             permissions: "read-only",
           };
           const result = await bridge.branchChat({ threadId: choice.chat.id, beforeTurnId: choice.turnId });
-          setArchived(false);
-          selectChat({ id: result.threadId, archived: false, projectId });
+          openChat({ id: result.threadId, archived: false, projectId });
           setOptions(result.threadId, branchOptions);
           closeConfirmation();
           void sendMessage({ threadId: result.threadId, text: dialogValue, ...branchOptions }, result.threadId);
@@ -107,10 +106,7 @@ export function chatCommands(workspace: ChatWorkspace, dialog: ReturnType<typeof
     hideMenu();
     void run(async () => {
       await (target.archived ? bridge.restoreChat({ threadId: target.id }) : bridge.archiveChat({ threadId: target.id }));
-      if (getCurrentSelection() === target.id) {
-        setArchived(!target.archived);
-        selectChat({ ...target, archived: !target.archived });
-      }
+      openChat({ ...target, archived: !target.archived }, target.id);
       refresh(target.id);
     });
   }

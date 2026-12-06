@@ -16,13 +16,13 @@ type Settings = ReturnType<typeof useChatSettings>;
 type Delivery = ReturnType<typeof useChatDelivery>;
 
 function conversationLayout(navigation: Navigation, feeds: Feeds, settings: Settings, hasDraft: boolean, { ready, signedIn }: Connection) {
-  const { archived, selected, selectedId, draftSubmission } = navigation;
+  const { view, selected, selectedId } = navigation;
   const { activeChat, ashtray } = feeds;
   const { newChatDefaults, newChatType } = settings;
   const isAshtray = Boolean(ashtray) || (selected ? activeChat?.type === "ashtray" : newChatType === "ashtray");
-  const isArchiveLanding = archived && !selected;
-  const isNewChat = !selected && !draftSubmission && !isArchiveLanding;
-  const isTranscript = !isNewChat && !isArchiveLanding;
+  const isArchiveLanding = view.kind === "archive";
+  const isNewChat = view.kind === "composer";
+  const isTranscript = view.kind === "first-send" || view.kind === "chat";
   const canCompose = ready && signedIn && selected?.archived !== true && !isArchiveLanding &&
     !hasDraft && ashtray?.canRetrySave !== true && (selected ? Boolean(activeChat) : newChatDefaults !== null);
   const showComposer = !hasDraft && !isArchiveLanding && selected?.archived !== true &&
@@ -32,9 +32,9 @@ function conversationLayout(navigation: Navigation, feeds: Feeds, settings: Sett
 
 function generationStatus(connection: Connection, navigation: Navigation, feeds: Feeds, delivery: Delivery) {
   const { live, chat } = feeds;
-  const { selectedId, draftSubmission } = navigation;
+  const { selectedId, submission } = navigation;
   const { sendingThreads, stoppingThreads } = delivery;
-  const sendingDraft = Boolean(draftSubmission?.pending);
+  const sendingDraft = submission?.pending === true;
   const generating = isGenerating(live) || (selectedId ? sendingThreads.has(selectedId) : sendingDraft);
   const stopping = Boolean(live?.threadId && stoppingThreads.has(live.threadId));
   const stopThreadId = isGenerating(live) && live?.phase !== "saving" ? live?.threadId : null;
@@ -99,7 +99,7 @@ export function useWorkspaceConversation({ bridge, connection, navigation, feeds
 }) {
   const { live, chat } = feeds;
   const status = generationStatus(connection, navigation, feeds, delivery);
-  const turns = mergeTurns(chat.pages, live, connection.lateActivity);
+  const turns = mergeTurns(chat.pages, live, navigation.lateActivity);
   const implementation = useImplementationReview({
     bridge, connection, navigation, feeds, settings, delivery, busy, generating: status.generating, turns,
   });
