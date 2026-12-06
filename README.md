@@ -22,6 +22,8 @@ bun run dev
 
 Codex owns persistent threads, turn history, names, and archive state in the Principia profile. The profile has its own `CODEX_HOME` and working directory. The renderer uses the native Electrobun RPC channel to request operations from the main process.
 
+Use **Add folder** under **Projects** in the sidebar to register an existing directory, then start a chat from that folder. Codex uses the directory as that chat’s working directory, including when you reopen or branch the chat. If the folder becomes unavailable, make it available again before retrying the message.
+
 The **Archive** action moves a conversation to archived history. **Delete** removes the local thread. Use your ChatGPT account's data controls for service-side settings. [ChatGPT data controls](https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt)
 
 Use **Edit in a new chat** or **Regenerate in a new chat** to start from the history before a turn. **Remove turns** removes the selected turn and every later turn from a paginated chat. Codex can block deletion of a chat while a branch depends on its history.

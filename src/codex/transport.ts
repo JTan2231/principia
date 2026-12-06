@@ -9,6 +9,12 @@ import type { GetAccountResponse } from "./generated/v2/GetAccountResponse";
 import type { LoginAccountParams } from "./generated/v2/LoginAccountParams";
 import type { LoginAccountResponse } from "./generated/v2/LoginAccountResponse";
 import type { LogoutAccountResponse } from "./generated/v2/LogoutAccountResponse";
+import type { ProjectCreateParams } from "./generated/v2/ProjectCreateParams";
+import type { ProjectCreateResponse } from "./generated/v2/ProjectCreateResponse";
+import type { ProjectListParams } from "./generated/v2/ProjectListParams";
+import type { ProjectListResponse } from "./generated/v2/ProjectListResponse";
+import type { ProjectReadParams } from "./generated/v2/ProjectReadParams";
+import type { ProjectReadResponse } from "./generated/v2/ProjectReadResponse";
 import type { ThreadArchiveParams } from "./generated/v2/ThreadArchiveParams";
 import type { ThreadArchiveResponse } from "./generated/v2/ThreadArchiveResponse";
 import type { ThreadDeleteParams } from "./generated/v2/ThreadDeleteParams";
@@ -55,9 +61,12 @@ type Methods = {
       nextCursor: string | null;
     },
   ];
+  "project/list": [ProjectListParams, ProjectListResponse];
+  "project/read": [ProjectReadParams, ProjectReadResponse];
+  "project/create": [ProjectCreateParams, ProjectCreateResponse];
   "thread/list": [ThreadListParams, ThreadListResponse];
   "thread/read": [ThreadReadParams, ThreadReadResponse];
-  "thread/start": [ThreadStartParams, ThreadStartResponse];
+  "thread/start": [ThreadStartParams & { projectId?: string | null }, ThreadStartResponse];
   "thread/resume": [ThreadResumeParams, ThreadResumeResponse];
   "thread/turns/list": [ThreadTurnsListParams, ThreadTurnsListResponse];
   "thread/name/set": [ThreadSetNameParams, ThreadSetNameResponse];
@@ -154,7 +163,7 @@ export class CodexTransport {
 
     connection.ready = this.sendRequest(connection, "initialize", {
       clientInfo: { name: "principia", title: "Principia", version: "0.1.0" },
-      capabilities: { experimentalApi: false, requestAttestation: false },
+      capabilities: { experimentalApi: true, requestAttestation: false },
     })
       .then((response) => {
         if (!isObject(response) || typeof response.codexHome !== "string") {

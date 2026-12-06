@@ -1,3 +1,5 @@
+import { access, constants, realpath, stat } from "node:fs/promises";
+import { basename, isAbsolute } from "node:path";
 import type {
   AppBridge,
   AppEventListener,
@@ -10,6 +12,7 @@ import type {
   Generation,
   Message,
   ModelOption,
+  ProjectFolder,
 } from "../shared/rpc";
 import type { AshtrayDraft } from "../shared/ashtray";
 import { AshtrayOutputError, ashtrayDeveloperInstructions, ashtrayOutputSchema, saveAshtrayDraft } from "./ashtray";
@@ -21,6 +24,7 @@ import type { ItemCompletedNotification } from "./generated/v2/ItemCompletedNoti
 import type { ItemStartedNotification } from "./generated/v2/ItemStartedNotification";
 import type { McpServerElicitationRequestResponse } from "./generated/v2/McpServerElicitationRequestResponse";
 import type { PermissionsRequestApprovalResponse } from "./generated/v2/PermissionsRequestApprovalResponse";
+import type { Project } from "./generated/v2/Project";
 import type { Thread } from "./generated/v2/Thread";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
 import type { Turn } from "./generated/v2/Turn";
@@ -44,6 +48,7 @@ type Params<Method extends keyof AppRequests> = AppRequests[Method]["params"];
 type AgentMessage = Extract<ThreadItem, { type: "agentMessage" }>;
 type ServerRequest = Extract<IncomingMessage, { type: "request" }>;
 type ApprovalItem = Extract<ThreadItem, { type: "commandExecution" | "fileChange" }>;
+type FreshChat = { chat: ChatSummary; cwd: string };
 type Submission = {
   clientId: string;
   interruptSent: boolean;
@@ -72,8 +77,38 @@ function summarize(thread: Thread, ashtray = false): ChatSummary {
     historyMode: thread.historyMode,
     model: thread.model ?? null,
     reasoningEffort: thread.reasoningEffort ?? null,
+    projectId: thread.projectId ?? null,
     ...(ashtray ? { type: "ashtray" } : {}),
   };
+}
+
+function projectFolder(project: Project): ProjectFolder | undefined {
+  const root = project.roots[0];
+  if (project.roots.length === 1 && root && isAbsolute(root.path)) {
+    return { id: project.id, name: project.name, path: root.path };
+  }
+}
+
+async function resolveDirectory(path: string): Promise<string> {
+  try {
+    if (!isAbsolute(path)) throw new Error();
+    const resolved = await realpath(path);
+    if (!(await stat(resolved)).isDirectory()) throw new Error();
+    await access(resolved, constants.R_OK | constants.X_OK);
+    return resolved;
+  } catch {
+    throw unavailableFolder(path);
+  }
+}
+
+function unavailableFolder(path: string): Error {
+  return new Error(`Project folder unavailable: ${path}. Restore access to the folder and try again.`);
+}
+
+function verifyProjectCwd(actual: string, folder: ProjectFolder): void {
+  if (actual !== folder.path) {
+    throw new Error(`Codex could not use the chat’s project folder: ${folder.path}.`);
+  }
 }
 
 function displayMessage(item: ThreadItem): Message | undefined {
@@ -129,9 +164,9 @@ function inProgress(generation: Generation | null): boolean {
     generation?.phase === "stopping" || generation?.phase === "saving";
 }
 
-export class CodexService implements Omit<AppBridge, "subscribe"> {
+export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFolder"> {
   private readonly transport: CodexTransport;
-  private readonly fresh = new Map<string, ChatSummary>();
+  private readonly fresh = new Map<string, FreshChat>();
   private readonly draftSaves = new Map<string, Promise<AshtrayChat>>();
   private state: AppState = { connection: "offline", account: "unknown", generation: null, error: null };
   private connectionAttempt: Promise<AppState> | null = null;
@@ -229,6 +264,40 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     return models;
   }
 
+  async listProjects(): Promise<ProjectFolder[]> {
+    const projects: ProjectFolder[] = [];
+    const visited = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const { data, nextCursor } = await this.transport.request("project/list", { cursor, limit: PAGE_SIZE });
+      for (const project of data) {
+        const folder = projectFolder(project);
+        if (folder) projects.push(folder);
+      }
+      if (!nextCursor) break;
+      if (visited.has(nextCursor)) throw new Error("Codex repeated a project catalog cursor.");
+      visited.add(nextCursor);
+      cursor = nextCursor;
+    } while (cursor);
+    return projects;
+  }
+
+  async addProjectFolder(path: string): Promise<ProjectFolder> {
+    return this.mutate(async () => {
+      const directory = await resolveDirectory(path);
+      const existing = (await this.listProjects()).find(project => project.path === directory);
+      if (existing) return existing;
+      const { project } = await this.transport.request("project/create", {
+        name: basename(directory) || directory,
+        roots: [{ path: directory }],
+        idempotencyKey: crypto.randomUUID(),
+      });
+      const folder = projectFolder(project);
+      if (!folder || folder.path !== directory) throw new Error("Codex returned an invalid project folder.");
+      return folder;
+    });
+  }
+
   async listChats({ archived, cursor }: Params<"listChats">) {
     const { data, nextCursor } = await this.transport.request("thread/list", {
       archived,
@@ -250,7 +319,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     const fresh = this.fresh.get(threadId);
     if (fresh) {
       const ashtray = await this.options.ashtray?.read(threadId);
-      return { chat: fresh, data: [], nextCursor: null, ...(ashtray ? { ashtray } : {}) };
+      return { chat: fresh.chat, data: [], nextCursor: null, ...(ashtray ? { ashtray } : {}) };
     }
     const [{ thread }, { data, nextCursor }, stored] = await Promise.all([
       this.transport.request("thread/read", { threadId }),
@@ -275,7 +344,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     };
   }
 
-  async send({ threadId, text, model, effort, permissions = "read-only", type }: Params<"send">) {
+  async send({ threadId, projectId, text, model, effort, permissions = "read-only", type }: Params<"send">) {
     return this.mutate(async () => {
       if (this.state.account !== "signedIn") throw new Error("Sign in before sending a message.");
       if (!text.trim()) throw new Error("Enter a message.");
@@ -283,6 +352,9 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
       const drafting = threadId ? Boolean(previous) : type === "ashtray";
       if (threadId && type && drafting !== (type === "ashtray")) throw new Error("A saved chat keeps its chat type.");
       if (drafting && !this.options.ashtray) throw new Error("Ashtray drafting is unavailable.");
+      if (projectId !== undefined && (threadId || drafting)) {
+        throw new Error("Choose a project folder when starting a new chat.");
+      }
       if (threadId && previous?.clientId && !previous.draft && !previous.error && !this.fresh.has(threadId)) {
         const turn = await this.completedDraftTurn(threadId, previous.clientId);
         if (turn) {
@@ -293,13 +365,19 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
       if (previous?.draft) throw new Error("This chat already has a saved Ashtray draft.");
       if (previous?.canRetrySave) throw new Error("Retry saving this chat’s Ashtray draft.");
       if (threadId && this.draftSaves.has(threadId)) throw new Error("Wait for the Ashtray draft to save.");
+      const fresh = threadId ? this.fresh.get(threadId) : undefined;
+      let assignment: string | null | undefined = projectId;
+      if (fresh) assignment = fresh.chat.projectId;
+      else if (threadId) assignment = (await this.transport.request("thread/read", { threadId })).thread.projectId;
+      const folder = assignment ? await this.requireProjectFolder(assignment) : undefined;
+      const cwd = folder?.path ?? this.options.cwd;
       const clientId = crypto.randomUUID();
       const ashtray: AshtrayChat | undefined = drafting ? { draft: null, clientId } : undefined;
       const ask = permissions === "ask";
       const sandboxPolicy: SandboxPolicy = permissions === "full-access" ? { type: "dangerFullAccess" }
         : ask ? {
           type: "workspaceWrite",
-          writableRoots: [this.options.cwd],
+          writableRoots: [cwd],
           networkAccess: false,
           excludeTmpdirEnvVar: false,
           excludeSlashTmp: false,
@@ -321,12 +399,20 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
       try {
         const turnModel = threadId ? model : undefined;
         if (threadId) {
-          if (!this.fresh.has(threadId)) await this.resumeIdle(threadId, drafting);
+          const current = fresh ?? await this.resumeIdle(threadId, cwd, drafting);
+          if ((current.chat.projectId ?? null) !== (folder?.id ?? null)) {
+            throw new Error("This chat’s project changed. Reopen the chat and try again.");
+          }
+          if (folder) verifyProjectCwd(current.cwd, folder);
+          else if (fresh && current.cwd !== cwd && current.cwd !== await realpath(cwd)) {
+            throw new Error("Codex could not use the default working directory. Start a new chat to try again.");
+          }
         } else {
-          threadId = await this.startEmpty(model, drafting);
+          threadId = await this.startEmpty(model, drafting, folder);
           this.patchGeneration({ threadId });
         }
         if (ashtray) await this.options.ashtray!.write(threadId, ashtray);
+        if (folder) await this.checkProjectPath(folder.path);
         if (this.state.generation?.phase === "stopping") {
           this.patchGeneration({ phase: "interrupted" });
           this.submission = null;
@@ -399,7 +485,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
       if (!title) throw new Error("Enter a chat name.");
       await this.transport.request("thread/name/set", { threadId, name: title });
       const fresh = this.fresh.get(threadId);
-      if (fresh) this.fresh.set(threadId, { ...fresh, name: title });
+      if (fresh) fresh.chat = { ...fresh.chat, name: title };
       this.historyChanged(threadId);
     });
   }
@@ -419,17 +505,23 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
   async branchChat({ threadId, beforeTurnId }: Params<"branchChat">) {
     return this.mutate(async () => {
       if (await this.options.ashtray?.read(threadId)) throw new Error("Start a new chat to make another Ashtray draft.");
+      const { thread: parent } = await this.transport.request("thread/read", { threadId });
+      const folder = parent.projectId ? await this.requireProjectFolder(parent.projectId) : undefined;
       const previous = await this.previousTurn(threadId, beforeTurnId);
-      if (!previous) return { threadId: await this.startEmpty() };
-      const { thread } = await this.transport.request("thread/fork", {
+      if (!previous) return { threadId: await this.startEmpty(undefined, false, folder) };
+      const { thread, cwd } = await this.transport.request("thread/fork", {
         threadId,
         lastTurnId: previous.id,
-        cwd: this.options.cwd,
+        cwd: folder?.path ?? this.options.cwd,
         sandbox: "read-only",
         approvalPolicy: "never",
         excludeTurns: true,
         ephemeral: false,
       });
+      if (folder) {
+        verifyProjectCwd(cwd, folder);
+        if (thread.projectId !== folder.id) throw new Error("Codex did not copy the project to the new chat.");
+      }
       this.historyChanged(thread.id);
       return { threadId: thread.id };
     });
@@ -442,7 +534,7 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
       if (thread.historyMode !== "paginated") {
         throw new Error("This saved chat does not support removing later turns.");
       }
-      await this.resumeIdle(threadId);
+      await this.resumeIdle(threadId, thread.projectId ? undefined : this.options.cwd);
       await this.transport.request("thread/revert", { threadId, beforeTurnId });
       if (this.state.generation?.threadId === threadId) this.update({ generation: null });
       this.historyChanged(threadId);
@@ -524,29 +616,47 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
     }
   }
 
-  private async startEmpty(model?: string, ashtray = false): Promise<string> {
-    const { thread } = await this.transport.request("thread/start", {
+  private async checkProjectPath(path: string): Promise<void> {
+    if (await resolveDirectory(path) !== path) throw unavailableFolder(path);
+  }
+
+  private async requireProjectFolder(projectId: string): Promise<ProjectFolder> {
+    const { project } = await this.transport.request("project/read", { projectId });
+    const folder = projectFolder(project);
+    if (!folder) throw new Error("This project needs one local folder before you can use it in a chat.");
+    await this.checkProjectPath(folder.path);
+    return folder;
+  }
+
+  private async startEmpty(model?: string, ashtray = false, folder?: ProjectFolder): Promise<string> {
+    const { thread, cwd } = await this.transport.request("thread/start", {
       model,
-      cwd: this.options.cwd,
+      projectId: folder?.id,
+      cwd: folder?.path ?? this.options.cwd,
       ephemeral: false,
       sandbox: "read-only",
       approvalPolicy: "never",
       developerInstructions: ashtray ? ashtrayDeveloperInstructions : undefined,
     });
-    this.fresh.set(thread.id, summarize(thread, ashtray));
+    if (folder) {
+      verifyProjectCwd(cwd, folder);
+      if (thread.projectId !== folder.id) throw new Error("Codex could not assign the new chat to the project.");
+    }
+    this.fresh.set(thread.id, { chat: summarize(thread, ashtray), cwd });
     return thread.id;
   }
 
-  private async resumeIdle(threadId: string, ashtray = false): Promise<void> {
-    const { thread } = await this.transport.request("thread/resume", {
+  private async resumeIdle(threadId: string, cwd: string | undefined, ashtray = false): Promise<FreshChat> {
+    const { thread, cwd: effectiveCwd } = await this.transport.request("thread/resume", {
       threadId,
-      cwd: this.options.cwd,
+      cwd,
       excludeTurns: true,
       sandbox: "read-only",
       approvalPolicy: "never",
       developerInstructions: ashtray ? ashtrayDeveloperInstructions : undefined,
     });
     if (thread.status.type === "active") throw new Error("This chat already has an active turn.");
+    return { chat: summarize(thread, ashtray), cwd: effectiveCwd };
   }
 
   private async listTurns(threadId: string, cursor?: string) {
@@ -666,6 +776,13 @@ export class CodexService implements Omit<AppBridge, "subscribe"> {
       void this.refreshAccount().catch(() => {});
     } else if (method === "thread/closed" && typeof params.threadId === "string") {
       this.fresh.delete(params.threadId);
+    } else if (method === "project/changed") {
+      this.emit({ type: "projectsChanged" });
+    } else if (method === "thread/project/updated" && typeof params.threadId === "string" &&
+               (typeof params.projectId === "string" || params.projectId === null)) {
+      const fresh = this.fresh.get(params.threadId);
+      if (fresh) fresh.chat = { ...fresh.chat, projectId: params.projectId };
+      this.historyChanged(params.threadId);
     } else if (method === "serverRequest/resolved") {
       for (const [id, pending] of this.submission?.approvals ?? []) {
         if (pending.message.id !== params.requestId) continue;

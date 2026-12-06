@@ -11,28 +11,31 @@ type Thread = {
   updatedAt: number;
   historyMode: string;
   model: string;
+  cwd: string;
+  projectId: string | null;
   reasoningEffort?: string | null;
   archived: boolean;
   turns: Turn[];
   status: { type: "idle" | "active" };
   drafting?: boolean;
 };
-type Stored = { account: "chatgpt" | "apiKey" | null; threads: Record<string, Thread> };
+type Project = { id: string; name: string; roots: { path: string }[]; idempotencyKey: string };
+type Stored = { account: "chatgpt" | "apiKey" | null; threads: Record<string, Thread>; projects: Project[] };
 
 const codexHome = process.env.CODEX_HOME!;
 const path = join(codexHome, "fake-server.json");
-let state: Stored = { account: null, threads: {} };
+let state: Stored = { account: null, threads: {}, projects: [] };
 try {
-  state = JSON.parse(readFileSync(path, "utf8")) as Stored;
+  Object.assign(state, JSON.parse(readFileSync(path, "utf8")));
 } catch (error) {
   if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
 }
 const save = () => writeFileSync(path, JSON.stringify(state));
 const write = (message: object) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const notify = (method: string, params: object) => write({ method, params });
-const newThread = (model = "test-default"): Thread => ({
+const newThread = (cwd: string, projectId: string | null, model = "test-default"): Thread => ({
   id: crypto.randomUUID(), name: null, preview: "", updatedAt: Date.now() / 1_000,
-  historyMode: "paginated", model, archived: false, turns: [], status: { type: "idle" },
+  historyMode: "paginated", model, cwd, projectId, archived: false, turns: [], status: { type: "idle" },
 });
 let initialized = false;
 let verifyClientResponses = new Set<number>();
@@ -75,6 +78,7 @@ lines.on("close", () => { void browser.stop(true); });
 lines.on("line", (line) => {
   const { id, method, params, result, error } = JSON.parse(line);
   const reply = (result: object) => write({ id, result });
+  const reject = (message: string) => write({ id, error: { code: -32602, message } });
   const thread = state.threads[params?.threadId];
   if (typeof id === "number" && verifyClientResponses.has(id)) {
     if (id === 7 ? result?.decision !== "decline" : error?.code !== -32601) process.exit(8);
@@ -91,7 +95,7 @@ lines.on("line", (line) => {
     return;
   }
   if (method === "initialize") {
-    if (params.capabilities.experimentalApi || process.env.OPENAI_API_KEY || process.env.CODEX_API_KEY) process.exit(3);
+    if (!params.capabilities.experimentalApi || process.env.OPENAI_API_KEY || process.env.CODEX_API_KEY) process.exit(3);
     reply({ codexHome, userAgent: "test", platformFamily: "unix", platformOs: "macos" });
     return;
   }
@@ -147,17 +151,39 @@ lines.on("line", (line) => {
       reply({ data: models.slice(index, index + 1), nextCursor: index + 1 < models.length ? String(index + 1) : null });
       break;
     }
+    case "project/list":
+      reply({ data: state.projects, nextCursor: null });
+      break;
+    case "project/read": {
+      const project = state.projects.find(project => project.id === params.projectId);
+      if (project) reply({ project });
+      else reject("Project not found.");
+      break;
+    }
+    case "project/create": {
+      const project: Project = {
+        id: crypto.randomUUID(),
+        name: params.name,
+        roots: params.roots,
+        idempotencyKey: params.idempotencyKey,
+      };
+      state.projects.push(project);
+      save();
+      notify("project/changed", { projectId: project.id });
+      reply({ project });
+      break;
+    }
     case "thread/list":
       if (!params.sourceKinds.includes("vscode") || params.modelProviders.length !== 0) process.exit(6);
       reply({ data: Object.values(state.threads).filter((item) => item.archived === params.archived && item.turns.length), nextCursor: null });
       break;
     case "thread/start": {
       if (params.sandbox !== "read-only" || params.approvalPolicy !== "never") process.exit(7);
-      const fresh = newThread(params.model);
+      const fresh = newThread(params.cwd ?? codexHome, params.projectId ?? null, params.model);
       fresh.drafting = params.developerInstructions?.includes("Ashtray") ?? false;
       state.threads[fresh.id] = fresh;
       notify("thread/started", { thread: fresh });
-      reply({ thread: fresh });
+      reply({ thread: fresh, cwd: fresh.cwd });
       break;
     }
     case "thread/read":
@@ -165,7 +191,7 @@ lines.on("line", (line) => {
       break;
     case "thread/resume":
       if (Boolean(thread.drafting) !== Boolean(params.developerInstructions?.includes("Ashtray"))) process.exit(7);
-      reply({ thread });
+      reply({ thread, cwd: params.cwd ?? codexHome });
       break;
     case "thread/turns/list": {
       const cursor = Number(params.cursor ?? 0);
@@ -185,9 +211,12 @@ lines.on("line", (line) => {
       break;
     case "thread/fork": {
       const cutoff = thread.turns.findIndex((turn) => turn.id === params.lastTurnId);
-      const fork = { ...newThread(thread.model), turns: thread.turns.slice(0, cutoff + 1) };
+      const fork = {
+        ...newThread(params.cwd ?? codexHome, thread.projectId, thread.model),
+        turns: thread.turns.slice(0, cutoff + 1),
+      };
       state.threads[fork.id] = fork;
-      reply({ thread: fork });
+      reply({ thread: fork, cwd: fork.cwd });
       break;
     }
     case "thread/revert":
@@ -200,19 +229,27 @@ lines.on("line", (line) => {
       break;
     case "turn/start": {
       const text: string = params.input[0].text;
+      const project = state.projects.find(candidate => candidate.id === thread.projectId);
+      const expectedCwd = project?.roots[0]?.path ?? codexHome;
+      if (thread.cwd !== expectedCwd || params.cwd !== undefined) {
+        reject("Unexpected working directory in turn/start");
+        break;
+      }
       if (params.effort !== expectedEfforts.get(text)) {
         write({ id, error: { code: -32602, message: "Unexpected reasoning effort in turn/start" } });
         break;
       }
       const review = text === "review changes";
+      const ask = review || text === "work in project";
       const sandbox = params.sandboxPolicy;
       const sandboxMatches = text === "use full access"
         ? sandbox?.type === "dangerFullAccess"
-        : review
-          ? sandbox?.type === "workspaceWrite" && sandbox.writableRoots.includes(codexHome) && sandbox.networkAccess === false
+        : ask
+          ? sandbox?.type === "workspaceWrite" && sandbox.writableRoots.length === 1 &&
+            sandbox.writableRoots[0] === expectedCwd && sandbox.networkAccess === false
           : sandbox?.type === "readOnly" && sandbox.networkAccess === false;
-      if (!sandboxMatches || params.approvalPolicy !== (review ? "on-request" : "never") ||
-          (review && params.approvalsReviewer !== "user")) {
+      if (!sandboxMatches || params.approvalPolicy !== (ask ? "on-request" : "never") ||
+          (ask && params.approvalsReviewer !== "user")) {
         write({ id, error: { code: -32602, message: "Unexpected permissions in turn/start" } });
         break;
       }

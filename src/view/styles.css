@@ -147,6 +147,19 @@ p, h1, h2 { margin: 0; }
 .history-list ul { padding: 0; margin: 0; list-style: none; }
 .history-list li + li { margin-top: 2px; }
 
+.projects { margin-bottom: 8px; }
+.projects-heading, .project-heading { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.projects-heading { padding: 0 3px; }
+.projects-heading h2 { color: #4f495d; font-size: 12px; font-weight: 680; }
+.project-add { display: flex; align-items: center; gap: 3px; }
+.project-heading { min-height: 34px; padding-left: 7px; color: var(--muted); }
+.project-heading.active-project { color: var(--primary-dark); }
+.project-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; font-weight: 650; }
+.project-name svg { flex: none; }
+.project-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-heading .project-new-chat { width: 30px; height: 28px; }
+.history-list .project-group ul { margin-left: 14px; }
+
 .chat-link {
   display: flex;
   align-items: center;
@@ -239,6 +252,7 @@ p, h1, h2 { margin: 0; }
 .workspace-heading > svg { color: var(--quiet); }
 .workspace-heading > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-heading small { padding: 3px 6px; border-radius: 4px; background: #eee9f5; color: #585065; font-size: 10px; font-weight: 625; }
+.workspace-heading .archived-project { color: var(--quiet); font-size: 12px; font-weight: 600; }
 
 .icon-button {
   display: grid;
@@ -500,6 +514,24 @@ p, h1, h2 { margin: 0; }
 .composer textarea:focus-visible { outline: none; }
 .composer-controls { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .composer-options { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+
+.composer-project {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 33px;
+  padding: 5px 8px;
+  border: 1px solid #ddd3f5;
+  border-radius: 8px;
+  background: var(--primary-light);
+  color: var(--primary-dark);
+  font-size: 12px;
+  font-weight: 650;
+}
+.composer-project svg { flex: none; }
+.composer-project > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .composer-picker {
   min-width: 0;

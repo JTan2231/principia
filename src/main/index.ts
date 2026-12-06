@@ -95,6 +95,16 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
       cancelLogin: () => codex().cancelLogin(),
       logout: () => codex().logout(),
       listModels: () => codex().listModels(),
+      listProjects: () => codex().listProjects(),
+      addProjectFolder: async () => {
+        const client = codex();
+        const [path] = await Utils.openFileDialog({
+          canChooseFiles: false,
+          canChooseDirectory: true,
+          allowsMultipleSelection: false,
+        });
+        return path === undefined ? null : client.addProjectFolder(path);
+      },
       listChats: (params) => {
         if (typeof params.archived !== "boolean") throw new Error("Select a history list.");
         validatePage(params.cursor);
@@ -107,6 +117,12 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
       },
       send: (params) => {
         if (params.threadId !== undefined) validateThread({ threadId: params.threadId });
+        if (params.projectId !== undefined) {
+          text(params.projectId, "project ID", 128);
+          if (params.threadId !== undefined || params.type === "ashtray") {
+            throw new Error("Choose a project when starting a new chat.");
+          }
+        }
         if (params.model !== undefined) text(params.model, "model", 256);
         if (params.effort !== undefined) text(params.effort, "reasoning effort", 64);
         if (params.permissions !== undefined && params.permissions !== "read-only" &&

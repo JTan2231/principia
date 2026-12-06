@@ -30,7 +30,10 @@ export type ChatSummary = {
   model: string | null;
   reasoningEffort: string | null;
   type?: ChatType;
+  projectId?: string | null;
 };
+
+export type ProjectFolder = { id: string; name: string; path: string };
 
 export type ModelOption = {
   model: string;
@@ -74,7 +77,10 @@ export type AppState = {
   error: string | null;
 };
 
-export type AppEvent = { type: "state"; state: AppState } | { type: "historyChanged"; threadId?: string };
+export type AppEvent =
+  | { type: "state"; state: AppState }
+  | { type: "historyChanged"; threadId?: string }
+  | { type: "projectsChanged" };
 
 type Request<Params, Response> = { params: Params; response: Response };
 
@@ -85,10 +91,13 @@ export type AppRequests = {
   cancelLogin: Request<undefined, void>;
   logout: Request<undefined, AppState>;
   listModels: Request<undefined, ModelOption[]>;
+  listProjects: Request<undefined, ProjectFolder[]>;
+  addProjectFolder: Request<undefined, ProjectFolder | null>;
   listChats: Request<{ archived: boolean; cursor?: string }, Page<ChatSummary>>;
   readChat: Request<{ threadId: string; cursor?: string }, ChatPage>;
   send: Request<{
     threadId?: string;
+    projectId?: string;
     text: string;
     model?: string;
     effort?: string;

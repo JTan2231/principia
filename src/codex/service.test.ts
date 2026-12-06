@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AshtrayDraft } from "../shared/ashtray";
@@ -9,7 +9,7 @@ import { CodexService } from "./service";
 type FinishSignIn = (error?: string) => Promise<number>;
 
 async function withService(
-  run: (service: CodexService, events: AppEvent[], finishSignIn: FinishSignIn) => Promise<void>,
+  run: (service: CodexService, events: AppEvent[], finishSignIn: FinishSignIn, home: string) => Promise<void>,
   options?: { initialAccount?: "apiKey"; ashtray?: ConstructorParameters<typeof CodexService>[0]["ashtray"] },
 ) {
   const home = await mkdtemp(join(tmpdir(), "principia-test-"));
@@ -36,7 +36,7 @@ async function withService(
       const response = await fetch(callback);
       await response.text();
       return response.status;
-    });
+    }, home);
   } finally {
     await service.close();
     await rm(home, { recursive: true, force: true });
@@ -120,6 +120,70 @@ test("applies the selected permissions for each turn", async () => {
     await waitForPhase(service, "completed");
     await service.send({ threadId, text: "return to read only" });
     await waitForPhase(service, "completed");
+  });
+});
+
+test("uses the project folder on first sends, follow-ups, and both branch paths", async () => {
+  await withService(async (service, events, finishSignIn, home) => {
+    await signIn(service, finishSignIn);
+    const directory = join(home, "project");
+    await mkdir(directory);
+    const project = await service.addProjectFolder(directory);
+    expect(project).toMatchObject({ name: "project", path: await realpath(directory) });
+    const alias = join(home, "alias");
+    await symlink(directory, alias);
+    expect(await service.addProjectFolder(alias)).toEqual(project);
+    expect(await service.listProjects()).toEqual([project]);
+    expect(events).toContainEqual({ type: "projectsChanged" });
+
+    const { threadId } = await service.send({ projectId: project.id, permissions: "ask", text: "work in project" });
+    await waitForPhase(service, "completed");
+    await service.send({ threadId, text: "follow-up in project" });
+    await waitForPhase(service, "completed");
+
+    const { chat, data } = await service.readChat({ threadId });
+    expect(chat.projectId).toBe(project.id);
+    expect(data).toHaveLength(2);
+    for (const turn of data) {
+      const branch = await service.branchChat({ threadId, beforeTurnId: turn.id });
+      expect((await service.readChat(branch)).chat.projectId).toBe(project.id);
+      await service.send({ ...branch, text: "continue in branch" });
+      await waitForPhase(service, "completed");
+    }
+
+    const ordinary = await service.send({ text: "unscoped chat" });
+    await waitForPhase(service, "completed");
+    expect((await service.readChat(ordinary)).chat.projectId).toBeNull();
+    await service.archiveChat({ threadId });
+    expect((await service.listChats({ archived: true })).data).toMatchObject([{ id: threadId, projectId: project.id }]);
+  });
+});
+
+test("keeps project history readable when the folder is missing and resumes after restoration", async () => {
+  await withService(async (service, _events, finishSignIn, home) => {
+    await signIn(service, finishSignIn);
+    const directory = join(home, "project");
+    const moved = join(home, "moved");
+    await mkdir(directory);
+    const project = await service.addProjectFolder(directory);
+
+    await expect(service.send({ projectId: project.id, text: "disconnect after save" })).rejects.toThrow();
+    const recovered = await service.reconnect();
+    const threadId = recovered.generation?.threadId;
+    expect(recovered.generation?.phase).toBe("completed");
+    if (!threadId) throw new Error("Test chat was not restored.");
+    expect(await service.listProjects()).toEqual([project]);
+
+    await rename(directory, moved);
+    await expect(service.send({ threadId, text: "retry when available" })).rejects.toThrow(project.path);
+    await expect(service.send({ projectId: project.id, text: "new chat in missing folder" })).rejects.toThrow(project.path);
+    expect((await service.getState()).generation).toEqual(recovered.generation);
+    expect((await service.readChat({ threadId })).data).toHaveLength(1);
+
+    await rename(moved, directory);
+    await service.send({ threadId, text: "retry when available" });
+    await waitForPhase(service, "completed");
+    expect((await service.readChat({ threadId })).data).toHaveLength(2);
   });
 });
 
