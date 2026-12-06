@@ -6,9 +6,10 @@
   "packageManager": "bun@1.4.4",
   "scripts": {
     "codex:prepare": "bun scripts/prepare-codex.ts",
+    "telete:prepare": "./scripts/prepare-tools.sh --telete",
     "desktop:prepare": "electrobun prepare",
-    "dev": "bun scripts/verify-pin.ts && electrobun dev",
-    "build": "bun scripts/verify-pin.ts && electrobun build && bun scripts/verify-pin.ts build/dev-macos-arm64/Principia-dev.app/Contents/Resources/app/codex && codesign --force --sign - build/dev-macos-arm64/Principia-dev.app && codesign --verify --deep --strict build/dev-macos-arm64/Principia-dev.app",
+    "dev": "bun scripts/verify-pin.ts && ./scripts/verify-telete.sh && electrobun dev",
+    "build": "bun scripts/verify-pin.ts && ./scripts/verify-telete.sh && electrobun build && bun scripts/verify-pin.ts build/dev-macos-arm64/Principia-dev.app/Contents/Resources/app/codex && ./scripts/verify-telete.sh build/dev-macos-arm64/Principia-dev.app/Contents/Resources/app/telete && codesign --force --sign - build/dev-macos-arm64/Principia-dev.app && codesign --verify --deep --strict build/dev-macos-arm64/Principia-dev.app",
     "lint": "oxlint",
     "typecheck": "tsc --noEmit"
   },

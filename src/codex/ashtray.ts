@@ -31,6 +31,12 @@ When the user approves the saved Ashtray draft for implementation, implement it 
 export const ashtrayImplementationInstructions =
   "The drafting instructions apply to the earlier proposal. Implement the approved Ashtray draft with the available access and report progress and results in plain language.";
 
+export const ashtrayManagedImplementationInstructions =
+  "Implement the approved Ashtray draft in the development worktree set as this turn's working directory. " +
+  "Commit the approved changes and leave that worktree clean. Use this worktree for all edits. " +
+  "Principia owns worktree creation and removal, CI submission, and deployment for this approval. " +
+  "Report the committed change and any implementation blockers in plain language.";
+
 const proposalSchema = {
   type: "object",
   additionalProperties: false,

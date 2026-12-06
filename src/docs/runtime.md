@@ -24,6 +24,18 @@ process. It sends one JSON-RPC message per line. The `initialize` request and
 128 pending requests. If a request exceeds 30 seconds, the transport
 disconnects and rejects pending requests.
 
+## Telete process
+
+Principia verifies the packaged Telete executable and installs a copy in its
+private profile for managed CI. It keeps each installed executable at a
+distinct versioned path. Detached Telete processes can use their original
+executable to start more work when Principia quits or the app bundle changes.
+
+Keep these executable copies and the repository's queue state while jobs can
+continue. Principia stores job links, approved configs, and observed results
+in its private profile. See [Ashtray drafts](ashtray.md) for CI status and
+actions.
+
 ## Profile
 
 Principia uses its own application data directory. It sets `CODEX_HOME` to

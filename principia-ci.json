@@ -1,0 +1,20 @@
+{
+  "scopes": {
+    "install": {
+      "label": "Check, build, and install",
+      "config": "ci/workflow.json",
+      "endpoint": "installation",
+      "prepare": "ci/prepare-managed.sh",
+      "worktreeParent": "..",
+      "cleanup": true
+    },
+    "check": {
+      "label": "Check and build",
+      "config": "ci/check-only.json",
+      "endpoint": "check",
+      "prepare": "ci/prepare-managed.sh",
+      "worktreeParent": "..",
+      "cleanup": true
+    }
+  }
+}

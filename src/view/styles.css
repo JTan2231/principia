@@ -977,3 +977,42 @@ p, h1, h2 { margin: 0; }
     border-top: 1px solid var(--line);
   }
 }
+
+.draft-ci {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.draft-ci h2 { font-size: 13px; font-weight: 680; }
+.draft-ci small { color: var(--muted); }
+.draft-ci summary { width: fit-content; cursor: pointer; }
+.draft-ci details[open] > summary { margin-bottom: 8px; }
+.draft-ci :is(p, dd) { overflow-wrap: anywhere; }
+.ci-attention { color: var(--danger); }
+.chat-ci-attention { display: inline-flex; align-items: center; }
+
+.ci-approval-settings, .ci-run-details { display: grid; gap: 8px; }
+.ci-approval-settings { font-size: 12px; margin-bottom: 10px; }
+.ci-approval-settings label, .ci-actions label { display: grid; gap: 4px; }
+.ci-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+}
+.ci-fields dt { color: var(--muted); }
+.ci-fields dd { margin: 0; overflow-wrap: anywhere; }
+.ci-fields code { font-size: 0.94em; }
+.ci-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: end; }
+.ci-actions input {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--surface);
+}

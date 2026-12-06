@@ -2,9 +2,9 @@
 set -eu
 
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
-check_only=false
+workflow=$repo/ci/workflow.json
 if [ "${1:-}" = --check-only ]; then
-    check_only=true
+    workflow=$repo/ci/check-only.json
     shift
 fi
 
@@ -47,11 +47,10 @@ fi
 
 # Keep both hooks available after the submitting worktree is removed.
 jq --arg repo "$repo" --arg state "$git_dir/telete-state" \
-    --argjson check_only "$check_only" --arg codex "$codex" \
+    --arg codex "$codex" \
     --arg thread "$thread" --arg primary "$primary" \
     --rawfile wake "$repo/ci/wake.sh" --rawfile repair "$repo/ci/repair.sh" '
     .repo = $repo | .state = $state
-    | if $check_only then del(.deploy, .integration) else . end
     | if $codex == "" then . else .repair = {
         program: "/bin/sh",
         args: ["-c", $repair, "principia-repair", $codex],
@@ -61,5 +60,5 @@ jq --arg repo "$repo" --arg state "$git_dir/telete-state" \
         program: "/bin/sh",
         args: ["-c", $wake, "principia-wake", $codex, $thread, $primary]
     } end
-' "$repo/ci/workflow.json" > "$config"
+' "$workflow" > "$config"
 telete --config "$config" "$@"

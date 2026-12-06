@@ -48,7 +48,7 @@ Codex package and [builds the signed app](build.md#check-and-build). A normal
 job [installs that same verified app](build.md#install-a-signed-build).
 A check-only job ends after the build.
 
-CI reuses the verified Codex package under `~/Library/Caches/Principia/ci`.
+CI reuses the verified Codex and Telete packages under `~/Library/Caches/Principia/ci`.
 Set `PRINCIPIA_CI_CACHE` to an absolute path to use another cache directory.
 
 Integrate the branch separately from installation. Remove the development
@@ -70,3 +70,15 @@ for any requested installation.
   the changes before submitting again.
 - Inspect the retained command evidence for a blocked job. Run
   `./ci.sh recover JOB` when matching terminal evidence is available.
+
+## Use managed CI for Principia
+
+Open the checkout in Principia and select a workflow during draft approval.
+The repository descriptor selects [check, build, and install](../workflow.json)
+or [check and build](../check-only.json). The preparation hook uses Git's common
+directory to select the same queue from any linked checkout. The terminal
+wrapper selects the same configurations and adds its Codex wake and repair
+hooks when available.
+
+See [Ashtray drafts](../../src/docs/ashtray.md) for approval, recovery actions,
+and the configuration interface for other repositories.

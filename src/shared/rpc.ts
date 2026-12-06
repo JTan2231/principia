@@ -1,3 +1,4 @@
+import type { ManagedCiAction, ManagedCiOptions, ManagedCiScope, ManagedCiSummary } from "./managed-ci";
 import type { AshtrayCellComment, AshtrayDraft } from "./ashtray";
 
 export type TurnStatus = "inProgress" | "completed" | "interrupted" | "failed";
@@ -102,7 +103,8 @@ export type AppState = {
 export type AppEvent =
   | { type: "state"; state: AppState }
   | { type: "historyChanged"; threadId?: string }
-  | { type: "projectsChanged" };
+  | { type: "projectsChanged" }
+  | { type: "managedCiChanged"; summary: ManagedCiSummary };
 
 type Request<Params, Response> = { params: Params; response: Response };
 
@@ -133,11 +135,15 @@ export type AppRequests = {
     type?: ChatType;
   }, { threadId: string }>;
   respondToApproval: Request<{ id: string; decision: "accept" | "decline" }, void>;
+  getManagedCiOptions: Request<{ projectId: string }, ManagedCiOptions | null>;
+  listManagedCi: Request<undefined, ManagedCiSummary[]>;
+  managedCiAction: Request<{ threadId: string; clientId: string; action: ManagedCiAction; revision?: string }, void>;
   approveAshtrayDraft: Request<{
     threadId: string;
     draftName: string;
     permissions?: PermissionMode;
     comments?: string;
+    ciScope?: ManagedCiScope;
   }, { threadId: string }>;
   reviseAshtrayDraft: Request<{
     threadId: string;

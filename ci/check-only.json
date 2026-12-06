@@ -1,0 +1,5 @@
+{
+  "repo": "..",
+  "state": "../.git/telete-state",
+  "check": { "program": "ci/check.sh", "timeout_seconds": 3600 }
+}

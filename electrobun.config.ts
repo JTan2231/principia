@@ -14,6 +14,7 @@ export default {
       "src/view/index.html": "views/main/index.html",
       "src/view/styles.css": "views/main/styles.css",
       ".local/codex": "codex",
+      ".local/telete": "telete",
       legal: "legal",
     },
     mac: {

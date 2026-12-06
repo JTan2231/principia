@@ -45,6 +45,7 @@ staged_app=$staging/Principia.app
 
 ditto --clone "$app" "$staged_app"
 codesign --verify --deep --strict -R="identifier \"$identifier\"" "$staged_app"
+"$repo/scripts/verify-telete.sh" "$staged_app/Contents/Resources/app/telete"
 if [ ! -x "$staged_app/Contents/MacOS/launcher" ]; then
     printf '%s\n' 'The signed app is missing an executable launcher.' >&2
     exit 1

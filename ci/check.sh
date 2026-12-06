@@ -4,7 +4,7 @@ set -euo pipefail
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 cd "$repo"
 
-shellcheck ci.sh ci/*.sh
+shellcheck ci.sh ci/*.sh scripts/*.sh
 bun_version=$(jq -er '.packageManager | capture("^bun@(?<version>[0-9]+\\.[0-9]+\\.[0-9]+)$").version' package.json)
 if [[ $(bun --version 2>/dev/null || true) != "$bun_version" ]]; then
     hutch_bun_dir=$HOME/.hutch/toolchains/bun/$bun_version/macos-arm64
@@ -34,12 +34,20 @@ if [[ -n ${TELETE_CONTEXT:-} ]]; then
     package_root=$ci_cache/codex/$package_key
     PRINCIPIA_CODEX_BUILD_DIR="$package_root" bun run codex:prepare
 
+    telete_key=$(git rev-parse HEAD:scripts/telete-commit HEAD:scripts/prepare-tools.sh \
+        HEAD:scripts/telete-notices.sh HEAD:scripts/verify-telete.sh \
+        HEAD:scripts/telete-source/base HEAD:scripts/telete-source/managed-ci.bundle | git hash-object --stdin)
+    telete_root=$ci_cache/telete/$telete_key
+    ./scripts/prepare-tools.sh --telete "$telete_root"
+
     # Give the packager its usual workspace paths. On APFS this clones the files.
     mkdir -p .local
-    rm -rf .local/codex
+    rm -rf .local/codex .local/telete
     cp -cR "$package_root/codex" .local/codex
+    cp -cR "$telete_root/telete" .local/telete
 else
     bun run codex:prepare
+    bun run telete:prepare
 fi
 
 bun run build

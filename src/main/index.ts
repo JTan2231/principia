@@ -4,10 +4,13 @@ import { resolve } from "node:path";
 import { CodexService } from "../codex/service";
 import { ASHTRAY_GUIDELINES_MAX_LENGTH } from "../shared/ashtray";
 import { chatLinkUrl } from "../shared/chat-link";
+import type { ManagedCiScope } from "../shared/managed-ci";
 import type { AppEvent, AppState, DesktopRPC } from "../shared/rpc";
 import { ashtrayChats } from "./ashtray-chats";
 import { ashtrayGuidelines } from "./ashtray-guidelines";
 import { chatPermissions } from "./chat-permissions";
+import { ManagedCi } from "./managed-ci";
+import { teleteRuntime } from "./telete-runtime";
 import { newChatDefaults } from "./new-chat-defaults";
 import { verifyCodexPackage } from "./pin";
 import { isJsonObject, isMissingFile } from "./private-json";
@@ -16,6 +19,11 @@ import { prepareProfile } from "./profile";
 const page = "views://main/index.html";
 const defaults = newChatDefaults(Utils.paths.userData);
 const guidelines = ashtrayGuidelines(Utils.paths.userData);
+const managedCi = new ManagedCi(
+  Utils.paths.userData,
+  summary => publish({ type: "managedCiChanged", summary }),
+  () => teleteRuntime(Utils.paths.userData, resolve(VIEWS_FOLDER, "../telete")),
+);
 let startup: Promise<AppState> | undefined;
 let service: CodexService | undefined;
 let closing = false;
@@ -44,6 +52,7 @@ function initService(): Promise<AppState> {
           binary,
           ...profile,
           ashtray: ashtrayChats(Utils.paths.userData),
+          managedCi,
           readAshtrayGuidelines: () => guidelines.read(),
           chatPermissions: chatPermissions(Utils.paths.userData),
           openSignInUrl: (url) => {
@@ -90,6 +99,18 @@ function validateThread({ threadId }: { threadId: string }) {
 
 function validatePage(cursor: string | undefined) {
   if (cursor !== undefined) text(cursor, "page cursor", 8192);
+}
+
+function validateCiScope(scope: unknown): asserts scope is ManagedCiScope | undefined {
+  if (scope === undefined) return;
+  if (!isJsonObject(scope)) throw new Error("Select a valid Telete workflow.");
+  text(scope.id, "workflow ID", 128);
+  text(scope.label, "workflow label", 256);
+  text(scope.config, "configuration path", 4096);
+  text(scope.fingerprint, "workflow fingerprint", 256);
+  if (scope.endpoint !== "check" && scope.endpoint !== "installation" && scope.endpoint !== "deployment") {
+    throw new Error("Select a workflow with a valid CI endpoint.");
+  }
 }
 
 function validatePermissions(permissions: unknown) {
@@ -207,10 +228,34 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
         validateApprovalDecision(params.decision);
         return codex().respondToApproval(params);
       },
+      getManagedCiOptions: async (params) => {
+        text(params.projectId, "project ID", 128);
+        return managedCi.options(await codex().managedCiProjectPath(params.projectId));
+      },
+      listManagedCi: () => managedCi.list(),
+      managedCiAction: (params) => {
+        if (closing) throw new Error("Principia is closing.");
+        validateThread(params);
+        text(params.clientId, "implementation attempt ID", 128);
+        const { action, revision } = params;
+        switch (action) {
+          case "refresh": case "submit": case "recover": case "merge": case "retry": case "cancel":
+            if (revision !== undefined) throw new Error("Only repair accepts a committed revision.");
+            break;
+          case "repair":
+            text(revision, "repair commit", 64);
+            if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(revision)) throw new Error("Enter the full repair commit SHA.");
+            break;
+          default:
+            throw new Error("Select a CI action.");
+        }
+        return managedCi.action(params.threadId, params.clientId, action, revision);
+      },
       approveAshtrayDraft: (params) => {
         validateThread(params);
         text(params.draftName, "draft name", 64);
         validatePermissions(params.permissions);
+        validateCiScope(params.ciScope);
         if (params.comments !== undefined && (typeof params.comments !== "string" || params.comments.length > 65_536)) {
           throw new Error("Enter valid approval comments.");
         }
@@ -303,6 +348,7 @@ Electrobun.events.on("before-quit", (event: ReturnType<typeof Electrobun.events.
   event.response = { allow: false };
   if (closing) return;
   closing = true;
+  managedCi.close();
   void (async () => {
     try {
       await service?.close();
@@ -314,4 +360,5 @@ Electrobun.events.on("before-quit", (event: ReturnType<typeof Electrobun.events.
   })();
 });
 
+managedCi.start();
 void initService();

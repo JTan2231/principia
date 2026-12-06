@@ -3,7 +3,7 @@
 ## Run from source
 
 Use an Apple silicon Mac. Install Node.js, Python 3.12 or later, Git, and the
-Xcode command-line tools. Install the Bun version in
+Xcode command-line tools. Install Rustup and jq. Install the Bun version in
 [`package.json`](../../package.json).
 
 Run these commands from the repository root.
@@ -12,12 +12,14 @@ Run these commands from the repository root.
 bun install --frozen-lockfile
 bun run desktop:prepare
 bun run codex:prepare
+bun run telete:prepare
 bun run dev
 ```
 
 `desktop:prepare` prepares Electrobun. `codex:prepare` prepares the bundled
 Codex App Server. The source launcher verifies that package before it starts
-Electrobun. Follow the [sign-in procedure](../../src/docs/runtime.md#sign-in)
+Electrobun. `telete:prepare` prepares the bundled Telete executable and
+manual. Follow the [sign-in procedure](../../src/docs/runtime.md#sign-in)
 once Principia opens.
 
 ## Prepare the Codex package
@@ -31,10 +33,24 @@ package in `.local/codex` and reuses it when verification succeeds.
 Run `bun run codex:prepare` again if the package is missing or fails
 verification. Rebuild the app to replace an invalid packaged copy.
 
+## Prepare the Telete package
+
+`scripts/telete-commit` selects the exact Telete commit. The build uses a
+matching commit from `~/rust/telete` when available. Set
+`PRINCIPIA_TELETE_SOURCE` to a Git checkout or remote that contains the pin
+to use another source. The default remote build fetches the upstream base
+commit and the managed CI commit from the incremental Git bundle in
+`scripts/telete-source`.
+
+`telete:prepare` builds for Apple silicon with the pinned source's Rust
+toolchain and Cargo lock file. It signs the executable and records its
+SHA-256 digest in the package manifest. The package includes the Telete
+manual and [license records](../../legal/README.md#distribution).
+
 ## Check and build
 
 Complete the setup in [Run from source](#run-from-source) through
-`bun run codex:prepare`. Run the local checks and build from the repository
+`bun run telete:prepare`. Run the local checks and build from the repository
 root.
 
 ```sh
@@ -43,8 +59,9 @@ bun run typecheck
 bun run build
 ```
 
-The build verifies the Codex package before packaging and verifies the copy
-inside the bundle. It applies and verifies a local ad hoc signature.
+The build verifies the Codex package and the signed Telete executable
+before packaging. It verifies the copies inside the bundle. It applies and
+verifies a local ad hoc signature for the app.
 The signed app is `build/dev-macos-arm64/Principia-dev.app`.
 
 ## Install a signed build

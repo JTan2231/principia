@@ -1,3 +1,5 @@
+import type { ManagedCiOptions, ManagedCiScope } from "../shared/managed-ci";
+import { ciEndpointLabels } from "./managed-ci";
 import { useCallback, useId, useMemo, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { ashtrayCellKey } from "../shared/ashtray";
@@ -157,9 +159,35 @@ function DraftMatrix({ systems, changes, layer, operation, openLink, review }: {
   </table>;
 }
 
+function CiApprovalPreview({ scope, options, error, loading, onScopeChange, disabled }: {
+  scope?: ManagedCiScope;
+  options: ManagedCiOptions | null;
+  error?: string;
+  loading: boolean;
+  onScopeChange: (id: string) => void;
+  disabled: boolean;
+}) {
+  if (loading) return <output>Loading Telete workflows…</output>;
+  if (error) return <p role="alert">{error}</p>;
+  if (!scope || !options) return null;
+  return <div className="ci-approval-settings">
+    <label>Telete workflow
+      <select className="settings-picker" value={scope.id} disabled={disabled}
+        onChange={event => onScopeChange(event.currentTarget.value)}>
+        {options.scopes.map(choice => <option key={choice.id} value={choice.id}>{choice.label}</option>)}
+      </select>
+    </label>
+    <dl className="ci-fields">
+      <dt>Repository</dt><dd>{options.repository}</dd>
+      <dt>Config</dt><dd><code>{scope.config}</code></dd>
+      <dt>Endpoint</dt><dd>{ciEndpointLabels[scope.endpoint]}</dd>
+    </dl>
+  </div>;
+}
+
 export function AshtrayDraftActions({
   threadId, review, stopThreadId, stopping, comments, canChooseAccess, permissions, permissionLabels,
-  canApprove, approveAgain, onStop, onApprove, onChangeComments, onChangePermissions,
+  canApprove, approveAgain, onStop, onApprove, onChangeComments, onChangePermissions, ciOptions, ciError, ciLoading,
 }: {
   threadId: string;
   review: RevisionControls;
@@ -172,11 +200,16 @@ export function AshtrayDraftActions({
   canApprove: boolean;
   approveAgain: boolean;
   onStop: (threadId: string) => Promise<void>;
-  onApprove: (threadId: string) => Promise<void>;
+  onApprove: (threadId: string, scope?: ManagedCiScope) => Promise<void>;
+  ciOptions: ManagedCiOptions | null;
+  ciError?: string;
+  ciLoading: boolean;
   onChangeComments: (threadId: string, comments: string) => void;
   onChangePermissions: (permissions: string) => void;
 }) {
   const { revision } = review;
+  const [scopeId, setScopeId] = useState("");
+  const scope = ciOptions?.scopes.find(candidate => candidate.id === scopeId) ?? ciOptions?.scopes.at(0);
   if (review.revising) {
     return <div className="ashtray-revision-status">
       <output>{revision?.phase === "saving" ? "Saving revised draft…" :
@@ -196,6 +229,8 @@ export function AshtrayDraftActions({
       <textarea rows={2} maxLength={65_536} disabled={!canChooseAccess} value={comments}
         onChange={event => onChangeComments(threadId, event.currentTarget.value)} />
     </label>
+    <CiApprovalPreview scope={scope} options={ciOptions} error={ciError} loading={ciLoading}
+      onScopeChange={setScopeId} disabled={!canChooseAccess} />
     <div className="ashtray-approval-actions">
       <select className="settings-picker" aria-label="Implementation permissions" disabled={!canChooseAccess}
         value={permissions} aria-describedby={permissions === "read-only" ? "ashtray-permissions-help" : undefined}
@@ -204,8 +239,10 @@ export function AshtrayDraftActions({
       </select>
       {review.showRevise && <button type="button" className="secondary-button" disabled={!review.canRevise}
         onClick={() => { void review.revise(); }}>{retryingSave ? "Retry saving revision" : "Revise"}</button>}
-      <button type="button" className="primary-button" disabled={!canApprove}
-        onClick={() => { void onApprove(threadId); }}>{approveAgain ? "Approve again" : "Approve"}</button>
+      <button type="button" className={scope ? "secondary-button" : "primary-button"} disabled={!canApprove}
+        onClick={() => { void onApprove(threadId); }}>{approveAgain ? "Implement again without managed CI" : "Implementation only"}</button>
+      {scope && <button type="button" className="primary-button" disabled={!canApprove}
+        onClick={() => { void onApprove(threadId, scope); }}>{approveAgain ? "Approve again with CI" : "Approve with CI"}</button>}
     </div>
     {permissions === "read-only" && <p id="ashtray-permissions-help">
       Select Ask for Approval or Full Access to implement this draft.
@@ -216,10 +253,11 @@ export function AshtrayDraftActions({
   </div>;
 }
 
-export default function AshtrayDraftView({ draft, openLink, review }: {
+export default function AshtrayDraftView({ draft, openLink, review, children }: {
   draft: AshtrayDraft;
   openLink: (url: string) => void;
   review?: DraftReview;
+  children?: ReactNode;
 }) {
   const titleId = useId();
   const { layers, layerTabs, systems } = useMemo(() => {
@@ -250,6 +288,7 @@ export default function AshtrayDraftView({ draft, openLink, review }: {
       <h1 id={titleId}>{draft.name}</h1>
       <p>Saved to Ashtray</p>
     </header>
+    {children}
     <DraftTabs label="Layers" className="layer" options={layerTabs}
       value={layer} onSelect={setSelectedLayer}>
       <DraftTabs label="Change type" className="operation" options={categories} value={operation}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode, SubmitEvent } from "react";
+import type { ManagedCiScope } from "../shared/managed-ci";
 import type {
   AppBridge, AppState, ChatPage, ChatSummary, ChatTurn, ChatType, Generation, ModelOption, Page, PermissionMode,
   NewChatDefaults, ProjectFolder,
@@ -8,6 +9,9 @@ import { useAshtrayReview } from "./ashtray-review";
 import AshtrayDraftView, { AshtrayDraftActions } from "./AshtrayDraftView";
 import AshtrayGuidelinesForm from "./AshtrayGuidelinesForm";
 import { Markdown, MarkdownPreview } from "./Markdown";
+import ManagedCiView from "./ManagedCiView";
+import { useManagedCi } from "./use-managed-ci";
+import { messageFor, useFeed } from "./feed";
 
 type IconName = "brand" | "plus" | "message" | "matrix" | "archive" | "chevron" | "more" |
   "edit" | "trash" | "restore" | "arrow-up" | "stop" | "branch" | "revert" |
@@ -94,55 +98,10 @@ function newDraftKey(projectId?: string | null) {
   return projectId ? `project:${projectId}` : "";
 }
 
-function messageFor(error: unknown) {
-  return error instanceof Error && error.message ? error.message : "An unexpected error occurred.";
-}
-
 function effortLabel(effort: string) {
   if (effort === "xhigh") return "Extra high";
   const words = effort.replaceAll(/[-_]/gu, " ");
   return words.charAt(0).toUpperCase() + words.slice(1);
-}
-
-type Feed<Result> = { key: string | null; pages: Result[]; busy: boolean; error: string | null };
-
-function useFeed<Result>(key: string | null, ready: boolean, revision: number, read: (cursor?: string) => Promise<Result>) {
-  const serial = useRef(0);
-  const [feed, setFeed] = useState<Feed<Result>>({ key: null, pages: [], busy: false, error: null });
-
-  const load = useCallback(async (cursor?: string) => {
-    if (key === null || !ready) return;
-    serial.current += 1;
-    const request = serial.current;
-    setFeed(previous => ({
-      key, pages: previous.key === key ? previous.pages : [], busy: true, error: null,
-    }));
-    try {
-      const page = await read(cursor);
-      if (request !== serial.current) return;
-      setFeed(previous => ({
-        key, pages: cursor ? [...previous.pages, page] : [page], busy: false, error: null,
-      }));
-    } catch (error) {
-      if (request !== serial.current) return;
-      const message = messageFor(error);
-      setFeed(previous => ({ ...previous, busy: false, error: message }));
-    }
-  }, [key, ready, read]);
-
-  const invalidate = useCallback(() => {
-    serial.current += 1;
-  }, []);
-
-  useEffect(() => {
-    // oxlint-disable-next-line react/set-state-in-effect -- The feed marks a new bridge request as busy before awaiting it.
-    void load();
-    return invalidate;
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- History notifications invalidate the current feed.
-  }, [invalidate, load, revision]);
-
-  const current = feed.key === key ? feed : { pages: [], busy: key !== null, error: null };
-  return { ...current, busy: ready && current.busy, load };
 }
 
 const generationStatus: Record<Generation["phase"], ChatTurn["status"]> = {
@@ -231,6 +190,24 @@ function AppDialog({ title, children, onCancel, busy }: {
   </dialog>;
 }
 
+function confirmationLabels(confirmation: Confirmation | null) {
+  const dialogTitle = confirmation ? {
+    logout: "Sign out of Codex?",
+    rename: "Rename chat",
+    delete: "Permanently delete chat?",
+    revert: "Remove turns?",
+    branch: confirmation.type === "branch" && confirmation.regenerate === true ? "Regenerate in a new chat" : "Edit in a new chat",
+  }[confirmation.type] : "";
+  const actionLabel = confirmation ? {
+    logout: "Sign out",
+    rename: "Save name",
+    delete: "Delete chat",
+    revert: "Remove turns",
+    branch: confirmation.type === "branch" && confirmation.regenerate === true ? "Regenerate" : "Send in new chat",
+  }[confirmation.type] : "";
+  return { dialogTitle, actionLabel };
+}
+
 export default function App({ bridge }: { bridge: AppBridge }) {
   const [appState, setAppState] = useState<AppState>(initialState);
   const latestApp = useRef(initialState);
@@ -297,7 +274,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         setApp(event.state);
       } else if (event.type === "projectsChanged") {
         setProjectRevision(value => value + 1);
-      } else {
+      } else if (event.type === "historyChanged") {
         setRevision(value => value + 1);
         if (!event.threadId || event.threadId === currentSelection.current) {
           setChatRevision(value => value + 1);
@@ -467,6 +444,8 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     ? options?.permissions ?? ashtray?.permissions ?? activeChat?.permissions
     : newOptions?.permissions) ?? "read-only";
   const canApproveAshtray = canChooseAshtrayAccess && permissionValue !== "read-only";
+  const ci = useManagedCi(bridge, ready, selectedId, projectId,
+    selected?.archived !== true && !implementationComplete ? ashtrayDraft?.name : undefined);
   const approvalGeneration = (live?.approvals?.length ?? 0) > 0 ? live :
     generations.find(generation => (generation.approvals?.length ?? 0) > 0);
   const approval = approvalGeneration?.approvals?.[0];
@@ -606,7 +585,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   }
 
   // oxlint-disable-next-line react-perf/jsx-no-new-function-as-prop -- Approve the draft and permissions from the current render.
-  async function approveAshtrayDraft(threadId: string) {
+  async function approveAshtrayDraft(threadId: string, ciScope?: ManagedCiScope) {
     if (!canApproveAshtray || !ashtrayDraft) return;
     const comments = approvalComments.get(threadId);
     scrollToBottom.current = true;
@@ -615,13 +594,14 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     setSendingThreads(previous => withPending(previous, threadId, true));
     try {
       await bridge.approveAshtrayDraft({
-        threadId, draftName: ashtrayDraft.name, permissions: permissionValue,
+        threadId, draftName: ashtrayDraft.name, permissions: permissionValue, ciScope,
         ...(comments?.trim() ? { comments } : {}),
       });
       setApprovalComment(threadId);
       refresh(threadId);
     } catch (error) {
       setResponseError(threadId, messageFor(error));
+      if (ciScope) ci.refreshPreview();
     } finally {
       setSendingThreads(previous => withPending(previous, threadId, false));
     }
@@ -836,20 +816,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
 
   const statusText = appState.connection === "connecting" ? "Connecting" :
     online ? (appState.account === "signedIn" ? "Connected" : signingIn ? "Cancel sign-in" : "Sign in with ChatGPT") : "Reconnect";
-  const dialogTitle = confirmation ? {
-    logout: "Sign out of Codex?",
-    rename: "Rename chat",
-    delete: "Permanently delete chat?",
-    revert: "Remove turns?",
-    branch: confirmation.type === "branch" && confirmation.regenerate === true ? "Regenerate in a new chat" : "Edit in a new chat",
-  }[confirmation.type] : "";
-  const actionLabel = confirmation ? {
-    logout: "Sign out",
-    rename: "Save name",
-    delete: "Delete chat",
-    revert: "Remove turns",
-    branch: confirmation.type === "branch" && confirmation.regenerate === true ? "Regenerate" : "Send in new chat",
-  }[confirmation.type] : "";
+  const { dialogTitle, actionLabel } = confirmationLabels(confirmation);
   const shouldSignIn = !canCompose && ready && !signedIn;
   const showComposer = !ashtrayDraft && !isArchiveLanding && selected?.archived !== true &&
     ashtray?.canRetrySave !== true && (!isAshtray || !selectedId || Boolean(ashtray));
@@ -879,6 +846,10 @@ export default function App({ bridge }: { bridge: AppBridge }) {
             onClick={() => selectChat({ id: item.id, archived, summary: item })}>
             <Icon name={item.type === "ashtray" ? "matrix" : archived ? "archive" : "message"} size={17} />
             <span className="chat-link-title"><ChatTitle chat={item} /></span>
+            {ci.attention.has(item.id) && <span className="chat-ci-attention ci-attention" title="CI needs attention">
+              <Icon name="alert" size={14} />
+              <span className="visually-hidden">CI needs attention</span>
+            </span>}
             {validDate && <time dateTime={validDate.toISOString()} title={fullDate.format(validDate)}>
               {shortDate.format(validDate)}
             </time>}
@@ -1132,7 +1103,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
 
       <div className={`chat-stage${ashtrayDraft ? " ashtray-stage" : isNewChat || isArchiveLanding ? " start-stage" : ""}`}>
         {ashtrayDraft && <AshtrayDraftView key={ashtrayDraft.name} draft={ashtrayDraft}
-          openLink={openChatLink} review={review.editor} />}
+          openLink={openChatLink} review={review.editor}>
+          <ManagedCiView runs={ci.runs} approved={Boolean(implementationId)} act={ci.act} error={ci.readError} />
+        </AshtrayDraftView>}
         {isNewChat && <section className="welcome" aria-labelledby="welcome-title">
           <span className="welcome-mark"><Icon name={isAshtray ? "matrix" : "brand"} size={32} /></span>
           <h1 id="welcome-title">{isAshtray ? "Draft system changes" : "Start a conversation"}</h1>
@@ -1211,12 +1184,13 @@ export default function App({ bridge }: { bridge: AppBridge }) {
             {review.controls.revision?.phase === "completed" ? "Revised draft saved." : ""}
           </output>}
           {ashtrayDraft && selectedId && !selected.archived && !implementationComplete && <div className="ashtray-chat-footer">
-            <AshtrayDraftActions threadId={selectedId} review={review.controls} stopThreadId={stopThreadId}
+            <AshtrayDraftActions key={selectedId} threadId={selectedId} review={review.controls} stopThreadId={stopThreadId}
               stopping={live?.phase === "stopping" || stopping} comments={approvalComments.get(selectedId) ?? ""}
               canChooseAccess={canChooseAshtrayAccess} permissions={permissionValue} permissionLabels={permissionLabels}
               canApprove={canApproveAshtray} approveAgain={implementationTurn?.status === "completed"}
               onStop={stopResponse} onApprove={approveAshtrayDraft} onChangeComments={setApprovalComment}
-              onChangePermissions={choosePermissions} />
+              onChangePermissions={choosePermissions}
+              ciOptions={ci.options} ciError={ci.error} ciLoading={ci.loading} />
           </div>}
         </div>}
 
