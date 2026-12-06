@@ -327,8 +327,8 @@ test("retries saving the recovered Ashtray result without another model turn", a
   }, { ashtray });
 });
 
-test("implements a recovered Ashtray draft in a new chat scoped to the selected project", async () => {
-  const original = "ashtray disconnect after save\n\n  Preserve this formatting.\n";
+test("implements a recovered Ashtray draft in the original project chat with its saved settings", async () => {
+  const original = "ashtray disconnect after save with full access\n\n  Preserve this formatting.\n";
   const plan: AshtrayDraft = {
     name: "fixture",
     systems: ["cli", "store"],
@@ -337,33 +337,63 @@ test("implements a recovered Ashtray draft in a new chat scoped to the selected 
       text: "Save the selected mode.", references: "cli.ts\nstore.ts" }],
   };
   const ashtray = ashtrayStorage(async () => plan);
-  await withService(async (service, _events, finishSignIn, home) => {
+  await withService(async (service, events, finishSignIn, home) => {
     await signIn(service, finishSignIn);
     const directory = join(home, "implementation");
     await mkdir(directory);
     const project = await service.addProjectFolder(directory);
 
-    const { threadId } = await service.send({ type: "ashtray", model: "test-other", text: "ashtray interrupted" });
+    const { threadId } = await service.send({ type: "ashtray", projectId: project.id, text: "ashtray interrupted" });
     await waitForPhase(service, "running");
     await service.stop();
     await waitForPhase(service, "interrupted");
-    await expect(service.approveAshtrayDraft({ threadId, projectId: project.id })).rejects.toThrow();
-    await expect(service.send({ threadId, text: original })).rejects.toThrow();
+    await expect(service.approveAshtrayDraft({ threadId })).rejects.toThrow("no saved Ashtray draft");
+    await expect(service.send({
+      threadId, text: original, model: "test-other", effort: "ultra", permissions: "full-access",
+    })).rejects.toThrow();
     expect((await service.reconnect()).generation?.ashtray?.draft).toEqual(plan);
     const source = await service.readChat({ threadId });
     expect(source.data.flatMap(turn => turn.messages.map(message => message.text)))
       .toEqual(["ashtray interrupted", original]);
 
-    const implementation = await service.approveAshtrayDraft({ threadId, projectId: project.id });
-    expect(implementation.threadId).not.toBe(threadId);
+    const beforeApproval = events.length;
+    expect(await service.approveAshtrayDraft({ threadId })).toEqual({ threadId });
     await waitForPhase(service, "completed");
-    const chat = await service.readChat(implementation);
-    expect(chat.chat).toMatchObject({ projectId: project.id, model: "test-default" });
-    expect(chat.ashtray).toBeUndefined();
-    expect(chat.data.flatMap(turn => turn.messages.map(message => message.text))).toEqual([
+    const updates = events.slice(beforeApproval).flatMap(event =>
+      event.type === "state" && event.state.generation ? [event.state.generation] : []);
+    expect(updates).toContainEqual(expect.objectContaining({
+      threadId, phase: "running",
+      messages: expect.arrayContaining([
+        expect.objectContaining({ kind: "assistant", text: "Checking the proposed changes." }),
+        expect.objectContaining({ kind: "activity", text: "Command (in progress): pwd" }),
+      ]),
+    }));
+    expect(updates.every(update => update.threadId === threadId && !update.approvals?.length)).toBe(true);
+
+    const saved = JSON.parse(await readFile(join(home, "fake-server.json"), "utf8"));
+    expect(saved.threads[threadId].turns.at(-1).items[0].content[0].text).toBe(
       `Implement the approved Ashtray draft.\n\n## Original request\n\n${original}\n\n## Approved Ashtray draft\n\n${JSON.stringify(plan, null, 2)}`,
-      "Final 🟢",
-    ]);
-    expect(await service.readChat({ threadId })).toEqual(source);
+    );
+    await service.close();
+    const reopened = new CodexService({
+      binary: join(home, "fake-codex.ts"), codexHome: home, cwd: home, ashtray, openSignInUrl: () => {},
+    }, () => {});
+    try {
+      expect((await reopened.getState()).generation).toBeNull();
+      const chat = await reopened.readChat({ threadId });
+      expect(chat.chat).toMatchObject({
+        id: threadId, type: "ashtray", projectId: project.id, model: "test-other", reasoningEffort: "ultra",
+      });
+      expect(chat.ashtray?.draft).toEqual(plan);
+      const log = chat.data.flatMap(turn => turn.messages);
+      expect(log.map(message => message.text)).toEqual([
+        original, "Approved Ashtray draft.", "Checking the proposed changes.", "Command (completed): pwd", "Final 🟢",
+      ]);
+      expect(log.filter(message => message.kind === "activity")).toHaveLength(1);
+      await expect(reopened.approveAshtrayDraft({ threadId })).rejects.toThrow("completed implementation run");
+      expect((await reopened.listChats({ archived: false })).data.map(chat => chat.id)).toEqual([threadId]);
+    } finally {
+      await reopened.close();
+    }
   }, { ashtray });
 });

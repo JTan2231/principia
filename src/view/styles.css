@@ -705,6 +705,12 @@ kbd {
   .generation-dot { animation: none; }
 }
 
+.ashtray-stage {
+  --ashtray-inset: clamp(14px, 3vw, 34px);
+  display: flex;
+  flex-direction: column;
+}
+
 .ashtray-draft, .ashtray-layer-panel:not([hidden]) {
   display: flex;
   flex: 1;
@@ -713,7 +719,34 @@ kbd {
   min-width: 0;
 }
 
-.ashtray-draft { padding: clamp(14px, 3vw, 34px); }
+.ashtray-draft {
+  flex: 0 1 auto;
+  max-height: 60%;
+  padding: var(--ashtray-inset);
+}
+
+.ashtray-log-heading {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-inline: var(--ashtray-inset);
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.ashtray-log-heading h2 { font-size: 14px; }
+.ashtray-stage .transcript { flex: 1; }
+.ashtray-stage .transcript-content { width: auto; margin-inline: var(--ashtray-inset); padding-top: 12px; }
+.message-activity {
+  padding-left: 42px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 .ashtray-draft-heading {
   display: flex;
@@ -732,7 +765,6 @@ kbd {
   overflow-wrap: anywhere;
 }
 .ashtray-draft-heading p { margin-top: 4px; color: var(--muted); font-size: 12px; }
-.ashtray-draft-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 
 .ashtray-tabs {
   display: flex;

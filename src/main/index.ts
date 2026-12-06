@@ -144,7 +144,6 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
       },
       approveAshtrayDraft: (params) => {
         validateThread(params);
-        if (params.projectId !== undefined) text(params.projectId, "project ID", 128);
         return codex().approveAshtrayDraft(params);
       },
       retryAshtraySave: (params) => {

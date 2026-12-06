@@ -18,6 +18,8 @@ export type AshtrayChat = {
   draft: AshtrayDraft | null;
   error?: string;
   clientId?: string;
+  permissions?: PermissionMode;
+  implementationClientIds?: string[];
   canRetrySave?: boolean;
 };
 
@@ -45,7 +47,7 @@ export type ModelOption = {
 
 export type Message = {
   id: string;
-  kind: "user" | "assistant";
+  kind: "user" | "assistant" | "activity";
   text: string;
   clientId?: string;
 };
@@ -105,7 +107,7 @@ export type AppRequests = {
     type?: ChatType;
   }, { threadId: string }>;
   respondToApproval: Request<{ id: string; decision: "accept" | "decline" }, void>;
-  approveAshtrayDraft: Request<{ threadId: string; projectId?: string }, { threadId: string }>;
+  approveAshtrayDraft: Request<{ threadId: string }, { threadId: string }>;
   retryAshtraySave: Request<{ threadId: string }, void>;
   stop: Request<undefined, void>;
   renameChat: Request<{ threadId: string; name: string }, void>;

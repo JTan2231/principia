@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import type { CollaborationMode } from "./generated/CollaborationMode";
 import type { InitializeParams } from "./generated/InitializeParams";
 import type { InitializeResponse } from "./generated/InitializeResponse";
 import type { RequestId } from "./generated/RequestId";
@@ -75,7 +76,7 @@ type Methods = {
   "thread/delete": [ThreadDeleteParams, ThreadDeleteResponse];
   "thread/fork": [ThreadForkParams, ThreadForkResponse];
   "thread/revert": [ThreadRevertParams, ThreadRevertResponse];
-  "turn/start": [TurnStartParams, TurnStartResponse];
+  "turn/start": [TurnStartParams & { collaborationMode?: CollaborationMode }, TurnStartResponse];
   "turn/interrupt": [TurnInterruptParams, TurnInterruptResponse];
 };
 

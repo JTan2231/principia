@@ -15,8 +15,15 @@ import type {
   ProjectFolder,
 } from "../shared/rpc";
 import type { AshtrayDraft } from "../shared/ashtray";
-import { AshtrayOutputError, ashtrayDeveloperInstructions, ashtrayOutputSchema, saveAshtrayDraft } from "./ashtray";
+import {
+  AshtrayOutputError,
+  ashtrayDeveloperInstructions,
+  ashtrayImplementationInstructions,
+  ashtrayOutputSchema,
+  saveAshtrayDraft,
+} from "./ashtray";
 import type { ApplyPatchApprovalResponse } from "./generated/ApplyPatchApprovalResponse";
+import type { CollaborationMode } from "./generated/CollaborationMode";
 import type { AgentMessageDeltaNotification } from "./generated/v2/AgentMessageDeltaNotification";
 import type { CommandExecutionRequestApprovalResponse } from "./generated/v2/CommandExecutionRequestApprovalResponse";
 import type { FileChangeRequestApprovalResponse } from "./generated/v2/FileChangeRequestApprovalResponse";
@@ -60,6 +67,7 @@ type Submission = {
 };
 
 const PAGE_SIZE = 25;
+const ASHTRAY_APPROVAL_LABEL = "Approved Ashtray draft.";
 const HISTORY_NOTIFICATIONS = new Set([
   "thread/name/updated",
   "thread/archived",
@@ -111,7 +119,7 @@ function verifyProjectCwd(actual: string, folder: ProjectFolder): void {
   }
 }
 
-function displayMessage(item: ThreadItem): Message | undefined {
+function displayMessage(item: ThreadItem, implementing = false): Message | undefined {
   if (item.type === "agentMessage") {
     return { id: item.id, kind: "assistant", text: item.text };
   }
@@ -119,17 +127,30 @@ function displayMessage(item: ThreadItem): Message | undefined {
     return {
       id: item.id,
       kind: "user",
-      text: item.content.flatMap((content) => content.type === "text" ? [content.text] : []).join("\n"),
+      text: implementing ? ASHTRAY_APPROVAL_LABEL :
+        item.content.flatMap((content) => content.type === "text" ? [content.text] : []).join("\n"),
       ...(item.clientId ? { clientId: item.clientId } : {}),
     };
   }
+  if (implementing && item.type === "commandExecution") {
+    return { id: item.id, kind: "activity", text: `Command (${activityStatus(item.status)}): ${item.command}` };
+  }
+  if (implementing && item.type === "fileChange") {
+    const paths = item.changes.map(change => change.path).join("\n");
+    return { id: item.id, kind: "activity", text: `File changes (${activityStatus(item.status)})\n${paths}` };
+  }
 }
 
-function displayTurn(turn: Turn, ashtray = false): ChatTurn {
+function activityStatus(status: "inProgress" | "completed" | "failed" | "declined") {
+  return status === "inProgress" ? "in progress" : status;
+}
+
+function displayTurn(turn: Turn, ashtray?: AshtrayChat | null): ChatTurn {
+  const implementing = ashtray?.implementationClientIds?.some(clientId => matchesClient(turn, clientId));
   const messages: Message[] = [];
   for (const item of turn.items) {
-    if (ashtray && item.type === "agentMessage") continue;
-    const message = displayMessage(item);
+    if (ashtray && !implementing && item.type === "agentMessage") continue;
+    const message = displayMessage(item, implementing);
     if (message) messages.push(message);
   }
   return { id: turn.id, status: turn.status, messages };
@@ -338,7 +359,7 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
     }
     return {
       chat: summarize(thread, Boolean(ashtray)),
-      data: [...data].reverse().map((turn) => displayTurn(turn, Boolean(ashtray))),
+      data: [...data].reverse().map((turn) => displayTurn(turn, ashtray)),
       nextCursor,
       ...(ashtray ? { ashtray } : {}),
     };
@@ -348,11 +369,21 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
     return this.mutate(() => this.sendMessage(params));
   }
 
-  async approveAshtrayDraft({ threadId, projectId }: Params<"approveAshtrayDraft">) {
+  async approveAshtrayDraft({ threadId }: Params<"approveAshtrayDraft">) {
     return this.mutate(async () => {
+      if (this.state.account !== "signedIn") throw new Error("Sign in before approving the draft.");
       const ashtray = await this.options.ashtray?.read(threadId);
       if (!ashtray?.draft || !ashtray.clientId) throw new Error("This chat has no saved Ashtray draft to approve.");
-      const turn = await this.completedDraftTurn(threadId, ashtray.clientId);
+      const latest = ashtray.implementationClientIds?.at(-1);
+      if (latest) {
+        const previous = await this.findClientTurn(threadId, latest);
+        if (previous?.status === "completed") throw new Error("This draft already has a completed implementation run.");
+        if (previous?.status === "inProgress") throw new Error("This Ashtray draft is already being implemented.");
+      }
+      const [{ thread }, turn] = await Promise.all([
+        this.transport.request("thread/read", { threadId }),
+        this.completedDraftTurn(threadId, ashtray.clientId),
+      ]);
       const request = turn?.items.find(item => item.type === "userMessage" && item.clientId === ashtray.clientId);
       const original = request && displayMessage(request)?.text;
       if (!original?.trim()) throw new Error("Could not find the original Ashtray request.");
@@ -364,7 +395,11 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
         "## Approved Ashtray draft",
         JSON.stringify(ashtray.draft, null, 2),
       ].join("\n\n");
-      return this.sendMessage({ projectId, text, permissions: "ask" });
+      return this.submitTurn({
+        threadId, projectId: thread.projectId ?? undefined, text,
+        model: thread.model ?? undefined, effort: thread.reasoningEffort ?? undefined,
+        permissions: ashtray.permissions,
+      }, ashtray);
     });
   }
 
@@ -392,10 +427,23 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
     let assignment: string | null | undefined = projectId;
     if (fresh) assignment = fresh.chat.projectId;
     else if (threadId) assignment = (await this.transport.request("thread/read", { threadId })).thread.projectId;
-    const folder = assignment ? await this.requireProjectFolder(assignment) : undefined;
+    return this.submitTurn({
+      threadId, projectId: assignment ?? undefined, text, model, effort, permissions,
+    }, drafting ? { draft: null } : undefined);
+  }
+
+  private async submitTurn(
+    { threadId, projectId, text, model, effort, permissions = "read-only" }: Params<"send">,
+    ashtray?: AshtrayChat,
+  ) {
+    const folder = projectId ? await this.requireProjectFolder(projectId) : undefined;
     const cwd = folder?.path ?? this.options.cwd;
     const clientId = crypto.randomUUID();
-    const ashtray: AshtrayChat | undefined = drafting ? { draft: null, clientId } : undefined;
+    const implementing = Boolean(ashtray?.draft);
+    const drafting = Boolean(ashtray && !implementing);
+    const attempt: AshtrayChat | undefined = ashtray?.draft
+      ? { ...ashtray, implementationClientIds: [...(ashtray.implementationClientIds ?? []), clientId] }
+      : drafting ? { draft: null, clientId, permissions } : undefined;
     const ask = permissions === "ask";
     const sandboxPolicy: SandboxPolicy = permissions === "full-access" ? { type: "dangerFullAccess" }
       : ask ? {
@@ -414,14 +462,16 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
       threadId: threadId ?? null,
       turnId: null,
       phase: "sending",
-      messages: [{ id: clientId, clientId, kind: "user", text }],
+      messages: [{ id: clientId, clientId, kind: "user", text: implementing ? ASHTRAY_APPROVAL_LABEL : text }],
       error: null,
-      ...(ashtray ? { ashtray } : {}),
+      ...(attempt ? { ashtray: attempt } : {}),
     } });
 
     try {
       const turnModel = threadId ? model : undefined;
+      let collaborationMode: CollaborationMode | undefined;
       if (threadId) {
+        const fresh = this.fresh.get(threadId);
         const current = fresh ?? await this.resumeIdle(threadId, cwd, drafting);
         if ((current.chat.projectId ?? null) !== (folder?.id ?? null)) {
           throw new Error("This chat’s project changed. Reopen the chat and try again.");
@@ -430,12 +480,22 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
         else if (fresh && current.cwd !== cwd && current.cwd !== await realpath(cwd)) {
           throw new Error("Codex could not use the default working directory. Start a new chat to try again.");
         }
+        if (implementing) {
+          const effectiveModel = model ?? current.chat.model;
+          if (!effectiveModel) throw new Error("Codex could not determine the draft's model.");
+          // Resume leaves historical developer instructions in the conversation.
+          collaborationMode = { mode: "default", settings: {
+            model: effectiveModel,
+            reasoning_effort: effort ?? current.chat.reasoningEffort,
+            developer_instructions: ashtrayImplementationInstructions,
+          } };
+        }
       } else {
         threadId = await this.startEmpty(model, drafting, folder);
         this.patchGeneration({ threadId });
       }
-      if (ashtray) await this.options.ashtray!.write(threadId, ashtray);
       if (folder) await this.checkProjectPath(folder.path);
+      if (attempt) await this.options.ashtray!.write(threadId, attempt);
       if (this.state.generation?.phase === "stopping") {
         this.patchGeneration({ phase: "interrupted" });
         this.submission = null;
@@ -443,8 +503,9 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
       }
       const { turn } = await this.transport.request("turn/start", {
         threadId,
-        model: turnModel,
-        effort,
+        model: collaborationMode ? undefined : turnModel,
+        effort: collaborationMode ? undefined : effort,
+        collaborationMode,
         sandboxPolicy,
         approvalPolicy: ask ? "on-request" : "never",
         approvalsReviewer: ask ? "user" : undefined,
@@ -615,8 +676,15 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
     try {
       const { data } = await this.listTurns(threadId);
       const turn = data.find((current) => current.id === turnId || (clientId && matchesClient(current, clientId)));
-      if (turn && turn.status !== "inProgress" && this.state.generation === generation) {
+      if (this.state.generation !== generation) return;
+      if (turn && turn.status !== "inProgress") {
         await this.handleTurn(threadId, turn);
+      } else if (!turn && generation.ashtray?.draft) {
+        this.submission = null;
+        this.patchGeneration({
+          phase: "failed",
+          error: "No implementation turn was found in this chat. Check the log before approving again.",
+        });
       }
     } catch {
       // An unmaterialized thread can disappear after a process exits.
@@ -668,17 +736,17 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
     return thread.id;
   }
 
-  private async resumeIdle(threadId: string, cwd: string | undefined, ashtray = false): Promise<FreshChat> {
-    const { thread, cwd: effectiveCwd } = await this.transport.request("thread/resume", {
+  private async resumeIdle(threadId: string, cwd: string | undefined, drafting = false): Promise<FreshChat> {
+    const { thread, cwd: effectiveCwd, model, reasoningEffort } = await this.transport.request("thread/resume", {
       threadId,
       cwd,
       excludeTurns: true,
       sandbox: "read-only",
       approvalPolicy: "never",
-      developerInstructions: ashtray ? ashtrayDeveloperInstructions : undefined,
+      developerInstructions: drafting ? ashtrayDeveloperInstructions : undefined,
     });
     if (thread.status.type === "active") throw new Error("This chat already has an active turn.");
-    return { chat: summarize(thread, ashtray), cwd: effectiveCwd };
+    return { chat: { ...summarize(thread), model, reasoningEffort }, cwd: effectiveCwd };
   }
 
   private async listTurns(threadId: string, cursor?: string) {
@@ -688,8 +756,22 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
   }
 
   private async completedDraftTurn(threadId: string, clientId: string): Promise<Turn | undefined> {
-    const { data } = await this.listTurns(threadId);
-    return data.find((turn) => turn.status === "completed" && matchesClient(turn, clientId));
+    const turn = await this.findClientTurn(threadId, clientId);
+    return turn?.status === "completed" ? turn : undefined;
+  }
+
+  private async findClientTurn(threadId: string, clientId: string): Promise<Turn | undefined> {
+    const visited = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const { data, nextCursor } = await this.listTurns(threadId, cursor);
+      const turn = data.find(candidate => matchesClient(candidate, clientId));
+      if (turn) return turn;
+      if (!nextCursor) return;
+      if (visited.has(nextCursor)) throw new Error("Codex repeated a history cursor.");
+      visited.add(nextCursor);
+      cursor = nextCursor;
+    } while (cursor);
   }
 
   private async previousTurn(threadId: string, beforeTurnId: string): Promise<Turn | undefined> {
@@ -830,7 +912,7 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
         if (method === "item/completed") this.submission.draftItems.set(item.id, item);
         return;
       }
-      const displayed = displayMessage(item);
+      const displayed = displayMessage(item, Boolean(this.state.generation?.ashtray?.draft));
       if (displayed && this.state.generation) {
         const previous = this.state.generation.messages.find((current) => current.id === displayed.id);
         if (method === "item/started" && previous) return;
@@ -890,7 +972,7 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
         continue;
       }
       if (!terminal && submission.completedItems.has(item.id)) continue;
-      const message = displayMessage(item);
+      const message = displayMessage(item, Boolean(generation.ashtray?.draft));
       if (message) messages = upsert(messages, message);
     }
     if (terminal) {
@@ -925,7 +1007,7 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
     if (pending) return pending;
     const storage = this.options.ashtray!;
     const save = (async () => {
-      const result = { draft: null, clientId: attempt.clientId };
+      const result = { draft: null, clientId: attempt.clientId, permissions: attempt.permissions };
       try {
         const current = await storage.read(threadId);
         if (!current || current.clientId !== attempt.clientId || current.draft || (current.error && !retry)) {

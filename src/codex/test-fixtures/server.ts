@@ -190,8 +190,9 @@ lines.on("line", (line) => {
       reply({ thread });
       break;
     case "thread/resume":
-      if (Boolean(thread.drafting) !== Boolean(params.developerInstructions?.includes("Ashtray"))) process.exit(7);
-      reply({ thread, cwd: params.cwd ?? codexHome });
+      reply({
+        thread, cwd: params.cwd ?? codexHome, model: thread.model, reasoningEffort: thread.reasoningEffort ?? null,
+      });
       break;
     case "thread/turns/list": {
       const cursor = Number(params.cursor ?? 0);
@@ -229,42 +230,48 @@ lines.on("line", (line) => {
       break;
     case "turn/start": {
       const text: string = params.input[0].text;
+      const disconnectDraft = text.startsWith("ashtray disconnect after save");
+      const fullAccessDraft = text.startsWith("ashtray disconnect after save with full access");
+      const implementation = text.startsWith("Implement the approved Ashtray draft.");
       const project = state.projects.find(candidate => candidate.id === thread.projectId);
       const expectedCwd = project?.roots[0]?.path ?? codexHome;
       if (thread.cwd !== expectedCwd || params.cwd !== undefined) {
         reject("Unexpected working directory in turn/start");
         break;
       }
-      if (params.effort !== expectedEfforts.get(text)) {
+      const expectedEffort = fullAccessDraft ? "ultra" : expectedEfforts.get(text);
+      const settings = params.collaborationMode?.settings;
+      if (implementation
+        ? params.collaborationMode?.mode !== "default" || settings?.reasoning_effort !== "ultra" ||
+          settings.model !== "test-other" || !settings.developer_instructions?.includes("Implement the approved Ashtray draft")
+        : params.effort !== expectedEffort) {
         write({ id, error: { code: -32602, message: "Unexpected reasoning effort in turn/start" } });
         break;
       }
       const review = text === "review changes";
-      const implementation = text.startsWith("Implement the approved Ashtray draft.");
-      const ask = review || implementation || text === "work in project";
+      const ask = review || text === "work in project";
       const sandbox = params.sandboxPolicy;
-      const sandboxMatches = text === "use full access"
+      const sandboxMatches = text === "use full access" || fullAccessDraft || implementation
         ? sandbox?.type === "dangerFullAccess"
         : ask
           ? sandbox?.type === "workspaceWrite" && sandbox.writableRoots.length === 1 &&
             sandbox.writableRoots[0] === expectedCwd && sandbox.networkAccess === false
           : sandbox?.type === "readOnly" && sandbox.networkAccess === false;
       if (!sandboxMatches || params.approvalPolicy !== (ask ? "on-request" : "never") ||
-          (ask && params.approvalsReviewer !== "user")) {
+          params.approvalsReviewer !== (ask ? "user" : undefined)) {
         write({ id, error: { code: -32602, message: "Unexpected permissions in turn/start" } });
         break;
       }
-      const disconnectDraft = text.startsWith("ashtray disconnect after save");
       const drafting = text === "ashtray fixture" || text === "ashtray interrupted" || disconnectDraft;
       const schema = params.outputSchema;
-      if (Boolean(thread.drafting) !== drafting || (drafting
+      if ((drafting || implementation) !== Boolean(thread.drafting) || (drafting
         ? schema?.type !== "object" || schema?.additionalProperties !== false
         : schema !== undefined)) {
         write({ id, error: { code: -32602, message: "Unexpected Ashtray output schema" } });
         break;
       }
-      thread.model = params.model ?? thread.model;
-      thread.reasoningEffort = params.effort ?? thread.reasoningEffort;
+      thread.model = settings?.model ?? params.model ?? thread.model;
+      thread.reasoningEffort = settings?.reasoning_effort ?? params.effort ?? thread.reasoningEffort;
       const user: Item = { id: crypto.randomUUID(), type: "userMessage", clientId: params.clientUserMessageId, content: params.input };
       const assistant: Item = drafting ? {
         id: crypto.randomUUID(), type: "agentMessage", phase: "final_answer",
@@ -282,6 +289,18 @@ lines.on("line", (line) => {
       }
       notify("turn/started", { threadId, turn: { ...turn, items: [] } });
       notify("item/completed", { threadId, turnId: turn.id, item: user });
+      if (implementation) {
+        const commentary: Item = {
+          id: crypto.randomUUID(), type: "agentMessage", phase: "commentary", text: "Checking the proposed changes.",
+        };
+        turn.items.push(commentary);
+        notify("item/completed", { threadId, turnId: turn.id, item: commentary });
+        const command = { id: crypto.randomUUID(), type: "commandExecution", command: "pwd", cwd: expectedCwd };
+        notify("item/started", { threadId, turnId: turn.id, item: { ...command, status: "inProgress" } });
+        const completed = { ...command, status: "completed", exitCode: 0 };
+        turn.items.push(completed);
+        notify("item/completed", { threadId, turnId: turn.id, item: completed });
+      }
       if (text === "keep running" || text === "ashtray interrupted") {
         thread.status.type = "active";
         reply({ turn });
@@ -332,6 +351,7 @@ lines.on("line", (line) => {
         notify("item/completed", { threadId, turnId: turn.id, item: commentary });
       }
       turn.status = "completed";
+      if (implementation) save();
       notify("turn/completed", { threadId, turn: drafting ? { ...turn, items: [] } : turn });
       reply({ turn: { ...turn, items: [], status: "inProgress" } });
       break;

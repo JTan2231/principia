@@ -11,11 +11,15 @@ const nameSchema = { type: "string", pattern: namePattern };
 const nameRegex = new RegExp(namePattern);
 const lineControl = /[\p{Cc}\u2028\u2029]/u;
 
-export const ashtrayDeveloperInstructions = `Put the complete Ashtray proposal for the user's request in the final response.
+export const ashtrayDeveloperInstructions = `When drafting with the Ashtray proposal schema, put the complete proposal for the user's request in the final response.
 Choose a short, descriptive draft name. Use one or more layers to group related changes.
 Each change must use systems and a layer declared in the draft. Repeat the system for a change within one system.
 Give each change a concrete, single-line objective. Put relevant file paths or interface locations on separate lines in references.
-Use an empty string if there are no references.`;
+Use an empty string if there are no references.
+When the user approves the saved Ashtray draft for implementation, implement it with the available access and report progress and results in plain language.`;
+
+export const ashtrayImplementationInstructions =
+  "The drafting instructions apply to the earlier proposal. Implement the approved Ashtray draft with the available access and report progress and results in plain language.";
 
 export const ashtrayOutputSchema: JsonValue = {
   type: "object",

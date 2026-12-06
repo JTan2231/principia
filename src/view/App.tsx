@@ -317,7 +317,13 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const isTranscript = !isNewChat && !isArchiveLanding;
   const canCompose = ready && signedIn && !selected?.archived && !isArchiveLanding &&
     !ashtrayDraft && !ashtray?.canRetrySave;
-  const canApproveAshtray = ready && signedIn && !busy && !generating;
+  const implementationId = ashtray?.implementationClientIds?.at(-1);
+  const implementationTurn = implementationId
+    ? turns.find(turn => turn.messages.some(message => message.clientId === implementationId))
+    : undefined;
+  const implementationComplete = implementationTurn?.status === "completed";
+  const canApproveAshtray = ready && signedIn && !busy && !generating &&
+    live?.phase !== "unknown" && implementationTurn?.status !== "inProgress" && !implementationComplete;
   const unreachableChat = live?.phase === "unknown" && Boolean(selectedId && chat.error);
   const draft = drafts[draftKey] ?? "";
   const models = Array.isArray(modelCatalog) ? modelCatalog : [];
@@ -432,31 +438,13 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     });
   }
 
-  function approveAshtrayDraft(event: FormEvent<HTMLFormElement>, sourceId: string) {
-    event.preventDefault();
+  function approveAshtrayDraft(threadId: string) {
     if (!canApproveAshtray) return;
-    const projectId = new FormData(event.currentTarget).get("projectId")?.toString() || undefined;
-    const previousId = generationId(generation);
+    scrollToBottom.current = true;
+    setFollowing(true);
     void run(async () => {
-      function openImplementation(threadId: string) {
-        setOptions(threadId, { permissions: "ask" });
-        if (currentSelection.current === sourceId) {
-          selectChat({ id: threadId, archived: false, projectId });
-        }
-      }
-
-      try {
-        const { threadId } = await bridge.approveAshtrayDraft({ threadId: sourceId, projectId });
-        openImplementation(threadId);
-        refresh();
-      } catch (error) {
-        const state = await bridge.getState().catch(() => undefined);
-        const outcome = state?.generation;
-        if (outcome?.phase === "unknown" && outcome.threadId && generationId(outcome) !== previousId) {
-          openImplementation(outcome.threadId);
-        }
-        throw error;
-      }
+      await bridge.approveAshtrayDraft({ threadId });
+      refresh();
     });
   }
 
@@ -612,6 +600,12 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     } finally {
       setStopping(false);
     }
+  }
+
+  function jumpToLatest() {
+    scrollToBottom.current = true;
+    setFollowing(true);
+    if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
   }
 
   function loadOlder() {
@@ -814,18 +808,21 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         </div>
       </section>}
 
-      {ashtrayDraft && <AshtrayDraftView key={selectedId} draft={ashtrayDraft}
-        actions={selectedId && !selected?.archived ? <form className="ashtray-draft-actions"
-          onSubmit={event => approveAshtrayDraft(event, selectedId)}>
-          {folders.length > 0 && <select name="projectId" className="composer-picker" aria-label="Implementation project folder"
-            disabled={!canApproveAshtray}>
-            <option value="">Default workspace</option>
-            {folders.map(folder => <option key={folder.id} value={folder.id} title={folder.path}>{folder.name}</option>)}
-          </select>}
-          <button type="submit" className="primary-button" disabled={!canApproveAshtray}
-            title="Implement the approved Ashtray draft in a new chat">Approve</button>
-        </form> : undefined} />}
-      {!ashtrayDraft && <div className={`chat-stage${isNewChat || isArchiveLanding ? " start-stage" : ""}`}>
+      <div className={`chat-stage${ashtrayDraft ? " ashtray-stage" : isNewChat || isArchiveLanding ? " start-stage" : ""}`}>
+        {ashtrayDraft && <>
+          <AshtrayDraftView key={selectedId} draft={ashtrayDraft}
+            actions={selectedId && !selected?.archived && !implementationComplete ? (
+              live && generating && !saving
+                ? <button type="button" className="secondary-button" disabled={live.phase === "stopping" || stopping}
+                  onClick={() => void stopResponse()}>{live.phase === "stopping" ? "Stopping…" : "Stop response"}</button>
+                : <button type="button" className="primary-button" disabled={!canApproveAshtray}
+                  onClick={() => approveAshtrayDraft(selectedId)}>Approve</button>
+            ) : undefined} />
+          <div className="ashtray-log-heading">
+            <h2 id="ashtray-log-title">Chat log</h2>
+            {!following && <button className="text-button" type="button" onClick={jumpToLatest}>Jump to latest</button>}
+          </div>
+        </>}
         {isNewChat && <section className="welcome" aria-labelledby="welcome-title">
           <span className="welcome-mark"><Icon name={isAshtray ? "matrix" : "brand"} size={32} /></span>
           <h1 id="welcome-title">{isAshtray ? "Draft system changes" : "Start a conversation"}</h1>
@@ -836,7 +833,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
           <p>{chats.length ? "Select a chat from history." : "Archived chats appear here."}</p>
         </section>}
 
-        {isTranscript && <div className="transcript" ref={transcript} aria-label="Chat messages" onScroll={() => {
+        {(isTranscript || ashtrayDraft) && <div className="transcript" ref={transcript}
+          role={ashtrayDraft ? "region" : undefined} aria-labelledby={ashtrayDraft ? "ashtray-log-title" : undefined}
+          aria-label={ashtrayDraft ? undefined : "Chat messages"} tabIndex={ashtrayDraft ? 0 : undefined} onScroll={() => {
           const el = transcript.current;
           if (!el) return;
           scrollToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 72;
@@ -852,7 +851,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               <button className="text-button" type="button" onClick={() => void chat.load()}>Retry</button>
             </div>}
             {!chat.busy && !chat.error && selected && !turns.length && <p className="transcript-state">
-              {selected.archived ? "There are no messages in this chat." : "Send a message to continue this chat."}
+              {selected.archived || ashtrayDraft ? "There are no messages in this chat." : "Send a message to continue this chat."}
             </p>}
             {turns.map((turn) => {
               const canChangeTurn = !isAshtray && selected && savedChat && !selected.archived && ready &&
@@ -861,8 +860,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               const editable = canChangeTurn && canCompose;
               const hasResponse = turn.messages.some(message => message.kind === "assistant");
               return <article className="turn" key={turn.id} aria-label="Conversation turn">
-                {turn.messages.filter(message => !isAshtray || message.kind === "user").map(message => message.kind === "user"
-                  ? <div key={message.id} className="message message-user">
+                {turn.messages.map(message => message.kind === "activity"
+                  ? <p key={message.id} className="message message-activity">{message.text}</p>
+                  : message.kind === "user" ? <div key={message.id} className="message message-user">
                     <div className="user-content">
                       <div className="message-role">You</div>
                       <div className="message-text user-bubble">{message.text}</div>
@@ -900,8 +900,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               </article>;
             })}
             {live?.phase === "unknown" && <div className="generation-error" role="alert">
-              <p>Delivery is uncertain. Check saved history before you send this message again.</p>
-              {chat.error && selectedId && ready && <button type="button" className="text-button"
+              <p>{ashtrayDraft ? "Implementation status is uncertain. Check the chat log after reconnecting." :
+                "Delivery is uncertain. Check saved history before you send this message again."}</p>
+              {!ashtrayDraft && chat.error && selectedId && ready && <button type="button" className="text-button"
                 onClick={() => {
                   const key = newDraftKey(projectId);
                   setDraft(key, drafts[selectedId] ?? live.messages.find(item => item.kind === "user")?.text ?? "");
@@ -924,19 +925,17 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               <span className="generation-dot" />
               {live?.phase === "stopping" ? "Stopping…" :
                 live?.phase === "saving" ? "Saving Ashtray draft…" :
+                ashtrayDraft ? "Implementing changes…" :
                 isAshtray ? "Drafting changes…" :
                 live?.messages.some(message => message.kind === "assistant") ? "Codex is responding…" : "Waiting for Codex…"}
             </p>}
           </div>
         </div>}
 
-        {!isArchiveLanding && !selected?.archived && !ashtray?.canRetrySave &&
+        {!ashtrayDraft && !isArchiveLanding && !selected?.archived && !ashtray?.canRetrySave &&
           (!isAshtray || !selectedId || Boolean(ashtray)) && <div className="composer-area">
-          {!following && isTranscript && <button className="jump-button text-button" type="button" onClick={() => {
-            scrollToBottom.current = true;
-            setFollowing(true);
-            if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight;
-          }}>Jump to latest</button>}
+          {!following && isTranscript && <button className="jump-button text-button" type="button"
+            onClick={jumpToLatest}>Jump to latest</button>}
 
           {!canCompose && ready && app.account !== "signedIn"
             ? <div className="composer-signin">
@@ -1014,7 +1013,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               </div>
             </form>}
         </div>}
-      </div>}
+      </div>
     </main>
 
     {confirmation && <AppDialog title={dialogTitle} onCancel={closeConfirmation} busy={busy}>
