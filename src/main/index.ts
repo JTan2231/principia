@@ -198,7 +198,6 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
         if (!Utils.openExternal(url)) throw new Error("Could not open the default browser.");
       },
       listChats: (params) => {
-        if (typeof params.archived !== "boolean") throw new TypeError("Select a history list.");
         validatePage(params.cursor);
         return codex().listChats(params);
       },
@@ -287,14 +286,6 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
         validateThread(params);
         text(params.name, "chat name", 256);
         return codex().renameChat({ ...params, name: params.name.trim() });
-      },
-      archiveChat: (params) => {
-        validateThread(params);
-        return codex().archiveChat(params);
-      },
-      restoreChat: (params) => {
-        validateThread(params);
-        return codex().restoreChat(params);
       },
       deleteChat: (params) => {
         validateThread(params);

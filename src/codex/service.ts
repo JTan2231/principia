@@ -15,6 +15,7 @@ import type {
   ProjectFolder,
 } from "../shared/rpc";
 import { displayActivity, settleActivity } from "./activity";
+import { AshtrayApprovals } from "./ashtray-approvals";
 import { AshtrayRevisions } from "./ashtray-revisions";
 import {
   ashtrayApprovalPrompt,
@@ -181,6 +182,7 @@ export class CodexService implements Omit<AppBridge,
   private readonly transport: CodexTransport;
   private readonly fresh = new Map<string, FreshChat>();
   private readonly draftSaves = new Map<string, Promise<AshtrayChat>>();
+  private readonly ashtrayApprovals = new AshtrayApprovals((threadId, matches) => this.findTurn(threadId, matches));
   private readonly revisions: AshtrayRevisions;
   private readonly submissions = new Map<string, Submission>();
   private readonly mutating = new Set<string | symbol>();
@@ -195,6 +197,7 @@ export class CodexService implements Omit<AppBridge,
     this.transport = new CodexTransport(options, (message) => this.onMessage(message), (error) => {
       clearTimeout(this.managedRecoveryTimer);
       this.fresh.clear();
+      this.ashtrayApprovals.clear();
       this.loginId = null;
       const generations = { ...this.state.generations };
       for (const [clientId, submission] of this.submissions) {
@@ -339,9 +342,9 @@ export class CodexService implements Omit<AppBridge,
     });
   }
 
-  async listChats({ archived, cursor }: Params<"listChats">) {
+  async listChats({ cursor }: Params<"listChats">) {
     const { data, nextCursor } = await this.transport.request("thread/list", {
-      archived,
+      archived: false,
       cursor,
       limit: PAGE_SIZE,
       modelProviders: [],
@@ -349,15 +352,13 @@ export class CodexService implements Omit<AppBridge,
       sortKey: "updated_at",
       sortDirection: "desc",
     });
-    // oxlint-disable-next-line oxc/no-map-spread -- Keep the cached fresh chat immutable when its listed name differs.
     const listed = await Promise.all(data.filter(thread => !thread.ephemeral).map(async (thread) => {
-      const fresh = archived ? undefined : this.fresh.get(thread.id)?.chat;
+      const fresh = this.fresh.get(thread.id)?.chat;
       const ashtray = await this.options.ashtray?.read(thread.id);
       const chat = summarize(thread, Boolean(ashtray) || fresh?.type === "ashtray");
-      if (fresh && !chat.preview) return { ...fresh, name: chat.name ?? fresh.name };
-      return this.withPermissions(chat, ashtray);
+      return this.withChatMetadata(fresh && !chat.preview ? { ...fresh, name: chat.name ?? fresh.name } : chat, ashtray);
     }));
-    if (archived || cursor) return { data: listed, nextCursor };
+    if (cursor) return { data: listed, nextCursor };
     const listedIds = new Set(listed.map(chat => chat.id));
     const pending = [...this.fresh.values()].toReversed().flatMap(({ chat }) =>
       chat.preview && !listedIds.has(chat.id) ? [chat] : []);
@@ -369,7 +370,7 @@ export class CodexService implements Omit<AppBridge,
     if (fresh) {
       const ashtray = await this.options.ashtray?.read(threadId) ?? this.findGeneration(threadId)?.[1].ashtray;
       return {
-        chat: await this.withPermissions(fresh.chat, ashtray),
+        chat: await this.withChatMetadata(fresh.chat, ashtray),
         data: [],
         nextCursor: null,
         ...(ashtray ? { ashtray } : {}),
@@ -391,16 +392,17 @@ export class CodexService implements Omit<AppBridge,
       if (turn?.status === "completed") ashtray = await this.completeDraft(threadId, ashtray, finalDraftText(turn.items));
     }
     return {
-      chat: await this.withPermissions(summarize(thread, Boolean(ashtray)), ashtray),
+      chat: await this.withChatMetadata(summarize(thread, Boolean(ashtray)), ashtray),
       data: data.toReversed().map((turn) => displayTurn(turn, ashtray)),
       nextCursor,
       ...(ashtray ? { ashtray } : {}),
     };
   }
 
-  private async withPermissions(chat: ChatSummary, ashtray: AshtrayChat | null | undefined): Promise<ChatSummary> {
+  private async withChatMetadata(chat: ChatSummary, ashtray: AshtrayChat | null | undefined): Promise<ChatSummary> {
     const permissions = ashtray ? ashtray.permissions : await this.options.chatPermissions?.read(chat.id);
-    return permissions ? { ...chat, permissions } : chat;
+    const summary = permissions ? { ...chat, permissions } : chat;
+    return ashtray ? { ...summary, approved: await this.ashtrayApprovals.isApproved(chat.id, ashtray) } : summary;
   }
 
   async send(params: Params<"send">) {
@@ -581,7 +583,14 @@ export class CodexService implements Omit<AppBridge,
       if (attempt) {
         const storage = this.options.ashtray;
         if (!storage) throw new Error("Ashtray drafting is unavailable.");
-        await storage.write(threadId, attempt);
+        const stored = attempt.draft ? { ...attempt, approvedDraftName: attempt.draft.name } : attempt;
+        await storage.write(threadId, stored);
+        if (stored.draft) {
+          this.ashtrayApprovals.forget(threadId);
+          if (fresh) fresh.chat = { ...fresh.chat, approved: true };
+          this.patchGeneration(clientId, { ashtray: stored, ...(fresh ? { chat: fresh.chat } : {}) });
+          this.historyChanged(threadId);
+        }
       } else if (selectedPermissions) {
         await this.options.chatPermissions?.write(threadId, selectedPermissions);
       }
@@ -689,16 +698,20 @@ export class CodexService implements Omit<AppBridge,
     });
   }
 
-  async archiveChat({ threadId }: Params<"archiveChat">): Promise<void> {
-    await this.removeOrRestore("thread/archive", threadId);
-  }
-
-  async restoreChat({ threadId }: Params<"restoreChat">): Promise<void> {
-    await this.removeOrRestore("thread/unarchive", threadId);
-  }
-
   async deleteChat({ threadId }: Params<"deleteChat">): Promise<void> {
-    await this.removeOrRestore("thread/delete", threadId);
+    await this.mutate(threadId, async () => {
+      await this.transport.request("thread/delete", { threadId });
+      this.revisions.clear(threadId);
+      await Promise.allSettled([
+        this.options.ashtray?.remove?.(threadId),
+        this.options.chatPermissions?.remove(threadId),
+        this.options.managedCi?.remove(threadId),
+      ]);
+      this.fresh.delete(threadId);
+      this.ashtrayApprovals.forget(threadId);
+      this.removeGeneration(threadId);
+      this.historyChanged(threadId);
+    });
   }
 
   async branchChat({ threadId, beforeTurnId }: Params<"branchChat">) {
@@ -912,13 +925,17 @@ export class CodexService implements Omit<AppBridge,
     return turn?.status === "completed" ? turn : undefined;
   }
 
-  private async findClientTurn(threadId: string, clientId: string): Promise<Turn | undefined> {
+  private findClientTurn(threadId: string, clientId: string): Promise<Turn | undefined> {
+    return this.findTurn(threadId, turn => matchesClient(turn, clientId));
+  }
+
+  private async findTurn(threadId: string, matches: (turn: Turn) => boolean): Promise<Turn | undefined> {
     const visited = new Set<string>();
     let cursor: string | undefined;
     do {
       // oxlint-disable-next-line eslint/no-await-in-loop -- Each response supplies the next page cursor.
       const { data, nextCursor } = await this.listTurns(threadId, cursor);
-      const turn = data.find(candidate => matchesClient(candidate, clientId));
+      const turn = data.find(candidate => matches(candidate));
       if (turn) return turn;
       if (!nextCursor) return undefined;
       if (visited.has(nextCursor)) throw new Error("Codex repeated a history cursor.");
@@ -949,23 +966,6 @@ export class CodexService implements Omit<AppBridge,
     } while (cursor);
     if (!found) throw new Error("The selected turn is no longer in this chat.");
     return undefined;
-  }
-
-  private async removeOrRestore(method: "thread/archive" | "thread/unarchive" | "thread/delete", threadId: string) {
-    await this.mutate(threadId, async () => {
-      await this.transport.request(method, { threadId });
-      if (method === "thread/delete") {
-        this.revisions.clear(threadId);
-        await Promise.allSettled([
-          this.options.ashtray?.remove?.(threadId),
-          this.options.chatPermissions?.remove(threadId),
-          this.options.managedCi?.remove(threadId),
-        ]);
-      }
-      this.fresh.delete(threadId);
-      if (method !== "thread/unarchive") this.removeGeneration(threadId);
-      this.historyChanged(threadId);
-    });
   }
 
   private async readAccount(): Promise<"signedIn" | "signedOut"> {
@@ -1099,6 +1099,7 @@ export class CodexService implements Omit<AppBridge,
         const current = this.findGeneration(threadId);
         if (current?.[1].chat) this.patchGeneration(current[0], { chat: undefined });
       }
+      if (threadId && (method === "thread/deleted" || method === "thread/reverted")) this.ashtrayApprovals.forget(threadId);
       this.historyChanged(threadId);
     } else {
       this.handleActivityNotification(method, params);

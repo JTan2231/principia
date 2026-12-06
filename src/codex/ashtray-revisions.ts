@@ -357,7 +357,7 @@ export class AshtrayRevisions {
         }
         // The fork ID gives the revision a distinct save path and keeps retries idempotent.
         const draft = await (storage.saveDraft ? storage.saveDraft(forkId, output) : saveAshtrayDraft(forkId, output));
-        const updated = { ...current, draft };
+        const updated = { ...current, draft, approvedDraftName: null };
         await storage.write(threadId, updated);
         this.finishRevision(attempt, { phase: "completed", revisedDraft: draft });
         this.options.promote(threadId, updated);

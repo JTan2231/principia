@@ -16,8 +16,8 @@ import ManagedCiView from "./ManagedCiView";
 import { useManagedCi } from "./use-managed-ci";
 import { messageFor, useFeed } from "./feed";
 
-type IconName = "brand" | "plus" | "message" | "matrix" | "archive" | "chevron" | "more" |
-  "edit" | "trash" | "restore" | "arrow-up" | "stop" | "branch" | "revert" |
+type IconName = "brand" | "plus" | "message" | "matrix" | "chevron" | "more" |
+  "edit" | "trash" | "arrow-up" | "stop" | "branch" | "revert" |
   "regenerate" | "sidebar" | "close" | "account" | "alert" | "folder";
 
 const iconPaths: Record<IconName, ReactNode> = {
@@ -25,13 +25,11 @@ const iconPaths: Record<IconName, ReactNode> = {
   plus: <path d="M12 5v14M5 12h14"/>,
   message: <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.5-3A7.5 7.5 0 0 1 12.5 4h.5a7 7 0 0 1 7 7z"/>,
   matrix: <><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M10 4v16"/></>,
-  archive: <><rect x="4" y="4" width="16" height="4" rx="1"/><path d="M5.5 8v11h13V8M10 12h4"/></>,
   folder: <path d="M4 18V6a1 1 0 0 1 1-1h5l2 2h7a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/>,
   chevron: <path d="m9 6 6 6-6 6"/>,
   more: <><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></>,
   edit: <path d="m14.5 5.5 4 4M5 19l4.5-1 10-10a2.8 2.8 0 0 0-4-4l-10 10L5 19Z"/>,
   trash: <path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>,
-  restore: <path d="M6 9h12v11H6zM4 5h16v4H4zM9 14h6m-3-2v4"/>,
   "arrow-up": <path d="M12 19V5m-6 6 6-6 6 6"/>,
   stop: <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>,
   branch: <><circle cx="7" cy="5" r="2"/><circle cx="7" cy="19" r="2"/><circle cx="17" cy="6" r="2"/><path d="M7 7v10m10-9c0 4-4 6-10 6"/></>,
@@ -50,7 +48,7 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   </svg>;
 }
 
-type SelectedChat = { id: string; archived: boolean; summary?: ChatSummary; projectId?: string | null };
+type SelectedChat = { id: string; summary?: ChatSummary; projectId?: string | null };
 type ChatOptions = Omit<NewChatDefaults, "type">;
 type DraftSubmission = { clientId: string; projectId?: string; pending: boolean };
 type Confirmation =
@@ -72,6 +70,15 @@ const chatTypeOptions = [
   { value: "chat", label: "Chat" },
   { value: "ashtray", label: "Ashtray draft" },
 ] as const;
+const historyTypeOptions = [{ value: "all", label: "All" }, ...chatTypeOptions] as const;
+const draftApprovalOptions = [
+  { value: "all", label: "All" },
+  { value: "approved", label: "Approved" },
+  { value: "unapproved", label: "Unapproved" },
+] as const;
+type HistoryType = (typeof historyTypeOptions)[number]["value"];
+type DraftApproval = (typeof draftApprovalOptions)[number]["value"];
+const historyPageCursor = (page: Page<ChatSummary>) => page.nextCursor;
 const permissionLabels: Record<PermissionMode, string> = {
   "read-only": "Read-only",
   ask: "Ask for Approval",
@@ -95,6 +102,29 @@ function displayName(chat?: ChatSummary) {
 function ChatTitle({ chat }: { chat?: ChatSummary }) {
   const title = displayName(chat);
   return chat?.name?.trim() || !chat?.preview.trim() ? title : <MarkdownPreview text={title} />;
+}
+
+function groupHistoryChats(
+  chats: ChatSummary[],
+  foldersById: ReadonlyMap<string, ProjectFolder>,
+  historyType: HistoryType,
+  draftApproval: DraftApproval,
+) {
+  const projectChats = new Map<string, ChatSummary[]>();
+  const otherChats: ChatSummary[] = [];
+  for (const item of chats) {
+    if (historyType !== "all" && historyType !== (item.type ?? "chat")) continue;
+    if (historyType === "ashtray" && draftApproval !== "all" &&
+        (item.approved === true) !== (draftApproval === "approved")) continue;
+    if (item.projectId && foldersById.has(item.projectId)) {
+      const group = projectChats.get(item.projectId) ?? [];
+      group.push(item);
+      projectChats.set(item.projectId, group);
+    } else {
+      otherChats.push(item);
+    }
+  }
+  return { projectChats, otherChats };
 }
 
 function newDraftKey(projectId?: string | null) {
@@ -186,7 +216,8 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const [chatRevision, setChatRevision] = useState(0);
   const [projectRevision, setProjectRevision] = useState(0);
   const [lateActivity, setLateActivity] = useState<LateActivity>(() => new Map());
-  const [archived, setArchived] = useState(false);
+  const [historyType, setHistoryType] = useState<HistoryType>("all");
+  const [draftApproval, setDraftApproval] = useState<DraftApproval>("all");
   const [selected, setSelected] = useState<SelectedChat | null>(null);
   const [newChatDefaults, setNewChatDefaults] = useState<NewChatDefaults | null>(null);
   const [defaultsError, setDefaultsError] = useState<string | null>(null);
@@ -314,7 +345,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     };
   }, [showMenu]);
 
-  const readHistory = useCallback((cursor?: string) => bridge.listChats({ archived, cursor }), [archived, bridge]);
+  const readHistory = useCallback((cursor?: string) => bridge.listChats({ cursor }), [bridge]);
   const readProjects = useCallback(() => bridge.listProjects(), [bridge]);
   const selectedId = selected?.id;
   const readChat = useCallback(async (cursor?: string) => {
@@ -323,26 +354,17 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     }
     return bridge.readChat({ threadId: selectedId, cursor });
   }, [bridge, selectedId]);
-  const history = useFeed<Page<ChatSummary>>(archived ? "archived" : "current", ready, revision, readHistory);
+  const history = useFeed<Page<ChatSummary>>("history", ready, revision, readHistory, historyPageCursor);
   const projects = useFeed<ProjectFolder[]>("projects", ready, projectRevision, readProjects);
   const chat = useFeed<ChatPage>(selectedId ?? null, ready, chatRevision, readChat);
   const listedChats = new Map(history.pages.flatMap(page => page.data).map(item => [item.id, item]));
-  const pendingChats = archived ? [] : generations.flatMap(({ chat: pendingChat }) =>
+  const pendingChats = generations.flatMap(({ chat: pendingChat }) =>
     pendingChat && !listedChats.has(pendingChat.id) ? [pendingChat] : []);
   const chats = [...pendingChats, ...listedChats.values()];
   const folders = projects.pages.at(0) ?? [];
   const foldersById = new Map(folders.map(folder => [folder.id, folder]));
-  const projectChats = new Map<string, ChatSummary[]>();
-  const otherChats: ChatSummary[] = [];
-  for (const item of chats) {
-    if (!archived && item.projectId && foldersById.has(item.projectId)) {
-      const group = projectChats.get(item.projectId) ?? [];
-      group.push(item);
-      projectChats.set(item.projectId, group);
-    } else {
-      otherChats.push(item);
-    }
-  }
+  const { projectChats, otherChats } = groupHistoryChats(chats, foldersById, historyType, draftApproval);
+  const hasVisibleChats = projectChats.size > 0 || otherChats.length > 0;
   const draftGeneration = draftSubmission ? generationFor(appState, draftSubmission.clientId) ?? null : null;
   const live = selectedId ? generations.find(generation => generation.threadId === selectedId) ?? null : draftGeneration;
   const page = chat.pages.at(0);
@@ -359,7 +381,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const implementationId = ashtray?.implementationClientIds?.at(-1);
   const review = useAshtrayReview({
     bridge, revisions: appState.ashtrayRevisions, threadId: selectedId, savedDraft: page?.ashtray?.draft,
-    liveDraft: live?.ashtray?.draft, canReview: Boolean(selected && !selected.archived && !implementationId),
+    liveDraft: live?.ashtray?.draft, canReview: Boolean(selected && !implementationId),
     ready: ready && signedIn, busy: busy || generating || live?.phase === "unknown", reportError: setResponseError,
   });
   const ashtrayDraft = review.draft;
@@ -368,17 +390,16 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const newOptions = recoveredOptions ?? newChatDefaults;
   const newChatType: ChatType = newOptions?.type ?? "chat";
   const isAshtray = Boolean(ashtray) || (selected ? activeChat?.type === "ashtray" : newChatType === "ashtray");
-  const chatTitle = selected ? displayName(activeChat) : archived ? "Archived chats" : isAshtray ? "New Ashtray draft" : "New chat";
+  const chatTitle = selected ? displayName(activeChat) : isAshtray ? "New Ashtray draft" : "New chat";
   const turns = mergeTurns(chat.pages, live, lateActivity);
   const activityLabel = currentActivity({ live, generating, ashtray: isAshtray,
     implementing: Boolean(ashtrayDraft), review: review.controls });
   const historyCursor = history.pages.at(-1)?.nextCursor;
   const chatCursor = chat.pages.at(-1)?.nextCursor;
-  const isArchiveLanding = archived && !selected;
-  const isNewChat = !selected && !draftSubmission && !isArchiveLanding;
-  const isTranscript = !isNewChat && !isArchiveLanding;
-  const canCompose = ready && signedIn && selected?.archived !== true && !isArchiveLanding &&
-    !ashtrayDraft && ashtray?.canRetrySave !== true && (selected ? Boolean(activeChat) : newChatDefaults !== null);
+  const isNewChat = !selected && !draftSubmission;
+  const isTranscript = !isNewChat;
+  const canCompose = ready && signedIn && !ashtrayDraft && ashtray?.canRetrySave !== true &&
+    (selected ? Boolean(activeChat) : newChatDefaults !== null);
   const implementationTurn = implementationId
     ? turns.find(turn => turn.messages.some(message => message.clientId === implementationId))
     : undefined;
@@ -416,8 +437,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     ? options?.permissions ?? ashtray?.permissions ?? activeChat?.permissions
     : newOptions?.permissions) ?? "read-only";
   const canApproveAshtray = canChooseAshtrayAccess && permissionValue !== "read-only";
-  const ci = useManagedCi(bridge, ready, selectedId, projectId,
-    selected?.archived !== true && !implementationComplete ? ashtrayDraft?.name : undefined);
+  const ci = useManagedCi(bridge, ready, selectedId, projectId, implementationComplete ? undefined : ashtrayDraft?.name);
   const approvalGeneration = (live?.approvals?.length ?? 0) > 0 ? live :
     generations.find(generation => (generation.approvals?.length ?? 0) > 0);
   const approval = approvalGeneration?.approvals?.[0];
@@ -507,20 +527,13 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   useEffect(() => {
     const threadId = draftGeneration?.threadId;
     if (threadId && draftSubmission && currentDraftSubmission.current === draftSubmission.clientId) {
-      selectChat({ id: threadId, archived: false, summary: draftGeneration.chat, projectId: draftSubmission.projectId });
+      selectChat({ id: threadId, summary: draftGeneration.chat, projectId: draftSubmission.projectId });
     }
   }, [draftGeneration, draftSubmission, selectChat]);
 
   function newChat(folderId?: string, recovery?: NewChatDefaults) {
-    setArchived(false);
     selectChat(null, folderId, recovery);
     requestAnimationFrame(() => composer.current?.focus());
-  }
-
-  function changeHistory(value: boolean) {
-    if (archived === value) return;
-    setArchived(value);
-    selectChat(null);
   }
 
   function setDraft(key: string, text: string) {
@@ -620,7 +633,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       const result = await bridge.send({ ...params, clientId });
       if (!threadId && currentDraftSubmission.current === clientId) {
         selectChat({
-          id: result.threadId, archived: false, projectId: folderId,
+          id: result.threadId, projectId: folderId,
           summary: generationFor(latestApp.current, clientId)?.chat,
         });
       }
@@ -635,7 +648,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         if (!threadId) {
           setOptions(targetId, { model, effort, permissions });
           if (currentDraftSubmission.current === clientId) {
-            selectChat({ id: targetId, archived: false, summary: generation?.chat, projectId: folderId });
+            selectChat({ id: targetId, summary: generation?.chat, projectId: folderId });
           }
         }
         if (!generation?.error) setResponseError(targetId, message);
@@ -704,8 +717,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
             permissions: "read-only",
           };
           const result = await bridge.branchChat({ threadId: choice.chat.id, beforeTurnId: choice.turnId });
-          setArchived(false);
-          selectChat({ id: result.threadId, archived: false, projectId });
+          selectChat({ id: result.threadId, projectId });
           setOptions(result.threadId, branchOptions);
           closeConfirmation();
           void sendMessage({ threadId: result.threadId, text: dialogValue, ...branchOptions }, result.threadId);
@@ -717,20 +729,6 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       closeConfirmation();
       refresh(choice.type === "logout" ? undefined : choice.chat.id);
     }, true);
-  }
-
-  function toggleArchive() {
-    if (!selected || !ready || busy || generating) return;
-    const target = selected;
-    setShowMenu(false);
-    void run(async () => {
-      await (target.archived ? bridge.restoreChat({ threadId: target.id }) : bridge.archiveChat({ threadId: target.id }));
-      if (currentSelection.current === target.id) {
-        setArchived(!target.archived);
-        selectChat({ ...target, archived: !target.archived });
-      }
-      refresh(target.id);
-    });
   }
 
   function accountAction() {
@@ -791,8 +789,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     online ? (appState.account === "signedIn" ? "Connected" : signingIn ? "Cancel sign-in" : "Sign in with ChatGPT") : "Reconnect";
   const { dialogTitle, actionLabel } = confirmationLabels(confirmation);
   const shouldSignIn = !canCompose && ready && !signedIn;
-  const showComposer = !ashtrayDraft && !isArchiveLanding && selected?.archived !== true &&
-    ashtray?.canRetrySave !== true && (!isAshtray || !selectedId || Boolean(ashtray));
+  const showComposer = !ashtrayDraft && ashtray?.canRetrySave !== true && (!isAshtray || !selectedId || Boolean(ashtray));
   const showChatSettings = showComposer && !shouldSignIn && (Boolean(projectId) || isNewChat || canCompose);
   const textRequired = confirmation?.type === "rename" || confirmation?.type === "branch";
   const destructive = confirmation?.type === "delete" || confirmation?.type === "revert";
@@ -816,8 +813,8 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         return <li key={item.id}>
           <button type="button" aria-current={item.id === selectedId ? "true" : undefined}
             className="chat-link" title={title}
-            onClick={() => selectChat({ id: item.id, archived, summary: item })}>
-            <Icon name={item.type === "ashtray" ? "matrix" : archived ? "archive" : "message"} size={17} />
+            onClick={() => selectChat({ id: item.id, summary: item })}>
+            <Icon name={item.type === "ashtray" ? "matrix" : "message"} size={17} />
             <span className="chat-link-title"><ChatTitle chat={item} /></span>
             {ci.attention.has(item.id) && <span className="chat-ci-attention ci-attention" title="CI needs attention">
               <Icon name="alert" size={14} />
@@ -833,7 +830,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   }
 
   const renderTurn = (turn: ChatTurn) => {
-    const canChangeTurn = !isAshtray && selected !== null && savedChat && !selected.archived && ready &&
+    const canChangeTurn = !isAshtray && selected !== null && savedChat && ready &&
       !generating && !busy && turn.status !== "inProgress" && turn.id !== "starting";
     const revertible = canChangeTurn && activeChat?.historyMode === "paginated";
     const editable = canChangeTurn && canCompose;
@@ -907,14 +904,26 @@ export default function App({ bridge }: { bridge: AppBridge }) {
 
       <div className="history-heading">
         <h2>History</h2>
-        <div className="history-modes" aria-label="History filter">
-          <button type="button" aria-pressed={!archived} onClick={() => changeHistory(false)}>Recent</button>
-          <button type="button" aria-pressed={archived} onClick={() => changeHistory(true)}>Archived</button>
-        </div>
+        <fieldset className="history-filter">
+          <legend className="visually-hidden">History types</legend>
+          {historyTypeOptions.map(({ value, label }) => <label key={value}>
+            <input type="radio" name="history-type" className="visually-hidden" value={value}
+              checked={historyType === value} onChange={() => setHistoryType(value)} />
+            <span>{label}</span>
+          </label>)}
+        </fieldset>
+        {historyType === "ashtray" && <fieldset className="history-filter">
+          <legend className="visually-hidden">Draft approval</legend>
+          {draftApprovalOptions.map(({ value, label }) => <label key={value}>
+            <input type="radio" name="draft-approval-filter" className="visually-hidden" value={value}
+              checked={draftApproval === value} onChange={() => setDraftApproval(value)} />
+            <span>{label}</span>
+          </label>)}
+        </fieldset>}
       </div>
 
       <div className="history-list" aria-busy={history.busy}>
-        {!archived && <section className="projects" aria-labelledby="projects-heading" aria-busy={projects.busy}>
+        <section className="projects" aria-labelledby="projects-heading" aria-busy={projects.busy}>
           <div className="projects-heading">
             <h2 id="projects-heading">Projects</h2>
             <button type="button" className="project-add text-button" aria-label="Add project folder"
@@ -937,11 +946,12 @@ export default function App({ bridge }: { bridge: AppBridge }) {
             <p>{projects.error}</p>
             <button type="button" className="text-button" onClick={() => { void projects.load(); }}>Retry loading projects</button>
           </div>}
-        </section>}
+        </section>
         {renderChatLinks(otherChats)}
-        {history.busy && chats.length === 0 && <output className="sidebar-note loading-chats">Loading chats…</output>}
-        {ready && !history.busy && !history.error && chats.length === 0 &&
-          <p className="sidebar-note">{archived ? "No archived chats" : "No saved chats"}</p>}
+        {history.busy && !hasVisibleChats && <output className="sidebar-note loading-chats">Loading chats…</output>}
+        {ready && !history.busy && !history.error && !hasVisibleChats && <p className="sidebar-note">
+          {historyCursor ? "No matches in loaded chats" : historyType === "all" ? "No saved chats" : "No chats match the filters"}
+        </p>}
         {history.error && <div className="sidebar-note" role="alert">
           <p>{history.error}</p>
           <button type="button" className="text-button" onClick={() => { void history.load(); }}>Retry</button>
@@ -975,10 +985,8 @@ export default function App({ bridge }: { bridge: AppBridge }) {
             <Icon name="sidebar" />
           </button>
           <div className="workspace-heading">
-            {selected && <Icon name={isAshtray ? "matrix" : selected.archived ? "archive" : "message"} size={17} />}
+            {selected && <Icon name={isAshtray ? "matrix" : "message"} size={17} />}
             <span title={chatTitle}>{selected ? <ChatTitle chat={activeChat} /> : chatTitle}</span>
-            {selected?.archived === true && <small>Archived</small>}
-            {selected?.archived === true && project && <span className="archived-project" title={project.path}>{project.name}</span>}
           </div>
           {selected && savedChat && <div className="chat-actions" ref={actions}>
             <button type="button" className="icon-button" aria-label="Chat actions" aria-expanded={showMenu}
@@ -987,13 +995,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
             </button>
             {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This popover groups action buttons outside a form. */}
             {showMenu && <div className="popover" role="group" aria-label="Chat actions">
-              {!selected.archived && <button type="button"
+              <button type="button"
                 onClick={() => openConfirmation({ type: "rename", chat: selected }, activeChat?.name ?? displayName(activeChat))}>
                 <Icon name="edit" size={16} />Rename chat
-              </button>}
-              <button type="button" onClick={toggleArchive}>
-                <Icon name={selected.archived ? "restore" : "archive"} size={16} />
-                {selected.archived ? "Restore chat" : "Archive chat"}
               </button>
               <button type="button" className="destructive-action" onClick={() => openConfirmation({ type: "delete", chat: selected })}>
                 <Icon name="trash" size={16} />Delete chat
@@ -1086,21 +1090,17 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         </div>
       </section>}
 
-      <div className={`chat-stage${ashtrayDraft ? " ashtray-stage" : isNewChat || isArchiveLanding ? " start-stage" : ""}`}>
+      <div className={`chat-stage${ashtrayDraft ? " ashtray-stage" : isNewChat ? " start-stage" : ""}`}>
         {ashtrayDraft && <AshtrayDraftView key={ashtrayDraft.name} draft={ashtrayDraft}
           openLink={openChatLink} review={review.editor}>
-          <ManagedCiView runs={ci.runs} approved={Boolean(implementationId)} act={ci.act} error={ci.readError} />
+          <ManagedCiView runs={ci.runs} approved={ashtray?.approvedDraftName === undefined
+            ? activeChat?.approved === true
+            : ashtray.approvedDraftName === ashtrayDraft.name} act={ci.act} error={ci.readError} />
         </AshtrayDraftView>}
         {isNewChat && <section className="welcome" aria-labelledby="welcome-title">
           <span className="welcome-mark"><Icon name={isAshtray ? "matrix" : "brand"} size={32} /></span>
           <h1 id="welcome-title">{isAshtray ? "Draft system changes" : "Start a conversation"}</h1>
         </section>}
-        {isArchiveLanding && <section className="welcome" aria-labelledby="archive-title">
-          <span className="welcome-mark"><Icon name="archive" size={30} /></span>
-          <h1 id="archive-title">Archived chats</h1>
-          <p>{chats.length > 0 ? "Select a chat from history." : "Archived chats appear here."}</p>
-        </section>}
-
         {(isTranscript || ashtrayDraft) && <div className={ashtrayDraft ? "ashtray-chat-sidebar" : "chat-log"}>
           {ashtrayDraft && <div className="ashtray-log-heading">
             <h2 id="ashtray-log-title">Chat log</h2>
@@ -1124,7 +1124,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
                 <button className="text-button" type="button" onClick={() => { void chat.load(); }}>Retry</button>
               </div>}
               {!chat.busy && !chat.error && selected && turns.length === 0 && <p className="transcript-state">
-                {selected.archived || ashtrayDraft ? "There are no messages in this chat." : "Send a message to continue this chat."}
+                {ashtrayDraft ? "There are no messages in this chat." : "Send a message to continue this chat."}
               </p>}
               {renderTranscriptTurns()}
               {live?.phase === "unknown" && <div className="generation-error" role="alert">
@@ -1147,7 +1147,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               {live?.error && live.phase !== "unknown" && <p className="generation-error" role="alert">{live.error}</p>}
               {ashtray?.error && <div className="generation-error" role="alert">
                 <p>{ashtray.error}</p>
-                {ashtray.canRetrySave === true && selectedId && !selected.archived && ready && <button type="button"
+                {ashtray.canRetrySave === true && selectedId && ready && <button type="button"
                   className="text-button" disabled={generating || busy} onClick={() => {
                     void run(async () => {
                       await bridge.retryAshtraySave({ threadId: selectedId });
@@ -1158,7 +1158,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               <ActivityStatus label={activityLabel} />
             </div>
           </div>
-          {ashtrayDraft && selectedId && !selected.archived && !implementationComplete &&
+          {ashtrayDraft && selectedId && !implementationComplete &&
             (!review.revising || review.controls.canStop) && <div className="ashtray-chat-footer">
             <AshtrayDraftActions key={selectedId} threadId={selectedId} review={review.controls} stopThreadId={stopThreadId}
               stopping={live?.phase === "stopping" || stopping} comments={approvalComments.get(selectedId) ?? ""}
