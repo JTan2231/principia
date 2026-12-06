@@ -18,6 +18,9 @@ commands, and field names. Preserve third-party legal text exactly.
 
 ## CI and worktrees
 
+Keep Principia free of automated tests, including unit tests and browser tests.
+Do not add or run smoke tests.
+
 Read `man telete` before using Telete. Use Telete 0.8.3 or later.
 
 Create development worktrees with `./ci.sh worktree PATH`. Commit the source

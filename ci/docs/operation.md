@@ -43,7 +43,7 @@ while the job can progress. Use `--follow` to observe the job directly.
 ## Checks and installation
 
 CI runs ShellCheck, installs dependencies from the lockfile, prepares
-Electrobun, and runs type-aware Oxlint, TypeScript, and tests. It prepares the
+Electrobun, and runs type-aware Oxlint and TypeScript. It prepares the
 Codex package and [builds the signed app](build.md#check-and-build). A normal
 job [installs that same verified app](build.md#install-a-signed-build).
 A check-only job ends after the build.

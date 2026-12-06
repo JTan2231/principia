@@ -10,8 +10,7 @@
     "dev": "bun scripts/verify-pin.ts && electrobun dev",
     "build": "bun scripts/verify-pin.ts && electrobun build && bun scripts/verify-pin.ts build/dev-macos-arm64/Principia-dev.app/Contents/Resources/app/codex && codesign --force --sign - build/dev-macos-arm64/Principia-dev.app && codesign --verify --deep --strict build/dev-macos-arm64/Principia-dev.app",
     "lint": "oxlint",
-    "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "react": "19.3.1",

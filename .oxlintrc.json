@@ -144,22 +144,6 @@
     {
       "files": ["src/codex/transport.ts"],
       "rules": { "eslint/max-classes-per-file": ["error", 3] }
-    },
-    {
-      "files": ["src/codex/service.test.ts"],
-      "rules": { "eslint/max-lines": ["error", { "max": 550, "skipBlankLines": true, "skipComments": true }] }
-    },
-    {
-      // The fake server writes durable state before deliberately terminating.
-      "files": ["src/codex/test-fixtures/server.ts"],
-      "rules": {
-        "eslint/complexity": ["error", 125],
-        "eslint/max-lines-per-function": ["error", { "max": 250, "skipBlankLines": true, "skipComments": true }],
-        "eslint/max-statements": ["error", { "max": 100 }],
-        "node/no-process-env": "off",
-        "node/no-sync": "off",
-        "unicorn/no-process-exit": "off"
-      }
     }
   ]
 }

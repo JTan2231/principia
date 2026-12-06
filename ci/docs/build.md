@@ -40,7 +40,6 @@ root.
 ```sh
 bun run lint
 bun run typecheck
-bun test
 bun run build
 ```
 

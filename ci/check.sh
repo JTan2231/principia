@@ -19,7 +19,6 @@ bun install --frozen-lockfile
 bun run desktop:prepare
 bun run lint
 bun run typecheck
-bun run test
 
 if [[ -n ${TELETE_CONTEXT:-} ]]; then
     ci_cache=${PRINCIPIA_CI_CACHE:-$HOME/Library/Caches/Principia/ci}
