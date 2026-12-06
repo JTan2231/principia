@@ -41,7 +41,7 @@ function useDraftChatSelection(
   useEffect(() => {
     const threadId = draftGeneration?.threadId;
     if (threadId && draftSubmission && isCurrentSubmission(draftSubmission.clientId)) {
-      selectChat({ id: threadId, archived: false, summary: draftGeneration.chat, projectId: draftSubmission.projectId });
+      selectChat({ id: threadId, summary: draftGeneration.chat, projectId: draftSubmission.projectId });
     }
   }, [draftGeneration, draftSubmission, isCurrentSubmission, selectChat]);
 }

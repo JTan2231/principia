@@ -9,9 +9,10 @@ import type { useWorkspaceNavigation } from "./use-workspace-navigation";
 type SidebarProps = {
   connection: Pick<ReturnType<typeof useWorkspaceConnection>, "appState" | "online" | "ready">;
   navigation: Pick<ReturnType<typeof useWorkspaceNavigation>,
-    "archived" | "changeHistory" | "newChat" | "selectChat" | "selectedId" | "sidebarOpen" | "setSidebarOpen">;
+    "newChat" | "selectChat" | "selectedId" | "sidebarOpen" | "setSidebarOpen">;
   feeds: Pick<ReturnType<typeof useChatFeeds>,
-    "chats" | "folders" | "history" | "historyCursor" | "otherChats" | "projectChats" | "projectId" | "projects">;
+    "folders" | "history" | "historyCursor" | "otherChats" | "projectChats" | "projectId" | "projects" |
+    "historyType" | "setHistoryType" | "draftApproval" | "setDraftApproval" | "hasVisibleChats">;
   ciAttention: ReadonlySet<string>;
   busy: boolean;
   anyGenerating: boolean;
@@ -28,6 +29,16 @@ type HistoryProps = Pick<SidebarProps, "navigation" | "feeds" | "ciAttention" | 
 const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const noChats: readonly ChatSummary[] = [];
+const historyTypeOptions = [
+  { value: "all", label: "All" },
+  { value: "chat", label: "Chat" },
+  { value: "ashtray", label: "Ashtray draft" },
+] as const;
+const draftApprovalOptions = [
+  { value: "all", label: "All" },
+  { value: "approved", label: "Approved" },
+  { value: "unapproved", label: "Unapproved" },
+] as const;
 
 function ChatLinks({ items, navigation, ciAttention }: {
   items: readonly ChatSummary[];
@@ -35,7 +46,7 @@ function ChatLinks({ items, navigation, ciAttention }: {
   ciAttention: ReadonlySet<string>;
 }) {
   if (items.length === 0) return null;
-  const { archived, selectChat, selectedId } = navigation;
+  const { selectChat, selectedId } = navigation;
   return <ul>
     {items.map(item => {
       const title = displayName(item);
@@ -44,8 +55,8 @@ function ChatLinks({ items, navigation, ciAttention }: {
       return <li key={item.id}>
         <button type="button" aria-current={item.id === selectedId ? "true" : undefined}
           className="chat-link" title={title}
-          onClick={() => selectChat({ id: item.id, archived, summary: item })}>
-          <Icon name={item.type === "ashtray" ? "matrix" : archived ? "archive" : "message"} size={17} />
+          onClick={() => selectChat({ id: item.id, summary: item })}>
+          <Icon name={item.type === "ashtray" ? "matrix" : "message"} size={17} />
           <span className="chat-link-title"><ChatTitle chat={item} /></span>
           {ciAttention.has(item.id) && <span className="chat-ci-attention ci-attention" title="CI needs attention">
             <Icon name="alert" size={14} />
@@ -89,15 +100,14 @@ function ProjectHistory({ navigation, feeds, ciAttention, ready, busy, addProjec
 }
 
 function HistoryList({ navigation, feeds, ciAttention, ready, busy, addProjectFolder }: HistoryProps) {
-  const { archived } = navigation;
-  const { history, historyCursor, chats, otherChats } = feeds;
+  const { history, historyCursor, historyType, hasVisibleChats, otherChats } = feeds;
+  const emptyMessage = historyCursor ? "No matches in loaded chats" : historyType === "all" ? "No saved chats" : "No chats match the filters";
   return <div className="history-list" aria-busy={history.busy}>
-    {!archived && <ProjectHistory navigation={navigation} feeds={feeds} ciAttention={ciAttention}
-      ready={ready} busy={busy} addProjectFolder={addProjectFolder} />}
+    <ProjectHistory navigation={navigation} feeds={feeds} ciAttention={ciAttention}
+      ready={ready} busy={busy} addProjectFolder={addProjectFolder} />
     <ChatLinks items={otherChats} navigation={navigation} ciAttention={ciAttention} />
-    {history.busy && chats.length === 0 && <output className="sidebar-note loading-chats">Loading chats…</output>}
-    {ready && !history.busy && !history.error && chats.length === 0 &&
-      <p className="sidebar-note">{archived ? "No archived chats" : "No saved chats"}</p>}
+    {history.busy && !hasVisibleChats && <output className="sidebar-note loading-chats">Loading chats…</output>}
+    {ready && !history.busy && !history.error && !hasVisibleChats && <p className="sidebar-note">{emptyMessage}</p>}
     {history.error && <div className="sidebar-note" role="alert">
       <p>{history.error}</p>
       <button type="button" className="text-button" onClick={() => { void history.load(); }}>Retry</button>
@@ -107,11 +117,34 @@ function HistoryList({ navigation, feeds, ciAttention, ready, busy, addProjectFo
   </div>;
 }
 
+function HistoryFilters({ feeds }: { feeds: SidebarProps["feeds"] }) {
+  const { historyType, setHistoryType, draftApproval, setDraftApproval } = feeds;
+  return <div className="history-heading">
+    <h2>History</h2>
+    <fieldset className="history-filter">
+      <legend className="visually-hidden">History types</legend>
+      {historyTypeOptions.map(({ value, label }) => <label key={value}>
+        <input type="radio" name="history-type" className="visually-hidden" value={value}
+          checked={historyType === value} onChange={() => setHistoryType(value)} />
+        <span>{label}</span>
+      </label>)}
+    </fieldset>
+    {historyType === "ashtray" && <fieldset className="history-filter">
+      <legend className="visually-hidden">Draft approval</legend>
+      {draftApprovalOptions.map(({ value, label }) => <label key={value}>
+        <input type="radio" name="draft-approval-filter" className="visually-hidden" value={value}
+          checked={draftApproval === value} onChange={() => setDraftApproval(value)} />
+        <span>{label}</span>
+      </label>)}
+    </fieldset>}
+  </div>;
+}
+
 export function ChatSidebar({
   connection, navigation, feeds, ciAttention, busy, anyGenerating, statusText, accountAction, addProjectFolder, openGuidelines,
 }: SidebarProps) {
   const { appState, ready, online } = connection;
-  const { archived, changeHistory, newChat, sidebarOpen, setSidebarOpen } = navigation;
+  const { newChat, sidebarOpen, setSidebarOpen } = navigation;
   return <>
     {sidebarOpen && <button type="button" className="sidebar-scrim" aria-label="Close history" onClick={() => setSidebarOpen(false)} />}
     <aside className={`sidebar${sidebarOpen ? " sidebar-open" : ""}`} aria-label="Chat history">
@@ -126,13 +159,7 @@ export function ChatSidebar({
         </button>
       </div>
 
-      <div className="history-heading">
-        <h2>History</h2>
-        <div className="history-modes" aria-label="History filter">
-          <button type="button" aria-pressed={!archived} onClick={() => changeHistory(false)}>Recent</button>
-          <button type="button" aria-pressed={archived} onClick={() => changeHistory(true)}>Archived</button>
-        </div>
-      </div>
+      <HistoryFilters feeds={feeds} />
 
       <HistoryList navigation={navigation} feeds={feeds} ciAttention={ciAttention}
         busy={busy} ready={ready} addProjectFolder={addProjectFolder} />

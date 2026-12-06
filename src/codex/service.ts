@@ -1,5 +1,6 @@
 import type { AppBridge, AppEventListener, AppState, AshtrayChat, Generation, ModelOption, ProjectFolder } from "../shared/rpc";
 import { settleActivity } from "./activity";
+import { AshtrayApprovals } from "./ashtray-approvals";
 import { AshtrayRevisions } from "./ashtray-revisions";
 import { completeAshtrayDraft, finalDraftText } from "./ashtray";
 import { ChatHistory, inProgress } from "./chat-history";
@@ -28,6 +29,7 @@ export class CodexService implements Omit<AppBridge,
   private readonly transport: CodexTransport;
   private readonly projects: CodexProjects;
   private readonly history: ChatHistory;
+  private readonly ashtrayApprovals: AshtrayApprovals;
   private readonly turnEvents: TurnEvents;
   private readonly turnSubmission: TurnSubmission;
   private readonly fresh = new Map<string, FreshChat>();
@@ -45,8 +47,10 @@ export class CodexService implements Omit<AppBridge,
   constructor(private readonly options: CodexServiceOptions, private readonly emit: AppEventListener) {
     this.transport = new CodexTransport(options, message => this.turnEvents.receive(message), error => this.disconnect(error));
     this.projects = new CodexProjects(this.transport);
+    this.ashtrayApprovals = new AshtrayApprovals((threadId, matches) => this.history.findTurn(threadId, matches));
     this.history = new ChatHistory({
       settings: options, transport: this.transport, projects: this.projects, fresh: this.fresh, draftSaves: this.draftSaves,
+      ashtrayApprovals: this.ashtrayApprovals,
       findGeneration: threadId => this.findGeneration(threadId),
       patchGeneration: (clientId, change) => this.patchGeneration(clientId, change),
       removeGeneration: threadId => this.removeGeneration(threadId),
@@ -68,6 +72,7 @@ export class CodexService implements Omit<AppBridge,
     });
     this.turnEvents = new TurnEvents({
       submissions: this.submissions, fresh: this.fresh, revisions: this.revisions,
+      ashtrayApprovals: this.ashtrayApprovals,
       emit: event => this.emit(event),
       getGeneration: clientId => this.getGeneration(clientId),
       findGeneration: threadId => this.findGeneration(threadId),
@@ -82,6 +87,7 @@ export class CodexService implements Omit<AppBridge,
     this.turnSubmission = new TurnSubmission({
       settings: options, transport: this.transport, projects: this.projects, history: this.history,
       fresh: this.fresh, draftSaves: this.draftSaves, submissions: this.submissions,
+      ashtrayApprovals: this.ashtrayApprovals,
       state: () => this.state,
       getGeneration: clientId => this.getGeneration(clientId),
       findGeneration: threadId => this.findGeneration(threadId),
@@ -96,6 +102,7 @@ export class CodexService implements Omit<AppBridge,
   private disconnect(error: CodexConnectionError) {
     clearTimeout(this.managedRecoveryTimer);
     this.fresh.clear();
+    this.ashtrayApprovals.clear();
     this.loginId = null;
     const generations = { ...this.state.generations };
     for (const [clientId, submission] of this.submissions) {
@@ -279,16 +286,8 @@ export class CodexService implements Omit<AppBridge,
     return this.mutate(params.threadId, () => this.history.renameChat(params));
   }
 
-  archiveChat({ threadId }: Params<"archiveChat">): Promise<void> {
-    return this.mutate(threadId, () => this.history.removeOrRestore("thread/archive", threadId));
-  }
-
-  restoreChat({ threadId }: Params<"restoreChat">): Promise<void> {
-    return this.mutate(threadId, () => this.history.removeOrRestore("thread/unarchive", threadId));
-  }
-
   deleteChat({ threadId }: Params<"deleteChat">): Promise<void> {
-    return this.mutate(threadId, () => this.history.removeOrRestore("thread/delete", threadId));
+    return this.mutate(threadId, () => this.history.deleteChat(threadId));
   }
 
   branchChat(params: Params<"branchChat">) {

@@ -19,7 +19,7 @@ function TranscriptTurn({ turn, workspace, openConfirmation }: TranscriptProps &
   const { ready } = workspace.connection;
   const { busy, openChatLink } = workspace.actions;
   const savedChat = Boolean(activeChat);
-  const canChangeTurn = !isAshtray && selected !== null && savedChat && !selected.archived && ready &&
+  const canChangeTurn = !isAshtray && selected !== null && savedChat && ready &&
     !generating && !busy && turn.status !== "inProgress" && turn.id !== "starting";
   const revertible = canChangeTurn && activeChat?.historyMode === "paginated";
   const editable = canChangeTurn && canCompose;
@@ -83,7 +83,7 @@ function TranscriptTurns({ workspace, openConfirmation }: TranscriptProps) {
 function GenerationNotices({ workspace }: { workspace: ChatWorkspace }) {
   const { bridge, navigation, conversation, connection, actions, feeds, delivery, settings } = workspace;
   const { ready, refresh } = connection;
-  const { selectedId, selected, newChat } = navigation;
+  const { selectedId, newChat } = navigation;
   const { ashtrayDraft, isAshtray, generating } = conversation;
   const { chat, live, ashtray, projectId } = feeds;
   const { busy, run } = actions;
@@ -111,7 +111,7 @@ function GenerationNotices({ workspace }: { workspace: ChatWorkspace }) {
     {live?.error && live.phase !== "unknown" && <p className="generation-error" role="alert">{live.error}</p>}
     {ashtray?.error && <div className="generation-error" role="alert">
       <p>{ashtray.error}</p>
-      {ashtray.canRetrySave === true && selectedId && selected?.archived === false && ready && <button type="button"
+      {ashtray.canRetrySave === true && selectedId && ready && <button type="button"
         className="text-button" disabled={generating || busy} onClick={() => {
           void run(async () => {
             await bridge.retryAshtraySave({ threadId: selectedId });
@@ -153,7 +153,7 @@ export function ChatTranscript({ workspace, openConfirmation }: TranscriptProps)
           <button className="text-button" type="button" onClick={() => { void chat.load(); }}>Retry</button>
         </div>}
         {!chat.busy && !chat.error && selected && turns.length === 0 && <p className="transcript-state">
-          {selected.archived || ashtrayDraft ? "There are no messages in this chat." : "Send a message to continue this chat."}
+          {ashtrayDraft ? "There are no messages in this chat." : "Send a message to continue this chat."}
         </p>}
         <TranscriptTurns workspace={workspace} openConfirmation={openConfirmation} />
         <GenerationNotices workspace={workspace} />

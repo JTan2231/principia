@@ -1,6 +1,7 @@
 import { realpath } from "node:fs/promises";
 import type { ManagedCiScope } from "../shared/managed-ci";
 import type { AppState, AshtrayChat, Generation, PermissionMode, ProjectFolder } from "../shared/rpc";
+import type { AshtrayApprovals } from "./ashtray-approvals";
 import { settleActivity } from "./activity";
 import {
   ashtrayApprovalPrompt,
@@ -28,6 +29,7 @@ type Options = {
   fresh: ReadonlyMap<string, FreshChat>;
   draftSaves: ReadonlyMap<string, Promise<AshtrayChat>>;
   submissions: Map<string, Submission>;
+  ashtrayApprovals: Pick<AshtrayApprovals, "forget">;
   state(): Readonly<AppState>;
   getGeneration(clientId: string): Generation | undefined;
   findGeneration(threadId: string): [string, Generation] | undefined;
@@ -175,7 +177,7 @@ export class TurnSubmission {
       this.publishFreshChat(threadId, context);
       if (folder) await checkProjectPath(folder.path);
       const outputSchema = mode === "drafting" ? ashtrayOutputSchema(await this.options.settings.readAshtrayGuidelines?.()) : undefined;
-      if (context.attempt) await this.storeDraftAttempt(threadId, context.attempt);
+      if (context.attempt) await this.storeDraftAttempt(threadId, context.clientId, context.attempt);
       else if (input.permissions) await this.options.settings.chatPermissions?.write(threadId, input.permissions);
       if (ciScope) worktree = await this.beginManagedImplementation(threadId, clientId, folder, ciScope);
       if (this.options.getGeneration(clientId)?.phase === "stopping") {
@@ -251,10 +253,18 @@ export class TurnSubmission {
     this.options.historyChanged(threadId);
   }
 
-  private async storeDraftAttempt(threadId: string, attempt: AshtrayChat): Promise<void> {
+  private async storeDraftAttempt(threadId: string, clientId: string, attempt: AshtrayChat): Promise<void> {
     const storage = this.options.settings.ashtray;
     if (!storage) throw new Error("Ashtray drafting is unavailable.");
-    await storage.write(threadId, attempt);
+    const stored = attempt.draft ? { ...attempt, approvedDraftName: attempt.draft.name } : attempt;
+    await storage.write(threadId, stored);
+    if (stored.draft) {
+      this.options.ashtrayApprovals.forget(threadId);
+      const fresh = this.options.fresh.get(threadId);
+      if (fresh) fresh.chat = { ...fresh.chat, approved: true };
+      this.options.patchGeneration(clientId, { ashtray: stored, ...(fresh ? { chat: fresh.chat } : {}) });
+      this.options.historyChanged(threadId);
+    }
   }
 
   private async beginManagedImplementation(threadId: string, clientId: string, folder: ProjectFolder | undefined, scope: ManagedCiScope) {

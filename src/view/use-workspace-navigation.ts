@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatSummary, NewChatDefaults } from "../shared/rpc";
 import type { useWorkspaceConnection } from "./use-workspace-connection";
 
-export type SelectedChat = { id: string; archived: boolean; summary?: ChatSummary; projectId?: string | null };
+export type SelectedChat = { id: string; summary?: ChatSummary; projectId?: string | null };
 
 type DraftSubmission = { clientId: string; projectId?: string; pending: boolean };
 
@@ -104,7 +104,6 @@ export function useWorkspaceNavigation(
 ) {
   const { setCurrentSelection, clearLateActivity } = connection;
   const { composer, resetViewport } = viewport;
-  const [archived, setArchived] = useState(false);
   const [selected, setSelected] = useState<SelectedChat | null>(null);
   const [recoveredOptions, setRecoveredOptions] = useState<NewChatDefaults>();
   const [newProjectId, setNewProjectId] = useState<string>();
@@ -136,19 +135,12 @@ export function useWorkspaceNavigation(
   }, [clearLateActivity, hideMenu, recordDraftSubmission, resetViewport, setActionError, setCurrentSelection]);
 
   function newChat(folderId?: string, recovery?: NewChatDefaults) {
-    setArchived(false);
     selectChat(null, folderId, recovery);
     globalThis.requestAnimationFrame(() => composer.current?.focus());
   }
 
-  function changeHistory(value: boolean) {
-    if (archived === value) return;
-    setArchived(value);
-    selectChat(null);
-  }
-
   return {
-    archived, setArchived, selected, selectedId: selected?.id, selectChat, newProjectId, newChat, changeHistory,
+    selected, selectedId: selected?.id, selectChat, newProjectId, newChat,
     recoveredOptions, setRecoveredOptions, draftSubmission, recordDraftSubmission, isCurrentSubmission,
     sidebarOpen, setSidebarOpen, menu, draftKey: selected?.id ?? newDraftKey(newProjectId),
   };

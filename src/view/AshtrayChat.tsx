@@ -7,12 +7,15 @@ import type { ChatWorkspace } from "./use-chat-workspace";
 
 export function SavedAshtrayDraft({ workspace }: { workspace: ChatWorkspace }) {
   const { ashtrayDraft, review, ci } = workspace.conversation;
-  const { implementationId } = workspace.feeds;
+  const { activeChat, ashtray } = workspace.feeds;
   const { openChatLink } = workspace.actions;
   if (!ashtrayDraft) return null;
+  const approved = ashtray?.approvedDraftName === undefined
+    ? activeChat?.approved === true
+    : ashtray.approvedDraftName === ashtrayDraft.name;
   return <AshtrayDraftView key={ashtrayDraft.name} draft={ashtrayDraft}
     openLink={openChatLink} review={review.editor}>
-    <ManagedCiView runs={ci.runs} approved={Boolean(implementationId)} act={ci.act} error={ci.readError} />
+    <ManagedCiView runs={ci.runs} approved={approved} act={ci.act} error={ci.readError} />
   </AshtrayDraftView>;
 }
 
@@ -20,7 +23,7 @@ export function AshtrayDraftFooter({ workspace }: { workspace: ChatWorkspace }) 
   const { bridge, conversation, connection, navigation, settings, delivery, feeds, viewport } = workspace;
   const { ashtrayDraft, review, ci, stopThreadId, stopping, canChooseAshtrayAccess,
     canApproveAshtray, implementationTurn, implementationComplete } = conversation;
-  const { selected, selectedId } = navigation;
+  const { selectedId } = navigation;
   const { live } = feeds;
   const { refresh } = connection;
   const { choosePermissions, permissionValue } = settings;
@@ -48,7 +51,7 @@ export function AshtrayDraftFooter({ workspace }: { workspace: ChatWorkspace }) 
     }
   }
 
-  if (!ashtrayDraft || !selectedId || selected?.archived === true || implementationComplete ||
+  if (!ashtrayDraft || !selectedId || implementationComplete ||
     (review.revising && !review.controls.canStop)) return null;
 
   return <div className="ashtray-chat-footer">

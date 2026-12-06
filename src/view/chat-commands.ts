@@ -36,11 +36,10 @@ export function useChatConfirmation({ actions, navigation }: ChatWorkspace) {
 export function chatCommands(workspace: ChatWorkspace, dialog: ReturnType<typeof useChatConfirmation>) {
   const { bridge, actions, connection, navigation, feeds, settings, delivery, conversation } = workspace;
   const { appState, ready, signingIn, getCurrentSelection, refresh, setApp } = connection;
-  const { selected, selectChat, setArchived } = navigation;
-  const { hideMenu } = navigation.menu;
+  const { selectChat } = navigation;
   const { projectId, projects } = feeds;
   const { run, busy } = actions;
-  const { generating, review } = conversation;
+  const { review } = conversation;
   const { confirmation, dialogValue, openConfirmation, closeConfirmation } = dialog;
   const { setDraft, setApprovalComment, sendMessage, setResponseError } = delivery;
   const { setOptions, modelOverride, pendingEffort, selectedModel, effortValue } = settings;
@@ -86,8 +85,7 @@ export function chatCommands(workspace: ChatWorkspace, dialog: ReturnType<typeof
             permissions: "read-only",
           };
           const result = await bridge.branchChat({ threadId: choice.chat.id, beforeTurnId: choice.turnId });
-          setArchived(false);
-          selectChat({ id: result.threadId, archived: false, projectId });
+          selectChat({ id: result.threadId, projectId });
           setOptions(result.threadId, branchOptions);
           closeConfirmation();
           void sendMessage({ threadId: result.threadId, text: dialogValue, ...branchOptions }, result.threadId);
@@ -99,20 +97,6 @@ export function chatCommands(workspace: ChatWorkspace, dialog: ReturnType<typeof
       closeConfirmation();
       refresh(choice.type === "logout" ? undefined : choice.chat.id);
     }, true);
-  }
-
-  function toggleArchive() {
-    if (!selected || !ready || busy || generating) return;
-    const target = selected;
-    hideMenu();
-    void run(async () => {
-      await (target.archived ? bridge.restoreChat({ threadId: target.id }) : bridge.archiveChat({ threadId: target.id }));
-      if (getCurrentSelection() === target.id) {
-        setArchived(!target.archived);
-        selectChat({ ...target, archived: !target.archived });
-      }
-      refresh(target.id);
-    });
   }
 
   function accountAction() {
@@ -129,8 +113,7 @@ export function chatCommands(workspace: ChatWorkspace, dialog: ReturnType<typeof
   }
 
 
-  return { addProjectFolder, submitConfirmation, toggleArchive, accountAction };
+  return { addProjectFolder, submitConfirmation, accountAction };
 }
 
-export type ChatCommands = ReturnType<typeof chatCommands>;
 export type ChatConfirmation = ReturnType<typeof useChatConfirmation>;

@@ -87,7 +87,7 @@ export function useChatDelivery(
       const result = await bridge.send({ ...params, clientId });
       if (!threadId && isCurrentSubmission(clientId)) {
         selectChat({
-          id: result.threadId, archived: false, projectId: folderId,
+          id: result.threadId, projectId: folderId,
           summary: generationFor(latestApp.current, clientId)?.chat,
         });
       }
@@ -102,7 +102,7 @@ export function useChatDelivery(
         if (!threadId) {
           setOptions(targetId, { model, effort, permissions });
           if (isCurrentSubmission(clientId)) {
-            selectChat({ id: targetId, archived: false, summary: generation?.chat, projectId: folderId });
+            selectChat({ id: targetId, summary: generation?.chat, projectId: folderId });
           }
         }
         if (!generation?.error) setResponseError(targetId, message);
