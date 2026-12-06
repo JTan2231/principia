@@ -888,6 +888,53 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     </ul>;
   }
 
+  const renderTranscriptTurns = () => turns.map((turn) => {
+    const canChangeTurn = !isAshtray && selected !== null && savedChat && !selected.archived && ready &&
+      !generating && !busy && turn.status !== "inProgress" && turn.id !== "starting";
+    const revertible = canChangeTurn && activeChat?.historyMode === "paginated";
+    const editable = canChangeTurn && canCompose;
+    const hasResponse = turn.messages.some(message => message.kind === "assistant");
+    return <article className="turn" key={turn.id} aria-label="Conversation turn">
+      {turn.messages.map(message => message.kind === "activity"
+        ? <Markdown key={message.id} className="message message-activity" text={message.text} openLink={openChatLink} />
+        : message.kind === "user" ? <div key={message.id} className="message message-user">
+          <div className="user-content">
+            <div className="message-role">You</div>
+            <Markdown className="message-text user-bubble" text={message.text} openLink={openChatLink} lineBreaks />
+            {(editable || revertible) && <div className="message-actions">
+              {editable && <button type="button" className="icon-button" aria-label="Edit message in a new chat"
+                title="Edit message in a new chat"
+                onClick={() => openConfirmation({ type: "branch", chat: selected, turnId: turn.id }, message.text)}>
+                <Icon name="branch" size={16} />
+              </button>}
+              {editable && hasResponse && <button type="button" className="icon-button"
+                aria-label="Regenerate reply in a new chat" title="Regenerate reply in a new chat"
+                onClick={() => openConfirmation({
+                  type: "branch", chat: selected, turnId: turn.id, regenerate: true,
+                }, message.text)}>
+                <Icon name="regenerate" size={16} />
+              </button>}
+              {revertible && <button type="button" className="icon-button" aria-label="Remove this turn and later turns"
+                title="Remove this turn and later turns" onClick={() => openConfirmation({
+                  type: "revert", chat: selected, turnId: turn.id,
+                })}>
+                <Icon name="revert" size={16} />
+              </button>}
+            </div>}
+          </div>
+        </div>
+        : <div key={message.id} className="message message-assistant">
+          <span className="assistant-mark"><Icon name="brand" size={17} /></span>
+          <div className="assistant-content">
+            <div className="message-role">Codex</div>
+            <Markdown className="message-text" text={message.text} openLink={openChatLink} />
+          </div>
+        </div>)}
+      {turn.status === "interrupted" && <p className="turn-state">Response stopped</p>}
+      {turn.status === "failed" && <p className="turn-state">Response incomplete</p>}
+    </article>;
+  });
+
   return <div className="app-shell">
     {sidebarOpen && <button type="button" className="sidebar-scrim" aria-label="Close history" onClick={() => setSidebarOpen(false)} />}
     <aside className={`sidebar${sidebarOpen ? " sidebar-open" : ""}`} aria-label="Chat history">
@@ -1121,52 +1168,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               {!chat.busy && !chat.error && selected && turns.length === 0 && <p className="transcript-state">
                 {selected.archived || ashtrayDraft ? "There are no messages in this chat." : "Send a message to continue this chat."}
               </p>}
-              {turns.map((turn) => {
-                const canChangeTurn = !isAshtray && selected !== null && savedChat && !selected.archived && ready &&
-                  !generating && !busy && turn.status !== "inProgress" && turn.id !== "starting";
-                const revertible = canChangeTurn && activeChat?.historyMode === "paginated";
-                const editable = canChangeTurn && canCompose;
-                const hasResponse = turn.messages.some(message => message.kind === "assistant");
-                return <article className="turn" key={turn.id} aria-label="Conversation turn">
-                  {turn.messages.map(message => message.kind === "activity"
-                    ? <Markdown key={message.id} className="message message-activity" text={message.text} openLink={openChatLink} />
-                    : message.kind === "user" ? <div key={message.id} className="message message-user">
-                      <div className="user-content">
-                        <div className="message-role">You</div>
-                        <Markdown className="message-text user-bubble" text={message.text} openLink={openChatLink} lineBreaks />
-                        {(editable || revertible) && <div className="message-actions">
-                          {editable && <button type="button" className="icon-button" aria-label="Edit message in a new chat"
-                            title="Edit message in a new chat"
-                            onClick={() => openConfirmation({ type: "branch", chat: selected, turnId: turn.id }, message.text)}>
-                            <Icon name="branch" size={16} />
-                          </button>}
-                          {editable && hasResponse && <button type="button" className="icon-button"
-                            aria-label="Regenerate reply in a new chat" title="Regenerate reply in a new chat"
-                            onClick={() => openConfirmation({
-                              type: "branch", chat: selected, turnId: turn.id, regenerate: true,
-                            }, message.text)}>
-                            <Icon name="regenerate" size={16} />
-                          </button>}
-                          {revertible && <button type="button" className="icon-button" aria-label="Remove this turn and later turns"
-                            title="Remove this turn and later turns" onClick={() => openConfirmation({
-                              type: "revert", chat: selected, turnId: turn.id,
-                            })}>
-                            <Icon name="revert" size={16} />
-                          </button>}
-                        </div>}
-                      </div>
-                    </div>
-                    : <div key={message.id} className="message message-assistant">
-                      <span className="assistant-mark"><Icon name="brand" size={17} /></span>
-                      <div className="assistant-content">
-                        <div className="message-role">Codex</div>
-                        <Markdown className="message-text" text={message.text} openLink={openChatLink} />
-                      </div>
-                    </div>)}
-                  {turn.status === "interrupted" && <p className="turn-state">Response stopped</p>}
-                  {turn.status === "failed" && <p className="turn-state">Response incomplete</p>}
-                </article>;
-              })}
+              {renderTranscriptTurns()}
               {live?.phase === "unknown" && <div className="generation-error" role="alert">
                 <p>{ashtrayDraft ? "Implementation status is uncertain. Check the chat log after reconnecting." :
                   "Delivery is uncertain. Check saved history before you send this message again."}</p>
