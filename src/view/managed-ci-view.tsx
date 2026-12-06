@@ -5,7 +5,7 @@ import React from "react";
 import { RunDetails } from "./run-details";
 import { hasText } from "#src/shared/text";
 import { labels } from "./labels";
-import { runPhrase } from "./ci-run-status";
+import { runStatus } from "./ci-run-status";
 
 const ManagedCiView = ({ runs, approved, act, error }: {
   readonly runs: readonly ManagedCiSummary[];
@@ -19,12 +19,15 @@ const ManagedCiView = ({ runs, approved, act, error }: {
   if (!approved && !latest) {
     return false;
   }
-  const earlier = previous.map(run => <details key={run.clientId}>
-    <summary>{labels.earlierApproval}{run.scope}{labels.separator}{runPhrase(run)}</summary>
-    {hasText(run.error) && <p>{run.error}</p>}
-    {hasText(run.warning) && <p>{run.warning}</p>}
-    <RunDetails run={run} act={act} />
-  </details>);
+  const earlier = previous.map(run => {
+    const { label, tone } = runStatus(run);
+    return <details key={run.clientId}>
+      <summary>{labels.earlierApproval}{run.scope}{labels.separator}<span data-ci-status={tone}>{label}</span></summary>
+      {hasText(run.error) && <p>{run.error}</p>}
+      {hasText(run.warning) && <p>{run.warning}</p>}
+      <RunDetails run={run} act={act} />
+    </details>;
+  });
   return <section className="draft-ci" aria-label="CI status">
     <h2>{labels.ciStatus}</h2>
     {hasText(error) && <p role="alert">{error}</p>}

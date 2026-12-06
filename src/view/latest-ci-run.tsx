@@ -2,13 +2,11 @@ import type { CiActionHandler } from "./ci-run-status";
 import type { ManagedCiSummary } from "./snapshots";
 import React from "react";
 import { RunDetails } from "./run-details";
-import { ciNeedsAttention } from "./managed-ci";
 import { hasText } from "#src/shared/text";
 import { isDefined } from "#src/shared/optional";
 import { labels } from "./labels";
-import { runPhrase } from "./ci-run-status";
+import { runStatus } from "./ci-run-status";
 
-const lastObserved = "Last observed · ";
 const checkedAt = (timestamp?: number): React.ReactNode => {
   if (!isDefined(timestamp)) {
     return false;
@@ -18,17 +16,13 @@ const checkedAt = (timestamp?: number): React.ReactNode => {
 };
 
 const LatestCiRun = ({ run, act }: { readonly run: ManagedCiSummary; readonly act: CiActionHandler; }): React.ReactNode => {
-  const attention = ciNeedsAttention(run);
-  let statusClass = "";
-  if (attention) {
-    statusClass = "ci-attention";
-  }
+  const { label, tone } = runStatus(run);
   return <>
-    <output className={statusClass}>{run.unavailable === true && lastObserved}{runPhrase(run)}</output>
+    <output data-ci-status={tone}>{label}</output>
     {checkedAt(run.lastChecked)}
     {hasText(run.error) && <p>{run.error}</p>}
     {hasText(run.warning) && <p>{run.warning}</p>}
-    <details open={attention} key={run.clientId}>
+    <details open={tone === "attention"} key={run.clientId}>
       <summary>{labels.jobDetailsAndActions}</summary>
       <RunDetails run={run} act={act} />
     </details>

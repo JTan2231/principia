@@ -44,6 +44,10 @@ Open **Earlier approval** for a previous implementation. Open **Earlier job**
 for a preceding job in a shared release retry.
 
 **CI status** shows the progress and result of each Telete workflow attempt.
+Green shows success. Red shows failure or a condition that needs attention.
+Yellow shows work in progress. Skipped and cancelled runs use the default text
+color when they need no action.
+
 **Implementation only** starts the Codex turn without a new managed CI
 attempt. The sidebar filters chats by [draft approval status](../ashtray.md#approval-status).
 It can show **CI needs attention** for an earlier attempt in the chat.
