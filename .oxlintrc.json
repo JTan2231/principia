@@ -1,0 +1,165 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "eslint",
+    "import",
+    "jsx-a11y",
+    "node",
+    "oxc",
+    "promise",
+    "react",
+    "react-perf",
+    "typescript",
+    "unicorn"
+  ],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "perf": "error",
+    "pedantic": "error",
+    "style": "error",
+    "restriction": "error",
+    "nursery": "error"
+  },
+  "options": {
+    "denyWarnings": true,
+    "reportUnusedDisableDirectives": "error",
+    "typeAware": true
+  },
+  "env": {
+    "node": true
+  },
+  "globals": {
+    "Bun": "readonly"
+  },
+  "ignorePatterns": ["src/codex/generated/**"],
+  "rules": {
+    // Electrobun runs modern ESM on Bun, and TS uses the automatic JSX transform.
+    "import/no-nodejs-modules": "off",
+    "node/no-top-level-await": "off",
+    "react/react-in-jsx-scope": "off",
+    "react/jsx-filename-extension": ["error", { "extensions": [".tsx"] }],
+
+    // Keep standard ESM forms, TypeScript inference, and intentional async/nullable APIs.
+    "import/exports-last": "off",
+    "import/group-exports": "off",
+    "import/no-default-export": "off",
+    "import/no-named-export": "off",
+    "import/no-relative-parent-imports": "off",
+    "import/prefer-default-export": "off",
+    "eslint/no-ternary": "off",
+    "eslint/no-duplicate-imports": ["error", { "allowSeparateTypeImports": true }],
+    "eslint/no-use-before-define": ["error", { "functions": false }],
+    "eslint/no-undefined": "off",
+    "eslint/no-void": ["error", { "allowAsStatement": true }],
+    "eslint/one-var": ["error", "never"],
+    "eslint/func-style": ["error", "declaration", { "allowArrowFunctions": true }],
+    "eslint/curly": ["error", "multi-line", "consistent"],
+    "eslint/sort-keys": "off",
+    "eslint/sort-imports": "off",
+    "eslint/no-magic-numbers": "off",
+    "oxc/no-async-await": "off",
+    "oxc/no-optional-chaining": "off",
+    "oxc/no-rest-spread-properties": "off",
+    "typescript/consistent-type-definitions": "off",
+    "typescript/explicit-function-return-type": "off",
+    "typescript/explicit-module-boundary-types": "off",
+    "typescript/prefer-readonly-parameter-types": "off",
+    "typescript/no-confusing-void-expression": ["error", { "ignoreArrowShorthand": true }],
+    "typescript/strict-boolean-expressions": ["error", { "allowNullableString": true }],
+    "typescript/promise-function-async": "off",
+    "eslint/require-await": "off",
+    "promise/always-return": "off",
+    "promise/prefer-catch": "off",
+    "promise/prefer-await-to-then": "off",
+    "promise/prefer-await-to-callbacks": "off",
+    "promise/avoid-new": "off",
+    "unicorn/no-null": "off",
+    "unicorn/no-await-expression-member": "off",
+
+    // Preserve established declaration and control-flow conventions.
+    "eslint/init-declarations": "off",
+    "eslint/no-nested-ternary": "off",
+    "eslint/prefer-destructuring": "off",
+    "eslint/no-continue": "off",
+    "eslint/complexity": ["error", 25],
+    "eslint/max-params": ["error", 5],
+    "typescript/explicit-member-accessibility": "off",
+    "typescript/method-signature-style": "off",
+    "typescript/parameter-properties": "off",
+    "unicorn/filename-case": "off",
+    "unicorn/import-style": "off",
+    "unicorn/no-nested-ternary": "off",
+    "unicorn/switch-case-braces": "off",
+
+    // Use limits suitable for application code and ordinary JSX composition.
+    "eslint/max-lines": ["error", { "max": 500, "skipBlankLines": true, "skipComments": true }],
+    "eslint/max-lines-per-function": ["error", { "max": 100, "skipBlankLines": true, "skipComments": true }],
+    "eslint/max-statements": ["error", { "max": 40 }],
+    "import/max-dependencies": ["error", { "max": 20, "ignoreTypeImports": true }],
+    "react/forbid-component-props": "off",
+    "react/jsx-max-depth": ["error", { "max": 10 }],
+    "react/jsx-no-literals": "off",
+    "react/no-multi-comp": "off",
+    "react/todo": "off",
+    "react-perf/jsx-no-new-function-as-prop": ["error", { "nativeAllowList": "all" }],
+    "react-perf/jsx-no-new-array-as-prop": ["error", { "nativeAllowList": "all" }],
+    "react-perf/jsx-no-new-object-as-prop": ["error", { "nativeAllowList": "all" }],
+    "react-perf/jsx-no-jsx-as-prop": ["error", { "nativeAllowList": "all" }]
+  },
+  "overrides": [
+    {
+      "files": ["src/view/**"],
+      "env": { "browser": true, "node": false },
+      "globals": { "Bun": "off" }
+    },
+    {
+      "files": ["scripts/*.ts"],
+      "rules": { "eslint/no-console": ["error", { "allow": ["log", "error"] }] }
+    },
+    {
+      // The existing renderer and service exceed the general file size limit.
+      "files": ["src/codex/service.ts", "src/view/App.tsx"],
+      "rules": {
+        "eslint/max-lines": ["error", { "max": 1200, "skipBlankLines": true, "skipComments": true }]
+      }
+    },
+    {
+      "files": ["src/codex/service.ts"],
+      "rules": {
+        "eslint/complexity": ["error", 75],
+        "eslint/max-depth": ["error", 5],
+        "eslint/max-lines-per-function": ["error", { "max": 125, "skipBlankLines": true, "skipComments": true }],
+        "eslint/max-statements": ["error", { "max": 65 }]
+      }
+    },
+    {
+      "files": ["src/view/App.tsx"],
+      "rules": {
+        "eslint/complexity": ["error", 425],
+        "eslint/max-lines-per-function": ["error", { "max": 1000, "skipBlankLines": true, "skipComments": true }],
+        "eslint/max-statements": ["error", { "max": 180 }]
+      }
+    },
+    {
+      "files": ["src/codex/transport.ts"],
+      "rules": { "eslint/max-classes-per-file": ["error", 3] }
+    },
+    {
+      "files": ["src/codex/service.test.ts"],
+      "rules": { "eslint/max-lines": ["error", { "max": 550, "skipBlankLines": true, "skipComments": true }] }
+    },
+    {
+      // The fake server writes durable state before deliberately terminating.
+      "files": ["src/codex/test-fixtures/server.ts"],
+      "rules": {
+        "eslint/complexity": ["error", 125],
+        "eslint/max-lines-per-function": ["error", { "max": 250, "skipBlankLines": true, "skipComments": true }],
+        "eslint/max-statements": ["error", { "max": 100 }],
+        "node/no-process-env": "off",
+        "node/no-sync": "off",
+        "unicorn/no-process-exit": "off"
+      }
+    }
+  ]
+}

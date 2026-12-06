@@ -2,7 +2,9 @@ import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Markdown, MarkdownPreview } from "./Markdown";
 
-const openLink = () => {};
+const openLink = () => {
+  throw new Error("Rendering Markdown should not open links.");
+};
 
 test("renders conversation Markdown with tables, user line breaks, and literal code", () => {
   const text = "# Heading\n\n**Bold**\nNext line\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\n```sh\necho '*literal*'\n```";

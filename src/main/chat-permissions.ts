@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { PermissionMode } from "../shared/rpc";
-import { writePrivateJson } from "./private-json";
+import { isMissingFile, writePrivateJson } from "./private-json";
 
 export function chatPermissions(dataDirectory: string) {
   const directory = join(dataDirectory, "chat-permissions");
@@ -18,8 +18,9 @@ export function chatPermissions(dataDirectory: string) {
         const value: unknown = JSON.parse(await readFile(pathFor(threadId), "utf8"));
         if (value === "read-only" || value === "ask" || value === "full-access") return value;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+        if (!isMissingFile(error) && !(error instanceof SyntaxError)) throw error;
       }
+      return undefined;
     },
     write(threadId: string, value: PermissionMode) {
       return writePrivateJson(pathFor(threadId), value);

@@ -66,7 +66,7 @@ export type ChatTurn = {
   messages: Message[];
 };
 
-export type Page<T> = { data: T[]; nextCursor: string | null };
+export type Page<Item> = { data: Item[]; nextCursor: string | null };
 
 export type ChatPage = Page<ChatTurn> & { chat: ChatSummary; ashtray?: AshtrayChat };
 
@@ -141,7 +141,10 @@ export type AppBridge = {
   ) => Promise<AppRequests[Method]["response"]>;
 } & { subscribe(listener: AppEventListener): () => void };
 
+// oxlint-disable-next-line typescript/no-generated-empty-object-type -- Electrobun's RPC schema uses an empty map for an unused direction.
+type EmptyRpcMap = Record<never, never>;
+
 export type DesktopRPC = {
-  bun: { requests: AppRequests; messages: Record<never, never> };
-  webview: { requests: Record<never, never>; messages: { appEvent: AppEvent } };
+  bun: { requests: AppRequests; messages: EmptyRpcMap };
+  webview: { requests: EmptyRpcMap; messages: { appEvent: AppEvent } };
 };

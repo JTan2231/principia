@@ -1,29 +1,25 @@
-import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
 import { cp, mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { CODEX_TARGET, CODEX_VERSION, verifyCodexPackage } from "../src/main/pin";
+import { CODEX_TARGET, CODEX_VERSION, sha256File, verifyCodexPackage } from "../src/main/pin";
+import { isMissingFile } from "../src/main/private-json";
 
 const root = resolve(import.meta.dir, "..");
-const local = resolve(process.env.PRINCIPIA_CODEX_BUILD_DIR || join(root, ".local"));
+const buildDir = Bun.env.PRINCIPIA_CODEX_BUILD_DIR;
+const local = resolve(buildDir === undefined || buildDir === "" ? join(root, ".local") : buildDir);
 const destination = join(local, "codex");
 const archiveUrl = `https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/codex-package-${CODEX_TARGET}.tar.gz`;
 const archiveDigest = "60613f4f92d319ffc3065b8c07bb1339069eaec7b8e29050c69aed1f59224ef5";
-
-async function digest(path: string) {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(path)) hash.update(chunk);
-  return hash.digest("hex");
-}
 
 async function addDigests(directory: string, files: Record<string, string>, prefix = "") {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name);
     const relativePath = `${prefix}${entry.name}`;
     if (entry.isDirectory()) {
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Walk the package serially to limit open files.
       await addDigests(path, files, `${relativePath}/`);
     } else if (entry.isFile()) {
-      files[relativePath] = await digest(path);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Hash one file at a time.
+      files[relativePath] = await sha256File(path);
     } else {
       throw new Error(`Unexpected entry in the Codex package at ${relativePath}.`);
     }
@@ -50,7 +46,7 @@ async function prepare() {
       { stderr: "inherit" },
     );
     if (await download.exited) throw new Error("Could not download the pinned Codex release.");
-    if (await digest(archive) !== archiveDigest) throw new Error("The Codex release checksum does not match.");
+    if (await sha256File(archive) !== archiveDigest) throw new Error("The Codex release checksum does not match.");
 
     await mkdir(packageDirectory);
     // Principia ships without the optional voice runtime.
@@ -67,14 +63,14 @@ async function prepare() {
     await cp(join(root, "legal", "ripgrep"), join(licenses, "ripgrep"), { recursive: true });
     const digests: Record<string, string> = {};
     await addDigests(packageDirectory, digests);
-    const files = Object.fromEntries(Object.entries(digests).sort(([a], [b]) => a.localeCompare(b)));
+    const files = Object.fromEntries(Object.entries(digests).toSorted(([left], [right]) => left.localeCompare(right)));
     const manifest = { version: CODEX_VERSION, target: CODEX_TARGET, files };
     await writeFile(join(packageDirectory, "principia-pin.json"), `${JSON.stringify(manifest, null, 2)}\n`);
     await verifyCodexPackage(packageDirectory);
 
     const previous = join(staging, "previous");
-    const movedPrevious = await rename(destination, previous).then(() => true, (error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error;
+    const movedPrevious = await rename(destination, previous).then(() => true).catch((error: unknown) => {
+      if (!isMissingFile(error)) throw error;
       return false;
     });
     try {

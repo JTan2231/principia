@@ -8,7 +8,7 @@ import type { JsonValue } from "./generated/serde_json/JsonValue";
 const kinds: AshtrayChangeKind[] = ["addition", "modification", "removal"];
 const namePattern = "^[a-z0-9][a-z0-9_-]{0,63}$";
 const nameSchema = { type: "string", pattern: namePattern };
-const nameRegex = new RegExp(namePattern);
+const nameRegex = new RegExp(namePattern, "u");
 const lineControl = /[\p{Cc}\u2028\u2029]/u;
 
 export const ashtrayDeveloperInstructions = `When drafting with the Ashtray proposal schema, put the complete proposal for the user's request in the final response.
@@ -47,7 +47,9 @@ export const ashtrayOutputSchema: JsonValue = {
   },
 };
 
-export class AshtrayOutputError extends Error {}
+export class AshtrayOutputError extends Error {
+  override readonly name = "AshtrayOutputError";
+}
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -58,7 +60,7 @@ function isName(value: unknown): value is string {
 }
 
 function isNameList(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every(isName);
+  return Array.isArray(value) && value.every((name: unknown) => isName(name));
 }
 
 function isKind(value: unknown): value is AshtrayChangeKind {
@@ -73,11 +75,11 @@ function parseDraft(text: string, threadId: string): AshtrayDraft {
     throw new AshtrayOutputError("Codex did not return Ashtray draft JSON.");
   }
   if (!isObject(value) || !isName(value.name) || !isNameList(value.systems) ||
-      !isNameList(value.layers) || !value.layers.length || !Array.isArray(value.changes)) {
+      !isNameList(value.layers) || value.layers.length === 0 || !Array.isArray(value.changes)) {
     throw new AshtrayOutputError("Codex returned an invalid Ashtray draft.");
   }
 
-  const systems = [...new Set(value.systems)].sort();
+  const systems = [...new Set(value.systems)].toSorted();
   const layers = [...new Set(value.layers)];
   const changes = value.changes.map((change: unknown, index): AshtrayChange => {
     if (!isObject(change) || !isNameList(change.pair) || change.pair.length !== 2 ||
@@ -88,7 +90,7 @@ function parseDraft(text: string, threadId: string): AshtrayDraft {
         lineControl.test(change.references.replaceAll("\n", ""))) {
       throw new AshtrayOutputError(`Codex returned an invalid Ashtray change at position ${index + 1}.`);
     }
-    const [first, second] = change.pair.sort();
+    const [first, second] = change.pair.toSorted();
     return {
       id: index + 1,
       pair: [first, second],
@@ -115,18 +117,18 @@ async function runAshtray(binary: string, args: string[], input?: string): Promi
 
 export async function saveAshtrayDraft(threadId: string, text: string): Promise<AshtrayDraft> {
   const draft = parseDraft(text, threadId);
-  const json = JSON.stringify({
+  const json = `${JSON.stringify({
     systems: draft.systems,
     layers: draft.layers,
     changes: draft.changes,
     next_change_id: draft.changes.length + 1,
-  }, null, 2) + "\n";
+  }, null, 2)}\n`;
   const home = homedir();
   const destination = join(home, ".ashtray", `${draft.name}.json`);
 
   async function alreadySaved(): Promise<boolean> {
-    const existing = await lstat(destination).catch((error) => {
-      if (error.code === "ENOENT") return null;
+    const existing = await lstat(destination).catch((error: unknown) => {
+      if (isObject(error) && error.code === "ENOENT") return null;
       throw error;
     });
     if (!existing) return false;
@@ -146,7 +148,9 @@ export async function saveAshtrayDraft(threadId: string, text: string): Promise<
   try {
     await runAshtray(binary, ["rename", staging, draft.name]);
   } catch (error) {
-    await runAshtray(binary, ["delete", staging]).catch(() => undefined);
+    await runAshtray(binary, ["delete", staging]).catch(() => {
+      // Cleanup is best effort. Preserve the rename error if there is no saved draft.
+    });
     if (!await alreadySaved()) throw error;
   }
   return draft;

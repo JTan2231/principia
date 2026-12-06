@@ -1,11 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { NewChatDefaults } from "../shared/rpc";
-import { writePrivateJson } from "./private-json";
+import { isJsonObject, isMissingFile, writePrivateJson } from "./private-json";
 
 function decodeDefaults(value: unknown): NewChatDefaults {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
-  const { type, model, effort, permissions } = value as Record<string, unknown>;
+  if (!isJsonObject(value)) return {};
+  const { type, model, effort, permissions } = value;
   const defaults: NewChatDefaults = {};
   if (type === "chat" || type === "ashtray") defaults.type = type;
   if (typeof model === "string" && model.trim() && model.length <= 256) defaults.model = model;
@@ -26,13 +26,15 @@ export function newChatDefaults(dataDirectory: string) {
       try {
         return decodeDefaults(JSON.parse(await readFile(path, "utf8")));
       } catch (error) {
-        if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === "ENOENT") return {};
+        if (error instanceof SyntaxError || isMissingFile(error)) return {};
         throw error;
       }
     },
     write({ type, model, effort, permissions }: NewChatDefaults) {
       const pending = writes.then(() => writePrivateJson(path, { type, model, effort, permissions }));
-      writes = pending.catch(() => {});
+      writes = pending.catch(() => {
+        // A failed write still rejects for its caller, and the next write can proceed.
+      });
       return pending;
     },
     flush() {

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { AshtrayChat } from "../shared/rpc";
-import { writePrivateJson } from "./private-json";
+import { isMissingFile, writePrivateJson } from "./private-json";
 
 export function ashtrayChats(dataDirectory: string) {
   const directory = join(dataDirectory, "ashtray-chats");
@@ -14,9 +14,10 @@ export function ashtrayChats(dataDirectory: string) {
   return {
     async read(threadId: string): Promise<AshtrayChat | null> {
       try {
-        return JSON.parse(await readFile(pathFor(threadId), "utf8"));
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The private store is written by write() below.
+        return JSON.parse(await readFile(pathFor(threadId), "utf8")) as AshtrayChat | null;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+        if (isMissingFile(error)) return null;
         throw error;
       }
     },

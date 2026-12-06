@@ -1,4 +1,5 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn } from "node:child_process";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import type { CollaborationMode } from "./generated/CollaborationMode";
 import type { InitializeParams } from "./generated/InitializeParams";
 import type { InitializeResponse } from "./generated/InitializeResponse";
@@ -43,7 +44,7 @@ import type { TurnInterruptResponse } from "./generated/v2/TurnInterruptResponse
 import type { TurnStartParams } from "./generated/v2/TurnStartParams";
 import type { TurnStartResponse } from "./generated/v2/TurnStartResponse";
 
-type Methods = {
+export type Methods = {
   initialize: [InitializeParams, InitializeResponse];
   "account/read": [GetAccountParams, GetAccountResponse];
   "account/login/start": [Extract<LoginAccountParams, { type: "chatgpt" }>, LoginAccountResponse];
@@ -110,12 +111,16 @@ const MAX_FRAME_LENGTH = 32 * 1024 * 1024;
 const MAX_PENDING_REQUESTS = 128;
 
 export class CodexRpcError extends Error {
+  override readonly name = "CodexRpcError";
+
   constructor(readonly code: number, message: string) {
     super(message);
   }
 }
 
-export class CodexConnectionError extends Error {}
+export class CodexConnectionError extends Error {
+  override readonly name = "CodexConnectionError";
+}
 
 export function isObject(value: unknown): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -138,6 +143,7 @@ export class CodexTransport {
 
     const env: Record<string, string> = { CODEX_HOME: this.options.codexHome };
     for (const name of ["HOME", "USER", "LOGNAME", "PATH", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE"]) {
+      // oxlint-disable-next-line node/no-process-env -- Pass only allowlisted values to the child.
       const value = process.env[name];
       if (value !== undefined) env[name] = value;
     }
@@ -201,7 +207,7 @@ export class CodexTransport {
       const timer = setTimeout(() => {
         child.kill("SIGKILL");
         resolve();
-      }, 1_000);
+      }, 1000);
       child.once("close", () => {
         clearTimeout(timer);
         resolve();
@@ -217,8 +223,9 @@ export class CodexTransport {
     if (connection.pending.size >= MAX_PENDING_REQUESTS) {
       throw new Error("Too many pending Codex requests.");
     }
-    const id = `principia-${++this.nextRequestId}`;
-    const result = await new Promise<unknown>((resolve, reject) => {
+    this.nextRequestId += 1;
+    const id = `principia-${this.nextRequestId}`;
+    const result = await new Promise<unknown>((resolve, reject: (error: Error) => void) => {
       const timer = setTimeout(() => {
         this.disconnect(connection, `Codex did not answer ${method}.`);
       }, REQUEST_TIMEOUT_MS);
@@ -228,9 +235,10 @@ export class CodexTransport {
       } catch (error) {
         clearTimeout(timer);
         connection.pending.delete(id);
-        reject(error);
+        reject(error instanceof Error ? error : new CodexConnectionError("Could not write to Codex."));
       }
     });
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Response IDs tie results to the pinned server's generated method contracts.
     return result as Methods[Method][1];
   }
 

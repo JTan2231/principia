@@ -9,6 +9,7 @@
     "desktop:prepare": "electrobun prepare",
     "dev": "bun scripts/verify-pin.ts && electrobun dev",
     "build": "bun scripts/verify-pin.ts && electrobun build && bun scripts/verify-pin.ts build/dev-macos-arm64/Principia-dev.app/Contents/Resources/app/codex && codesign --force --sign - build/dev-macos-arm64/Principia-dev.app && codesign --verify --deep --strict build/dev-macos-arm64/Principia-dev.app",
+    "lint": "oxlint",
     "typecheck": "tsc --noEmit",
     "test": "bun test"
   },
@@ -24,6 +25,8 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "electrobun": "2.0.8",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "typescript": "7.0.2"
   }
 }

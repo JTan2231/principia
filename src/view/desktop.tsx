@@ -14,6 +14,7 @@ const rpc = Electroview.defineRPC<DesktopRPC>({
     },
   },
 });
+// oxlint-disable-next-line eslint/no-new -- Construction connects RPC to the webview.
 new Electroview({ rpc });
 
 const bridge: AppBridge = {
@@ -47,4 +48,8 @@ const bridge: AppBridge = {
   },
 };
 
-createRoot(document.getElementById("root")!).render(<App bridge={bridge} />);
+const root = document.querySelector("#root");
+if (root === null) {
+  throw new Error("The Principia view is missing its root element.");
+}
+createRoot(root).render(<App bridge={bridge} />);

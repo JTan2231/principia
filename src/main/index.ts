@@ -8,6 +8,7 @@ import { ashtrayChats } from "./ashtray-chats";
 import { chatPermissions } from "./chat-permissions";
 import { newChatDefaults } from "./new-chat-defaults";
 import { verifyCodexPackage } from "./pin";
+import { isJsonObject, isMissingFile } from "./private-json";
 import { prepareProfile } from "./profile";
 
 const page = "views://main/index.html";
@@ -23,11 +24,6 @@ let state: AppState = {
   error: null,
 };
 
-function publish(event: AppEvent) {
-  if (event.type === "state") state = event.state;
-  if (!closing) rpc.send.appEvent(event);
-}
-
 function initService(): Promise<AppState> {
   if (closing) return Promise.resolve(state);
   if (startup) return startup;
@@ -36,8 +32,10 @@ function initService(): Promise<AppState> {
     try {
       if (!service) {
         const binary = await verifyCodexPackage(resolve(VIEWS_FOLDER, "../codex"));
+        // oxlint-disable-next-line typescript/no-unnecessary-condition -- The quit handler can run while package verification is pending.
         if (closing) return state;
         const profile = await prepareProfile(Utils.paths.userData);
+        // oxlint-disable-next-line typescript/no-unnecessary-condition -- Profile setup also yields to the quit handler.
         if (closing) return state;
         service = new CodexService({
           binary,
@@ -52,13 +50,12 @@ function initService(): Promise<AppState> {
       const next = await service.reconnect();
       publish({ type: "state", state: next });
     } catch (error) {
-      const missing = error instanceof Error && "code" in error && error.code === "ENOENT";
       publish({
         type: "state",
         state: {
           ...state,
           connection: "offline",
-          error: missing
+          error: isMissingFile(error)
             ? "The pinned Codex package is missing. Run bun run codex:prepare, then rebuild the app."
             : error instanceof Error ? error.message : "Could not start Codex.",
         },
@@ -103,6 +100,18 @@ function validateChatType(type: unknown) {
   }
 }
 
+function validateChatDefaults(params: unknown) {
+  if (!isJsonObject(params)) throw new TypeError("Enter valid chat settings.");
+  if (params.model !== undefined) text(params.model, "model", 256);
+  if (params.effort !== undefined) text(params.effort, "reasoning effort", 64);
+  validateChatType(params.type);
+  validatePermissions(params.permissions);
+}
+
+function validateApprovalDecision(decision: unknown) {
+  if (decision !== "accept" && decision !== "decline") throw new Error("Select an approval decision.");
+}
+
 const rpc = BrowserView.defineRPC<DesktopRPC>({
   handlers: {
     requests: {
@@ -110,11 +119,7 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
       getNewChatDefaults: () => defaults.read(),
       setNewChatDefaults: (params) => {
         if (closing) throw new Error("Principia is closing.");
-        if (!params || typeof params !== "object" || Array.isArray(params)) throw new Error("Enter valid chat settings.");
-        if (params.model !== undefined) text(params.model, "model", 256);
-        if (params.effort !== undefined) text(params.effort, "reasoning effort", 64);
-        validateChatType(params.type);
-        validatePermissions(params.permissions);
+        validateChatDefaults(params);
         return defaults.write(params);
       },
       reconnect: () => initService(),
@@ -125,20 +130,21 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
       listProjects: () => codex().listProjects(),
       addProjectFolder: async () => {
         const client = codex();
-        const [path] = await Utils.openFileDialog({
+        const paths = await Utils.openFileDialog({
           canChooseFiles: false,
           canChooseDirectory: true,
           allowsMultipleSelection: false,
         });
+        const path = paths.at(0);
         return path === undefined ? null : client.addProjectFolder(path);
       },
-      openChatLink: (params) => {
+      openChatLink: (params: { url?: unknown } | null | undefined) => {
         const url = chatLinkUrl(params?.url);
         if (!url) throw new Error("Enter a valid web link.");
         if (!Utils.openExternal(url)) throw new Error("Could not open the default browser.");
       },
       listChats: (params) => {
-        if (typeof params.archived !== "boolean") throw new Error("Select a history list.");
+        if (typeof params.archived !== "boolean") throw new TypeError("Select a history list.");
         validatePage(params.cursor);
         return codex().listChats(params);
       },
@@ -165,9 +171,7 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
       },
       respondToApproval: (params) => {
         text(params.id, "approval ID", 128);
-        if (params.decision !== "accept" && params.decision !== "decline") {
-          throw new Error("Select an approval decision.");
-        }
+        validateApprovalDecision(params.decision);
         return codex().respondToApproval(params);
       },
       approveAshtrayDraft: (params) => {
@@ -214,6 +218,11 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
   },
 });
 
+function publish(event: AppEvent) {
+  if (event.type === "state") state = event.state;
+  if (!closing) rpc.send.appEvent(event);
+}
+
 ApplicationMenu.setApplicationMenu([
   { label: "Principia", submenu: [{ role: "quit", accelerator: "q" }] },
   { label: "Edit", submenu: [
@@ -228,6 +237,7 @@ ApplicationMenu.setApplicationMenu([
   { label: "Window", submenu: [{ role: "close", accelerator: "w" }] },
 ]);
 
+// oxlint-disable-next-line eslint/no-new -- Electrobun registers and retains the window when constructed.
 new BrowserWindow({
   title: "Principia",
   url: page,
@@ -237,7 +247,7 @@ new BrowserWindow({
   rpc,
 });
 
-Electrobun.events.on("before-quit", (event) => {
+Electrobun.events.on("before-quit", (event: ReturnType<typeof Electrobun.events.events.app.beforeQuit>) => {
   if (canQuit) return;
   event.response = { allow: false };
   if (closing) return;

@@ -31,6 +31,7 @@ Use **Edit in a new chat** or **Regenerate in a new chat** to start from the his
 ## Verify and build
 
 ```sh
+bun run lint
 bun run typecheck
 bun test
 bun run build
@@ -46,7 +47,7 @@ See the [distribution notes](legal/README.md) before distributing a build.
 
 Install Telete 0.8.3 or later, ShellCheck, and `jq` in addition to the local development tools. CI uses the Bun version in `package.json`. If the Bun on `PATH` differs, CI can use the matching toolchain already installed by Hutch under `~/.hutch/toolchains/bun/`.
 
-Submit committed source through Telete. A normal job installs dependencies from the lockfile, runs ShellCheck, TypeScript, and tests, then builds and verifies the signed app. It installs that same app as `~/Applications/Principia.app`. Integrate branches separately from deployment.
+Submit committed source through Telete. A normal job installs dependencies from the lockfile, runs ShellCheck, type-aware Oxlint, TypeScript, and tests, then builds and verifies the signed app. It installs that same app as `~/Applications/Principia.app`. Integrate branches separately from deployment.
 
 ```sh
 ./ci.sh submit --follow

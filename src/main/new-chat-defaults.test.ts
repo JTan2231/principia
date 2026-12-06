@@ -18,6 +18,7 @@ test("restores the latest new chat settings from private profile storage", async
     await Promise.all([first, second, defaults.flush()]);
 
     expect(await newChatDefaults(directory).read()).toEqual(latest);
+    // oxlint-disable-next-line eslint/no-bitwise -- Mask off the file type bits before checking permissions.
     expect((await stat(join(directory, "new-chat-defaults.json"))).mode & 0o777).toBe(0o600);
   } finally {
     await rm(directory, { force: true, recursive: true });

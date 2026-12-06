@@ -17,6 +17,7 @@ fi
 
 bun install --frozen-lockfile
 bun run desktop:prepare
+bun run lint
 bun run typecheck
 bun run test
 
