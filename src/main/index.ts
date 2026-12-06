@@ -112,6 +112,26 @@ function validateApprovalDecision(decision: unknown) {
   if (decision !== "accept" && decision !== "decline") throw new Error("Select an approval decision.");
 }
 
+function validateCellComments(value: unknown) {
+  if (!Array.isArray(value) || value.length === 0) {
+    throw new Error("Enter at least one cell comment.");
+  }
+  let length = 0;
+  const comments: unknown[] = value;
+  for (const comment of comments) {
+    if (!isJsonObject(comment) || !Array.isArray(comment.pair) || comment.pair.length !== 2 ||
+        (comment.kind !== "addition" && comment.kind !== "modification" && comment.kind !== "removal")) {
+      throw new Error("Select a valid draft cell.");
+    }
+    text(comment.layer, "layer", 64);
+    text(comment.pair[0], "system", 64);
+    text(comment.pair[1], "system", 64);
+    text(comment.text, "cell comment", 65_536);
+    length += comment.text.length;
+    if (length > 65_536) throw new Error("Use at most 65,536 characters across all cell comments.");
+  }
+}
+
 const rpc = BrowserView.defineRPC<DesktopRPC>({
   handlers: {
     requests: {
@@ -176,11 +196,26 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
       },
       approveAshtrayDraft: (params) => {
         validateThread(params);
+        text(params.draftName, "draft name", 64);
         validatePermissions(params.permissions);
         if (params.comments !== undefined && (typeof params.comments !== "string" || params.comments.length > 65_536)) {
           throw new Error("Enter valid approval comments.");
         }
         return codex().approveAshtrayDraft(params);
+      },
+      reviseAshtrayDraft: (params) => {
+        validateThread(params);
+        text(params.draftName, "draft name", 64);
+        validateCellComments(params.comments);
+        return codex().reviseAshtrayDraft(params);
+      },
+      stopAshtrayRevision: (params) => {
+        validateThread(params);
+        return codex().stopAshtrayRevision(params);
+      },
+      retryAshtrayRevisionSave: (params) => {
+        validateThread(params);
+        return codex().retryAshtrayRevisionSave(params);
       },
       retryAshtraySave: (params) => {
         validateThread(params);

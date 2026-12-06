@@ -821,7 +821,7 @@ kbd {
   font-size: 12px;
   font-weight: 650;
 }
-.ashtray-approval-comments textarea {
+.ashtray-approval-comments textarea, .ashtray-cell-review textarea {
   width: 100%;
   max-height: 110px;
   padding: 7px 8px;
@@ -840,6 +840,7 @@ kbd {
   flex-wrap: wrap;
   gap: 8px;
 }
+.ashtray-revision-status { display: grid; justify-items: end; gap: 8px; }
 
 .ashtray-tabs {
   display: flex;
@@ -911,6 +912,11 @@ kbd {
 .ashtray-matrix > tbody > tr > td { color: var(--ink); font-size: 13px; line-height: 1.5; }
 .ashtray-matrix .ashtray-mirrored-cell { background: #faf8fc; }
 .ashtray-matrix .ashtray-same-system { background: #fdfbff; }
+.ashtray-matrix td[data-reviewable] { cursor: pointer; }
+.ashtray-matrix td[data-reviewable]:hover { background: var(--primary-light); }
+.ashtray-cell-review { display: grid; justify-items: start; gap: 5px; }
+.ashtray-changes + .ashtray-cell-review { margin-top: 8px; }
+.ashtray-cell-review .text-button { padding: 0; font-size: 12px; }
 
 .ashtray-changes { padding: 0; margin: 0; list-style: none; }
 .ashtray-changes > li + li { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); }

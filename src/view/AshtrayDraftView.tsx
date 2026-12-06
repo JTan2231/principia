@@ -1,6 +1,9 @@
 import { useCallback, useId, useMemo, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
-import type { AshtrayChange, AshtrayDraft } from "../shared/ashtray";
+import { ashtrayCellKey } from "../shared/ashtray";
+import type { AshtrayCellComment, AshtrayChange, AshtrayDraft } from "../shared/ashtray";
+import type { PermissionMode } from "../shared/rpc";
+import type { DraftReview, RevisionControls } from "./ashtray-review";
 import { Markdown } from "./Markdown";
 
 const operations = [
@@ -10,6 +13,7 @@ const operations = [
 ] as const;
 
 type Operation = AshtrayChange["kind"];
+type CellTarget = Omit<AshtrayCellComment, "text">;
 
 function DraftTabs<Tab extends string>({ label, className, options, value, onSelect, children, focusPanel = false }: {
   label: string;
@@ -55,12 +59,72 @@ function DraftTabs<Tab extends string>({ label, className, options, value, onSel
   </>;
 }
 
-function DraftMatrix({ systems, changes, label, openLink }: {
+function focusComment(input: HTMLTextAreaElement | null) {
+  input?.focus();
+}
+
+function DraftCell({ row, column, layer, operation, entries, openLink, review, openCell, toggle }: {
+  row: string;
+  column: string;
+  layer: string;
+  operation: Operation;
+  entries?: AshtrayChange[];
+  openLink: (url: string) => void;
+  review?: DraftReview;
+  openCell?: string;
+  toggle: (key: string) => void;
+}) {
+  const inputId = useId();
+  const target: CellTarget = { layer, kind: operation, pair: [row, column] };
+  const key = ashtrayCellKey(target);
+  const expanded = openCell === key;
+  const label = row === column ? row : `${row} and ${column}`;
+  const comment = review?.comments?.get(key)?.text ?? "";
+  const editable = Boolean(review && !review.disabled);
+  const action = expanded ? "Close comment" : comment.trim() ? "Edit comment" : "Add comment";
+
+  return <td className={row === column ? "ashtray-same-system" : undefined}
+    data-reviewable={editable && !expanded ? "" : undefined}
+    onClick={event => {
+      const source = event.target;
+      if (editable && !expanded && source instanceof Element &&
+          !source.closest("a, button, label, textarea") && !globalThis.getSelection()?.toString()) toggle(key);
+    }}>
+    {entries ? <ul className="ashtray-changes">{entries.map(entry => <li key={entry.id}>
+      <div className="ashtray-change-id">c{entry.id}</div>
+      <Markdown text={entry.text} openLink={openLink} />
+      {entry.references && <dl className="ashtray-references">
+        <dt>References</dt>
+        <dd><Markdown text={entry.references} openLink={openLink} lineBreaks /></dd>
+      </dl>}
+    </li>)}</ul> : <span className="visually-hidden">No changes</span>}
+    {review && <div className="ashtray-cell-review">
+      <button type="button" className="text-button" aria-label={`${action} for ${label}`}
+        aria-expanded={expanded} aria-controls={expanded ? inputId : undefined}
+        disabled={review.disabled} onClick={() => toggle(key)}>{action}</button>
+      {expanded && <textarea id={inputId} ref={focusComment} rows={3} maxLength={65_536}
+        aria-label={`Comment for ${label}`} disabled={review.disabled} value={comment}
+        onChange={event => review.onComment({ ...target, text: event.currentTarget.value })}
+        onKeyDown={event => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          event.currentTarget.parentElement?.querySelector("button")?.focus();
+          toggle(key);
+        }} />}
+    </div>}
+  </td>;
+}
+
+function DraftMatrix({ systems, changes, layer, operation, openLink, review }: {
   systems: string[];
   changes: AshtrayChange[];
-  label: string;
+  layer: string;
+  operation: Operation;
   openLink: (url: string) => void;
+  review?: DraftReview;
 }) {
+  const [openCell, setOpenCell] = useState<string>();
+  const toggle = useCallback((key: string) => setOpenCell(previous => previous === key ? undefined : key), []);
   if (systems.length === 0) return <p className="ashtray-empty">No systems in this draft.</p>;
 
   const byPair = new Map<string, AshtrayChange[]>();
@@ -72,7 +136,7 @@ function DraftMatrix({ systems, changes, label, openLink }: {
   }
 
   return <table className="ashtray-matrix">
-    <caption className="visually-hidden">{label}</caption>
+    <caption className="visually-hidden">Changes by system pair in {layer}</caption>
     <thead>
       <tr>
         <th scope="col">Systems</th>
@@ -85,27 +149,78 @@ function DraftMatrix({ systems, changes, label, openLink }: {
         {systems.map((column, columnIndex) => {
           // Ashtray pairs are unordered. Show each one where the system names appear in ascending order.
           if (rowIndex > columnIndex) return <td key={column} className="ashtray-mirrored-cell" aria-hidden="true" />;
-          const entries = byPair.get(`${row}:${column}`);
-          return <td key={column} className={row === column ? "ashtray-same-system" : undefined}>
-            {entries ? <ul className="ashtray-changes">{entries.map(entry => <li key={entry.id}>
-              <div className="ashtray-change-id">c{entry.id}</div>
-              <Markdown text={entry.text} openLink={openLink} />
-              {entry.references && <dl className="ashtray-references">
-                <dt>References</dt>
-                <dd><Markdown text={entry.references} openLink={openLink} lineBreaks /></dd>
-              </dl>}
-            </li>)}</ul> : <span className="visually-hidden">No changes</span>}
-          </td>;
+          return <DraftCell key={column} row={row} column={column} layer={layer} operation={operation}
+            entries={byPair.get(`${row}:${column}`)} openLink={openLink} review={review} openCell={openCell} toggle={toggle} />;
         })}
       </tr>)}
     </tbody>
   </table>;
 }
 
-export default function AshtrayDraftView({ draft, children, openLink }: {
+export function AshtrayDraftActions({
+  threadId, review, stopThreadId, stopping, comments, canChooseAccess, permissions, permissionLabels,
+  canApprove, approveAgain, onStop, onApprove, onChangeComments, onChangePermissions,
+}: {
+  threadId: string;
+  review: RevisionControls;
+  stopThreadId: string | null | undefined;
+  stopping: boolean;
+  comments: string;
+  canChooseAccess: boolean;
+  permissions: PermissionMode;
+  permissionLabels: Record<PermissionMode, string>;
+  canApprove: boolean;
+  approveAgain: boolean;
+  onStop: (threadId: string) => Promise<void>;
+  onApprove: (threadId: string) => Promise<void>;
+  onChangeComments: (threadId: string, comments: string) => void;
+  onChangePermissions: (permissions: string) => void;
+}) {
+  const { revision } = review;
+  if (review.revising) {
+    return <div className="ashtray-revision-status">
+      <output>{revision?.phase === "saving" ? "Saving revised draft…" :
+        review.stopping ? "Stopping revision…" : "Revising draft…"}</output>
+      {review.canStop && <button type="button" className="secondary-button" disabled={review.stopping}
+        onClick={() => { void review.stop(); }}>Stop revision</button>}
+    </div>;
+  }
+  if (stopThreadId) {
+    return <button type="button" className="secondary-button" disabled={stopping}
+      onClick={() => { void onStop(stopThreadId); }}>{stopping ? "Stopping…" : "Stop response"}</button>;
+  }
+  const retryingSave = revision?.canRetrySave === true;
+  return <div className="ashtray-approval">
+    <label className="ashtray-approval-comments">
+      Approval comments (optional)
+      <textarea rows={2} maxLength={65_536} disabled={!canChooseAccess} value={comments}
+        onChange={event => onChangeComments(threadId, event.currentTarget.value)} />
+    </label>
+    <div className="ashtray-approval-actions">
+      <select className="composer-picker" aria-label="Implementation permissions" disabled={!canChooseAccess}
+        value={permissions} aria-describedby={permissions === "read-only" ? "ashtray-permissions-help" : undefined}
+        onChange={event => onChangePermissions(event.currentTarget.value)}>
+        {Object.entries(permissionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+      {review.showRevise && <button type="button" className="secondary-button" disabled={!review.canRevise}
+        onClick={() => { void review.revise(); }}>{retryingSave ? "Retry saving revision" : "Revise"}</button>}
+      <button type="button" className="primary-button" disabled={!canApprove}
+        onClick={() => { void onApprove(threadId); }}>{approveAgain ? "Approve again" : "Approve"}</button>
+    </div>
+    {permissions === "read-only" && <p id="ashtray-permissions-help">
+      Select Ask for Approval or Full Access to implement this draft.
+    </p>}
+    {review.commentsTooLong && <p role="alert">Cell comments can contain up to 65,536 characters in total.</p>}
+    {revision?.error && <p role="alert">{revision.error}</p>}
+    {revision?.phase === "interrupted" && <output>Revision stopped.</output>}
+  </div>;
+}
+
+export default function AshtrayDraftView({ draft, children, openLink, review }: {
   draft: AshtrayDraft;
   children?: ReactNode;
   openLink: (url: string) => void;
+  review?: DraftReview;
 }) {
   const titleId = useId();
   const { layers, layerTabs, systems } = useMemo(() => {
@@ -143,8 +258,8 @@ export default function AshtrayDraftView({ draft, children, openLink }: {
       value={layer} onSelect={setSelectedLayer}>
       <DraftTabs label="Change type" className="operation" options={categories} value={operation}
         focusPanel onSelect={selectOperation}>
-        <DraftMatrix systems={systems} changes={changes} openLink={openLink}
-          label={`Changes by system pair in ${layer}`} />
+        <DraftMatrix systems={systems} changes={changes} openLink={openLink} layer={layer} operation={operation}
+          review={review} />
       </DraftTabs>
     </DraftTabs>
   </section>;

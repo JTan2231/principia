@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import type { RequestId } from "../generated/RequestId";
@@ -23,6 +23,8 @@ type Thread = {
   turns: Turn[];
   status: { type: "idle" | "active" };
   drafting?: boolean;
+  ephemeral?: boolean;
+  forkedFromId?: string;
 };
 type Project = { id: string; name: string; roots: { path: string }[]; idempotencyKey: string };
 export type Stored = { account: "chatgpt" | "apiKey" | null; threads: Record<string, Thread>; projects: Project[] };
@@ -63,6 +65,8 @@ try {
   const saved: unknown = JSON.parse(readFileSync(path, "utf8"));
   if (typeof saved !== "object" || saved === null) throw new Error("Invalid fixture state.");
   Object.assign(state, saved);
+  // The snapshot keeps revision turns for test assertions. A new server cannot resume them.
+  state.threads = Object.fromEntries(Object.entries(state.threads).filter(([, thread]) => thread.ephemeral !== true));
 } catch (error) {
   if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
 }
@@ -123,13 +127,15 @@ function startTurn(params: StartTurnParams, reply: (result: object) => void, rej
   const disconnectDraft = text.startsWith("ashtray disconnect after save");
   const fullAccessDraft = text.startsWith("ashtray disconnect after save with full access");
   const implementation = text.startsWith("Implement the approved Ashtray draft.");
+  const reviewing = text === "ashtray review fixture";
+  const revising = text.startsWith("Revise the Ashtray draft using the cell comments below.");
   const project = state.projects.find(candidate => candidate.id === thread.projectId);
-  const expectedCwd = project?.roots[0]?.path ?? codexHome;
+  const expectedCwd = project?.roots[0]?.path ?? (revising && codexHome ? realpathSync(codexHome) : codexHome);
   if (thread.cwd !== expectedCwd || params.cwd !== undefined) {
     reject("Unexpected working directory in turn/start");
     return;
   }
-  const expectedEffort = fullAccessDraft ? "ultra" : expectedEfforts.get(text);
+  const expectedEffort = fullAccessDraft || reviewing || revising ? "ultra" : expectedEfforts.get(text);
   const settings = params.collaborationMode?.settings;
   if (implementation
     ? params.collaborationMode?.mode !== "default" || settings?.reasoning_effort !== "ultra" ||
@@ -152,7 +158,7 @@ function startTurn(params: StartTurnParams, reply: (result: object) => void, rej
     reject("Unexpected permissions in turn/start");
     return;
   }
-  const drafting = text === "ashtray fixture" || text === "ashtray interrupted" || disconnectDraft;
+  const drafting = text === "ashtray fixture" || text === "ashtray interrupted" || disconnectDraft || reviewing || revising;
   const schema = params.outputSchema;
   if ((drafting || implementation) !== Boolean(thread.drafting) || (drafting
     ? typeof schema !== "object" || schema === null || Array.isArray(schema) ||
@@ -161,12 +167,27 @@ function startTurn(params: StartTurnParams, reply: (result: object) => void, rej
     reject("Unexpected Ashtray output schema");
     return;
   }
+  if (revising && (thread.ephemeral !== true || !thread.forkedFromId || thread.model !== "test-other" ||
+      thread.turns.length !== 1 || thread.turns[0].status !== "completed")) {
+    reject("Expected a fresh ephemeral fork of the completed Ashtray draft");
+    return;
+  }
   thread.model = settings?.model ?? params.model ?? thread.model;
   thread.reasoningEffort = settings?.reasoning_effort ?? params.effort ?? thread.reasoningEffort;
   const user: Item = { id: crypto.randomUUID(), type: "userMessage", clientId: params.clientUserMessageId, content: params.input };
+  const revisionName = text.includes("Second revision marker") ? "fixture-second" : "fixture-first";
+  const draftOutput = reviewing || revising ? {
+    name: revising ? revisionName : "fixture",
+    systems: ["cli", "store"],
+    layers: ["application", "storage"],
+    changes: [{
+      pair: ["cli", "store"], kind: "addition", layer: "storage",
+      text: revising ? `Save preferences (${revisionName}).` : "Save preferences.", references: "",
+    }],
+  } : { name: "fixture", systems: [], layers: ["application"], changes: [] };
   const assistant: Item = drafting ? {
     id: crypto.randomUUID(), type: "agentMessage", phase: "final_answer",
-    text: JSON.stringify({ name: "fixture", systems: [], layers: ["application"], changes: [] }),
+    text: JSON.stringify(draftOutput),
   } : { id: crypto.randomUUID(), type: "agentMessage", text: "Final 🟢" };
   const turn: Turn = { id: crypto.randomUUID(), items: [user], status: "inProgress", error: null };
   const { id: threadId } = thread;
@@ -207,8 +228,9 @@ function startTurn(params: StartTurnParams, reply: (result: object) => void, rej
     turn.items.push(completed);
     notify("item/completed", { threadId, turnId: turn.id, item: completed });
   }
-  if (text === "keep running" || text === "ashtray interrupted") {
+  if (text === "keep running" || text === "ashtray interrupted" || (revising && text.includes("Hold revision marker"))) {
     thread.status.type = "active";
+    if (revising) save();
     reply({ turn });
     startWaitingTurn?.();
     startWaitingTurn = undefined;
@@ -262,6 +284,26 @@ function startTurn(params: StartTurnParams, reply: (result: object) => void, rej
   save();
   notify("turn/completed", { threadId, turn: drafting ? { ...turn, items: [] } : turn });
   reply({ turn: { ...turn, items: [], status: "inProgress" } });
+}
+
+function forkThread(params: Methods["thread/fork"][0], reply: (result: object) => void, reject: (message: string) => void) {
+  const thread = state.threads[params.threadId];
+  const cutoff = thread.turns.findIndex((turn) => turn.id === params.lastTurnId);
+  if (params.ephemeral === true && (cutoff === -1 || params.excludeTurns !== true || params.sandbox !== "read-only" ||
+      params.approvalPolicy !== "never")) {
+    reject("Invalid revision fork settings");
+    return;
+  }
+  const fork: Thread = {
+    ...newThread(params.cwd ?? thread.cwd, thread.projectId, params.model ?? thread.model),
+    reasoningEffort: thread.reasoningEffort,
+    ephemeral: params.ephemeral,
+    forkedFromId: thread.id,
+    drafting: thread.drafting === true || params.developerInstructions?.includes("Ashtray") === true,
+    turns: thread.turns.slice(0, cutoff + 1),
+  };
+  state.threads[fork.id] = fork;
+  reply({ thread: fork, cwd: fork.cwd });
 }
 
 const lines = createInterface({ input: process.stdin });
@@ -370,10 +412,13 @@ lines.on("line", (line) => {
       reply({ project });
       break;
     }
-    case "thread/list":
+    case "thread/list": {
       if (params.sourceKinds?.includes("vscode") !== true || params.modelProviders?.length !== 0) process.exit(6);
-      reply({ data: Object.values(state.threads).filter((item) => item.archived === params.archived && item.turns.length > 0), nextCursor: null });
+      const data = Object.values(state.threads).filter(item =>
+        item.ephemeral !== true && item.archived === params.archived && item.turns.length > 0);
+      reply({ data, nextCursor: null });
       break;
+    }
     case "thread/start": {
       if (params.sandbox !== "read-only" || params.approvalPolicy !== "never") process.exit(7);
       const fresh = newThread(params.cwd ?? codexHome, params.projectId ?? null, params.model ?? undefined);
@@ -414,17 +459,12 @@ lines.on("line", (line) => {
       reply(thread.archived ? {} : { thread });
       break;
     }
-    case "thread/fork": {
-      const thread = state.threads[params.threadId];
-      const cutoff = thread.turns.findIndex((turn) => turn.id === params.lastTurnId);
-      const fork = {
-        ...newThread(params.cwd ?? codexHome, thread.projectId, thread.model),
-        turns: thread.turns.slice(0, cutoff + 1),
-      };
-      state.threads[fork.id] = fork;
-      reply({ thread: fork, cwd: fork.cwd });
+    case "thread/fork":
+      forkThread(params, reply, reject);
       break;
-    }
+    case "thread/unsubscribe":
+      reply({ status: "unsubscribed" });
+      break;
     case "thread/revert": {
       const thread = state.threads[params.threadId];
       thread.turns = thread.turns.slice(0, thread.turns.findIndex((turn) => turn.id === params.beforeTurnId));
@@ -448,6 +488,7 @@ lines.on("line", (line) => {
       }
       turn.status = "interrupted";
       thread.status.type = "idle";
+      if (thread.ephemeral === true) save();
       reply({});
       notify("turn/completed", { threadId: thread.id, turn });
       break;

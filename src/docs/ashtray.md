@@ -20,6 +20,26 @@ When the chat shows **Saved to Ashtray**, select a layer. Select **Add**,
 change within one system on the diagonal. It shows a change that involves
 two systems in the cell for that pair.
 
+## Revise a draft
+
+1. Open a draft and select the layer and type of change.
+2. Select a cell to open its comment field. Select an empty cell to ask for a
+   change that is missing.
+3. Enter a comment. Repeat for each cell that you want to revise.
+4. Select **Revise** to send the comments to Codex together.
+5. Review the new draft after it saves. Repeat these steps to make more changes.
+
+Principia keeps cell comments in memory while the app is open. Clear a field to
+remove its comment. Selecting **Revise** sends the current draft and the comments
+in a fork of the original conversation. The fork uses **Read-only** access.
+The source chat shows the revision status. After the new draft saves, Principia
+displays it and clears the submitted comments.
+
+Select **Stop revision** to stop an active revision. If a revision stops or
+fails, the current draft and its comments stay available. Keep the app open
+if the revision completes and the save fails. Correct the save problem, then
+select **Retry saving revision** to save the completed response.
+
 ## Approve a draft
 
 1. Open the chat that contains the saved draft. Review the changes.
@@ -27,8 +47,10 @@ two systems in the cell for that pair.
 3. Enter any implementation notes in **Approval comments (optional)**.
 4. Select **Approve**.
 
-Codex uses the original request, the saved draft, and any approval comments in
-a new turn. Principia keeps your comments if sending the approval fails.
+Codex uses the original request, the current saved draft, and any approval
+comments in a new turn in the source chat. Revision prompts and responses
+stay in their forks. Principia keeps your approval comments if sending the
+approval fails.
 
 The implementation uses the same working directory as the draft. Follow
 progress in **Chat log**. Select **Stop response** to stop an active implementation.
@@ -53,11 +75,11 @@ accept another message.
 ## Stored drafts
 
 Ashtray stores the draft at `~/.ashtray/<draft-name>.json`. Principia uses the
-draft name and the chat ID to derive a stable file name. If that file already
-contains the same draft, Principia uses it. A file with different content
-causes the save to fail.
+draft name and the ID of the conversation that produced it to derive a stable
+file name. If that file already contains the same draft, Principia uses it.
+A file with different content causes the save to fail.
 
-Principia retains the saved draft and implementation state in its local chat
-metadata. Each Ashtray chat can have one saved draft. Start a new chat to
-make another proposal. When you delete a chat, its saved draft file stays
-in Ashtray.
+Principia retains the current saved draft and implementation state in its
+local chat metadata. Ashtray saves revisions as separate files. Start a new
+chat to make another proposal. When you delete a chat, its saved draft files
+stay in Ashtray.

@@ -1,96 +1,16 @@
 import { expect, test } from "bun:test";
 import { rejects } from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, realpath, rename, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chatPermissions } from "../main/chat-permissions";
 import type { AshtrayDraft } from "../shared/ashtray";
-import type { AppEvent, AppState, AshtrayChat, Generation } from "../shared/rpc";
 import { CodexService } from "./service";
-import type { Stored } from "./test-fixtures/server";
-
-type FinishSignIn = (error?: string) => Promise<number>;
+import {
+  ashtrayStorage, latestGeneration, readFixtureState, signIn, waitForAccount, waitForPhase, withService,
+} from "./test-fixtures/client";
 
 function ignoreReopenedCallback() {
   // Reopened service instances do not collect events or perform browser sign-in.
-}
-
-async function readFixtureState(path: string): Promise<Stored> {
-  const saved: unknown = JSON.parse(await readFile(path, "utf8"));
-  if (typeof saved !== "object" || saved === null) throw new Error("Invalid fixture state.");
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- This file is written by the test fixture in the temporary profile.
-  return saved as Stored;
-}
-
-async function withService(
-  run: (service: CodexService, events: AppEvent[], finishSignIn: FinishSignIn, home: string) => Promise<void>,
-  options?: { initialAccount?: "apiKey"; ashtray?: ConstructorParameters<typeof CodexService>[0]["ashtray"] },
-) {
-  const home = await mkdtemp(join(tmpdir(), "principia-test-"));
-  const binary = join(home, "fake-codex.ts");
-  const fixture = await readFile(new URL("test-fixtures/server.ts", import.meta.url), "utf8");
-  await writeFile(binary, `#!${process.execPath}\n${fixture}`, { mode: 0o700 });
-  const events: AppEvent[] = [];
-  let authUrl: URL | undefined;
-  const service = new CodexService({
-    binary, codexHome: home, cwd: home, ashtray: options?.ashtray, chatPermissions: chatPermissions(home),
-    openSignInUrl: (url) => { authUrl = new URL(url); },
-  }, (event) => { events.push(event); });
-  try {
-    if (options?.initialAccount) {
-      await writeFile(join(home, "fake-server.json"), JSON.stringify({ account: options.initialAccount, threads: {} }));
-    }
-    expect(await service.getState()).toMatchObject({ connection: "ready", account: "signedOut" });
-    await run(service, events, async (error) => {
-      if (authUrl === undefined) throw new Error("Codex sign-in did not open the browser.");
-      expect(authUrl.origin).toBe("https://auth.openai.com");
-      const redirect = authUrl.searchParams.get("redirect_uri");
-      const state = authUrl.searchParams.get("state");
-      if (redirect === null || state === null) throw new Error("Codex sign-in URL was missing callback details.");
-      const callback = new URL(redirect);
-      callback.searchParams.set("state", state);
-      if (error) callback.searchParams.set("error", error);
-      const response = await fetch(callback);
-      await response.text();
-      return response.status;
-    }, home);
-  } finally {
-    await service.close();
-    await rm(home, { recursive: true, force: true });
-  }
-}
-
-function latestGeneration(state: AppState): Generation | undefined {
-  return Object.values(state.generations).at(-1);
-}
-
-async function waitForPhase(service: CodexService, phase: Generation["phase"], clientId?: string) {
-  // oxlint-disable eslint/no-await-in-loop -- Poll the live service at a fixed interval.
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const state = await service.getState();
-    const generation = clientId ? state.generations[clientId] : latestGeneration(state);
-    if (generation?.phase === phase && generation.threadId) return;
-    await Bun.sleep(5);
-  }
-  // oxlint-enable eslint/no-await-in-loop
-  throw new Error(`Turn did not reach ${phase}`);
-}
-
-async function waitForAccount(service: CodexService, account: AppState["account"]) {
-  // oxlint-disable eslint/no-await-in-loop -- Poll the live service at a fixed interval.
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const state = await service.getState();
-    if (state.account === account) return state;
-    await Bun.sleep(5);
-  }
-  // oxlint-enable eslint/no-await-in-loop
-  throw new Error(`Account did not reach ${account}`);
-}
-
-async function signIn(service: CodexService, finishSignIn: FinishSignIn) {
-  await service.login();
-  expect(await finishSignIn()).toBe(200);
-  await waitForAccount(service, "signedIn");
 }
 
 test("waits for browser sign-in and allows retry after failure or cancellation", async () => {
@@ -372,18 +292,6 @@ test("lists a first message before turn admission and stops only the selected co
 
 const draft: AshtrayDraft = { name: "fixture", systems: [], layers: ["application"], changes: [] };
 
-function ashtrayStorage(saveDraft: (threadId: string, text: string) => Promise<AshtrayDraft>) {
-  const saved = new Map<string, AshtrayChat>();
-  return {
-    read: (threadId: string) => Promise.resolve(saved.get(threadId) ?? null),
-    write: (threadId: string, chat: AshtrayChat) => {
-      saved.set(threadId, chat);
-      return Promise.resolve();
-    },
-    saveDraft,
-  };
-}
-
 test("saves only the structured final item for a project draft when turn completion omits items", async () => {
   const outputs: string[] = [];
   const ashtray = ashtrayStorage((_threadId, text) => {
@@ -455,7 +363,7 @@ test("implements a recovered Ashtray draft in the original project chat with its
     await waitForPhase(service, "running");
     await service.stop({ threadId });
     await waitForPhase(service, "interrupted");
-    await rejects(service.approveAshtrayDraft({ threadId }), /no saved Ashtray draft/u);
+    await rejects(service.approveAshtrayDraft({ threadId, draftName: plan.name }), /no saved Ashtray draft/u);
     await rejects(service.send({
       threadId, text: original, model: "test-other", effort: "ultra", permissions: "full-access",
     }));
@@ -465,7 +373,7 @@ test("implements a recovered Ashtray draft in the original project chat with its
       .toEqual(["ashtray interrupted", original]);
 
     const beforeApproval = events.length;
-    expect(await service.approveAshtrayDraft({ threadId })).toEqual({ threadId });
+    expect(await service.approveAshtrayDraft({ threadId, draftName: plan.name })).toEqual({ threadId });
     await waitForPhase(service, "completed");
     const updates = events.slice(beforeApproval).flatMap(event =>
       event.type === "state" ? Object.values(event.state.generations) : []);
@@ -498,7 +406,7 @@ test("implements a recovered Ashtray draft in the original project chat with its
         original, "Approved Ashtray draft.", "Checking the proposed changes.", "Command (completed)\n\n~~~\npwd\n~~~", "Final 🟢",
       ]);
       expect(log.filter(message => message.kind === "activity")).toHaveLength(1);
-      await rejects(reopened.approveAshtrayDraft({ threadId }), /completed implementation run/u);
+      await rejects(reopened.approveAshtrayDraft({ threadId, draftName: plan.name }), /completed implementation run/u);
       expect((await reopened.listChats({ archived: false })).data.map(entry => entry.id)).toEqual([threadId]);
     } finally {
       await reopened.close();
@@ -522,7 +430,7 @@ test.each([
     const threadId = latestGeneration(await service.reconnect())?.threadId;
     if (threadId === undefined || threadId === null) throw new Error("The draft was not recovered.");
 
-    expect(await service.approveAshtrayDraft({ threadId, comments })).toEqual({ threadId });
+    expect(await service.approveAshtrayDraft({ threadId, draftName: draft.name, comments })).toEqual({ threadId });
     await waitForPhase(service, "completed");
 
     const saved = await readFixtureState(join(home, "fake-server.json"));
@@ -576,18 +484,18 @@ test("retries a completed legacy Read-only Ashtray approval with explicitly sele
       const legacy = await reopened.readChat({ threadId });
       expect(legacy.ashtray?.permissions).toBeUndefined();
       expect(legacy.chat.permissions).toBeUndefined();
-      await rejects(reopened.approveAshtrayDraft({ threadId }), /Choose Ask for Approval or Full Access/u);
-      await rejects(reopened.approveAshtrayDraft({ threadId, permissions: "read-only" }), /Choose Ask for Approval or Full Access/u);
+      await rejects(reopened.approveAshtrayDraft({ threadId, draftName: draft.name }), /Choose Ask for Approval or Full Access/u);
+      await rejects(reopened.approveAshtrayDraft({ threadId, draftName: draft.name, permissions: "read-only" }), /Choose Ask for Approval or Full Access/u);
       expect(await reopened.readChat({ threadId })).toEqual(legacy);
 
-      expect(await reopened.approveAshtrayDraft({ threadId, permissions: "full-access" })).toEqual({ threadId });
+      expect(await reopened.approveAshtrayDraft({ threadId, draftName: draft.name, permissions: "full-access" })).toEqual({ threadId });
       await waitForPhase(reopened, "completed");
       const retried = await reopened.readChat({ threadId });
       expect(retried.ashtray?.permissions).toBe("full-access");
       expect(retried.data.flatMap(turn => turn.messages.map(message => message.text))).toContain(refusal);
       expect(retried.data.at(-1)?.messages.at(-1)?.text).toBe("Final 🟢");
       expect((await reopened.listChats({ archived: false })).data.map(entry => entry.id)).toEqual([threadId]);
-      await rejects(reopened.approveAshtrayDraft({ threadId }), /completed implementation run/u);
+      await rejects(reopened.approveAshtrayDraft({ threadId, draftName: draft.name }), /completed implementation run/u);
     } finally {
       await reopened.close();
     }

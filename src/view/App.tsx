@@ -4,7 +4,8 @@ import type {
   AppBridge, AppState, ChatPage, ChatSummary, ChatTurn, ChatType, Generation, ModelOption, Page, PermissionMode,
   NewChatDefaults, ProjectFolder,
 } from "../shared/rpc";
-import AshtrayDraftView from "./AshtrayDraftView";
+import { useAshtrayReview } from "./ashtray-review";
+import AshtrayDraftView, { AshtrayDraftActions } from "./AshtrayDraftView";
 import { Markdown, MarkdownPreview } from "./Markdown";
 
 type IconName = "brand" | "plus" | "message" | "matrix" | "archive" | "chevron" | "more" |
@@ -251,6 +252,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const [sendingThreads, setSendingThreads] = useState(() => new Set<string>());
   const [stoppingThreads, setStoppingThreads] = useState(() => new Set<string>());
   const [responseErrors, setResponseErrors] = useState(() => new Map<string, string>());
+  const setResponseError = useCallback((threadId: string, error?: string) => {
+    setResponseErrors(previous => withChatText(previous, threadId, error));
+  }, []);
   const [answeringApprovals, setAnsweringApprovals] = useState(() => new Set<string>());
   const [actionError, setActionError] = useState<string | null>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
@@ -274,7 +278,6 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const online = appState.connection !== "offline";
   const signingIn = appState.account === "signingIn";
   const generations = Object.values(appState.generations);
-  const anyGenerating = generations.some(generation => isGenerating(generation)) || sendingThreads.size > 0 || Boolean(draftSubmission?.pending);
 
   useEffect(() => {
     let active = true;
@@ -398,7 +401,15 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const stopping = Boolean(live?.threadId && stoppingThreads.has(live.threadId));
   const stopThreadId = isGenerating(live) && !saving ? live?.threadId : null;
   const ashtray = live?.ashtray ?? page?.ashtray;
-  const ashtrayDraft = ashtray?.draft;
+  const implementationId = ashtray?.implementationClientIds?.at(-1);
+  const review = useAshtrayReview({
+    bridge, revisions: appState.ashtrayRevisions, threadId: selectedId, savedDraft: page?.ashtray?.draft,
+    liveDraft: live?.ashtray?.draft, canReview: Boolean(selected && !selected.archived && !implementationId),
+    ready: ready && signedIn, busy: busy || generating || live?.phase === "unknown", reportError: setResponseError,
+  });
+  const ashtrayDraft = review.draft;
+  const anyGenerating = generations.some(generation => isGenerating(generation)) ||
+    sendingThreads.size > 0 || Boolean(draftSubmission?.pending) || review.anyRevising;
   const newOptions = recoveredOptions ?? newChatDefaults;
   const newChatType: ChatType = newOptions?.type ?? "chat";
   const isAshtray = Boolean(ashtray) || (selected ? activeChat?.type === "ashtray" : newChatType === "ashtray");
@@ -411,7 +422,6 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const isTranscript = !isNewChat && !isArchiveLanding;
   const canCompose = ready && signedIn && selected?.archived !== true && !isArchiveLanding &&
     !ashtrayDraft && ashtray?.canRetrySave !== true && (selected ? Boolean(activeChat) : newChatDefaults !== null);
-  const implementationId = ashtray?.implementationClientIds?.at(-1);
   const implementationTurn = implementationId
     ? turns.find(turn => turn.messages.some(message => message.clientId === implementationId))
     : undefined;
@@ -419,7 +429,8 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const needsWriteAccess = inheritedPermissions === "read-only";
   const implementationComplete = implementationTurn?.status === "completed" && !needsWriteAccess;
   const canChooseAshtrayAccess = ready && signedIn && !busy && !generating &&
-    live?.phase !== "unknown" && implementationTurn?.status !== "inProgress" && !implementationComplete;
+    live?.phase !== "unknown" && implementationTurn?.status !== "inProgress" && !implementationComplete &&
+    !review.revising && review.draftCanSubmit;
   const unreachableChat = live?.phase === "unknown" && Boolean(selectedId && chat.error);
   const draft = drafts[draftKey] ?? "";
   const models = Array.isArray(modelCatalog) ? modelCatalog : [];
@@ -483,6 +494,11 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     } else if (newChatDefaults) {
       saveNewChatDefaults({ ...newChatDefaults, ...changes });
     }
+  }
+
+  // oxlint-disable-next-line react-perf/jsx-no-new-function-as-prop -- Apply the change to the options for the currently rendered chat.
+  function choosePermissions(value: string) {
+    if (isPermissionMode(value)) updateComposerOptions({ permissions: value });
   }
 
   useEffect(() => {
@@ -551,13 +567,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     setDrafts(previous => ({ ...previous, [key]: text }));
   }
 
-  function setApprovalComment(threadId: string, comments?: string) {
+  const setApprovalComment = useCallback((threadId: string, comments?: string) => {
     setApprovalComments(previous => withChatText(previous, threadId, comments));
-  }
-
-  function setResponseError(threadId: string, error?: string) {
-    setResponseErrors(previous => withChatText(previous, threadId, error));
-  }
+  }, []);
 
   function refresh(threadId?: string) {
     setRevision(value => value + 1);
@@ -585,8 +597,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     });
   }
 
+  // oxlint-disable-next-line react-perf/jsx-no-new-function-as-prop -- Approve the draft and permissions from the current render.
   async function approveAshtrayDraft(threadId: string) {
-    if (!canApproveAshtray) return;
+    if (!canApproveAshtray || !ashtrayDraft) return;
     const comments = approvalComments.get(threadId);
     scrollToBottom.current = true;
     setFollowing(true);
@@ -594,7 +607,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     setSendingThreads(previous => withPending(previous, threadId, true));
     try {
       await bridge.approveAshtrayDraft({
-        threadId, permissions: permissionValue,
+        threadId, draftName: ashtrayDraft.name, permissions: permissionValue,
         ...(comments?.trim() ? { comments } : {}),
       });
       setApprovalComment(threadId);
@@ -715,6 +728,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
           if (currentSelection.current === choice.chat.id) selectChat(null);
           setDraft(choice.chat.id, "");
           setApprovalComment(choice.chat.id);
+          review.clearComments(choice.chat.id);
           setOptions(choice.chat.id);
           setResponseError(choice.chat.id);
           break;
@@ -771,7 +785,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     }
   }
 
-  async function stopResponse(threadId: string) {
+  const stopResponse = useCallback(async (threadId: string) => {
     if (stoppingThreads.has(threadId)) return;
     setStoppingThreads(previous => withPending(previous, threadId, true));
     setResponseError(threadId);
@@ -782,7 +796,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     } finally {
       setStoppingThreads(previous => withPending(previous, threadId, false));
     }
-  }
+  }, [bridge, setResponseError, stoppingThreads]);
 
   function jumpToLatest() {
     scrollToBottom.current = true;
@@ -949,7 +963,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         </div>
         {selected && savedChat && <div className="chat-actions" ref={actions}>
           <button type="button" className="icon-button" aria-label="Chat actions" aria-expanded={showMenu}
-            onClick={() => setShowMenu(value => !value)} disabled={!ready || busy || generating}>
+            onClick={() => setShowMenu(value => !value)} disabled={!ready || busy || generating || review.revising}>
             <Icon name="more" />
           </button>
           {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This popover groups action buttons outside a form. */}
@@ -1007,40 +1021,18 @@ export default function App({ bridge }: { bridge: AppBridge }) {
 
       <div className={`chat-stage${ashtrayDraft ? " ashtray-stage" : isNewChat || isArchiveLanding ? " start-stage" : ""}`}>
         {ashtrayDraft && <>
-          <AshtrayDraftView key={selectedId} draft={ashtrayDraft} openLink={openChatLink}>
-            {selectedId && !selected.archived && !implementationComplete ? (
-              stopThreadId
-                ? <button type="button" className="secondary-button" disabled={live?.phase === "stopping" || stopping}
-                  onClick={() => { void stopResponse(stopThreadId); }}>{live?.phase === "stopping" ? "Stopping…" : "Stop response"}</button>
-                : <div className="ashtray-approval">
-                  <label className="ashtray-approval-comments">
-                    Approval comments (optional)
-                    <textarea rows={2} maxLength={65_536} disabled={!canChooseAshtrayAccess}
-                      value={approvalComments.get(selectedId) ?? ""}
-                      onChange={event => setApprovalComment(selectedId, event.currentTarget.value)} />
-                  </label>
-                  <div className="ashtray-approval-actions">
-                    <select className="composer-picker" aria-label="Implementation permissions"
-                      disabled={!canChooseAshtrayAccess} value={permissionValue}
-                      aria-describedby={permissionValue === "read-only" ? "ashtray-permissions-help" : undefined}
-                      onChange={event => {
-                        const { value } = event.currentTarget;
-                        if (isPermissionMode(value)) updateComposerOptions({ permissions: value });
-                      }}>
-                      {Object.entries(permissionLabels).map(([value, label]) =>
-                        <option key={value} value={value}>{label}</option>)}
-                    </select>
-                    <button type="button" className="primary-button" disabled={!canApproveAshtray}
-                      onClick={() => { void approveAshtrayDraft(selectedId); }}>
-                      {implementationTurn?.status === "completed" ? "Approve again" : "Approve"}
-                    </button>
-                  </div>
-                  {permissionValue === "read-only" && <p id="ashtray-permissions-help">
-                    Select Ask for Approval or Full Access to implement this draft.
-                  </p>}
-                </div>
-            ) : undefined}
+          <AshtrayDraftView key={ashtrayDraft.name} draft={ashtrayDraft} openLink={openChatLink} review={review.editor}>
+            {selectedId && !selected.archived && !implementationComplete && <AshtrayDraftActions
+              threadId={selectedId} review={review.controls} stopThreadId={stopThreadId}
+              stopping={live?.phase === "stopping" || stopping} comments={approvalComments.get(selectedId) ?? ""}
+              canChooseAccess={canChooseAshtrayAccess} permissions={permissionValue} permissionLabels={permissionLabels}
+              canApprove={canApproveAshtray} approveAgain={implementationTurn?.status === "completed"}
+              onStop={stopResponse} onApprove={approveAshtrayDraft} onChangeComments={setApprovalComment}
+              onChangePermissions={choosePermissions} />}
           </AshtrayDraftView>
+          <output className="visually-hidden">
+            {review.controls.revision?.phase === "completed" ? "Revised draft saved." : ""}
+          </output>
           <div className="ashtray-log-heading">
             <h2 id="ashtray-log-title">Chat log</h2>
             {!following && <button className="text-button" type="button" onClick={jumpToLatest}>Jump to latest</button>}
@@ -1223,10 +1215,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
                     </select>
                     <select className="composer-picker" aria-label="Permissions" title="Permissions" value={permissionValue}
                       disabled={busy || generating}
-                      onChange={event => {
-                        const { value } = event.currentTarget;
-                        if (isPermissionMode(value)) updateComposerOptions({ permissions: value });
-                      }}>
+                      onChange={event => choosePermissions(event.currentTarget.value)}>
                       {Object.entries(permissionLabels).map(([value, label]) =>
                         <option key={value} value={value}>{label}</option>)}
                     </select>

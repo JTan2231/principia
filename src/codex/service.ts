@@ -15,14 +15,16 @@ import type {
   PermissionMode,
   ProjectFolder,
 } from "../shared/rpc";
-import type { AshtrayDraft } from "../shared/ashtray";
+import { AshtrayRevisions } from "./ashtray-revisions";
 import {
-  AshtrayOutputError,
+  ashtrayApprovalPrompt,
   ashtrayDeveloperInstructions,
   ashtrayImplementationInstructions,
   ashtrayOutputSchema,
-  saveAshtrayDraft,
+  completeAshtrayDraft,
+  finalDraftText,
 } from "./ashtray";
+import type { AgentMessage, AshtrayStorage } from "./ashtray";
 import type { ApplyPatchApprovalResponse } from "./generated/ApplyPatchApprovalResponse";
 import type { CollaborationMode } from "./generated/CollaborationMode";
 import type { CommandExecutionRequestApprovalResponse } from "./generated/v2/CommandExecutionRequestApprovalResponse";
@@ -50,15 +52,9 @@ type Options = {
     write(threadId: string, value: PermissionMode): Promise<void>;
     remove(threadId: string): Promise<void>;
   };
-  ashtray?: {
-    read(threadId: string): Promise<AshtrayChat | null>;
-    write(threadId: string, value: AshtrayChat): Promise<void>;
-    remove?(threadId: string): Promise<void>;
-    saveDraft?(threadId: string, text: string): Promise<AshtrayDraft>;
-  };
+  ashtray?: AshtrayStorage;
 };
 type Params<Method extends keyof AppRequests> = AppRequests[Method]["params"];
-type AgentMessage = Extract<ThreadItem, { type: "agentMessage" }>;
 type ServerRequest = Extract<IncomingMessage, { type: "request" }>;
 type ApprovalItem = Extract<ThreadItem, { type: "commandExecution" | "fileChange" }>;
 type FreshChat = { chat: ChatSummary; cwd: string };
@@ -73,7 +69,6 @@ type Submission = {
   approvalItems?: Map<string, ApprovalItem>;
   approvals?: Map<string, { request: ApprovalRequest; message: ServerRequest; threadId: string; turnId: string }>;
 };
-
 const PAGE_SIZE = 25;
 const RETAINED_TURNS = 10;
 const ACCOUNT_OPERATION = Symbol("account operation");
@@ -179,19 +174,6 @@ function displayTurn(turn: Turn, ashtray?: AshtrayChat | null): ChatTurn {
   return { id: turn.id, status: turn.status, messages };
 }
 
-function finalDraftText(items: Iterable<ThreadItem>): string | undefined {
-  let latest: AgentMessage | undefined;
-  let final: AgentMessage | undefined;
-  for (const item of items) {
-    if (item.type !== "agentMessage") continue;
-    latest = item;
-    if (item.phase === "final_answer") final = item;
-  }
-  // If an older provider omits the message phase, only the last assistant item can serve as the final answer.
-  const phase = latest?.phase;
-  return final?.text ?? (phase === null || phase === undefined ? latest?.text : undefined);
-}
-
 function matchesClient(turn: Turn, clientId: string): boolean {
   return turn.items.some((item) => item.type === "userMessage" && item.clientId === clientId);
 }
@@ -263,6 +245,7 @@ export class CodexService implements Omit<AppBridge,
   private readonly transport: CodexTransport;
   private readonly fresh = new Map<string, FreshChat>();
   private readonly draftSaves = new Map<string, Promise<AshtrayChat>>();
+  private readonly revisions: AshtrayRevisions;
   private readonly submissions = new Map<string, Submission>();
   private readonly mutating = new Set<string | symbol>();
   private state: AppState = { connection: "offline", account: "unknown", generations: {}, error: null };
@@ -286,12 +269,25 @@ export class CodexService implements Omit<AppBridge,
             error: "Delivery is uncertain. Reconnect to check saved history." };
         }
       }
+      this.revisions.disconnect();
       this.update({
         connection: "offline",
         account: "unknown",
         generations,
         error: error.message,
       });
+    });
+    this.revisions = new AshtrayRevisions({
+      transport: this.transport,
+      ashtray: options.ashtray,
+      findTurn: (threadId, clientId) => this.findClientTurn(threadId, clientId),
+      checkCwd: source => this.checkRevisionCwd(source),
+      publish: ashtrayRevisions => this.update({ ashtrayRevisions }),
+      promote: (threadId, ashtray) => {
+        const generation = this.findGeneration(threadId);
+        if (generation) this.patchGeneration(generation[0], { ashtray });
+        this.historyChanged(threadId);
+      },
     });
   }
 
@@ -415,7 +411,7 @@ export class CodexService implements Omit<AppBridge,
       sortDirection: "desc",
     });
     // oxlint-disable-next-line oxc/no-map-spread -- Keep the cached fresh chat immutable when its listed name differs.
-    const listed = await Promise.all(data.map(async (thread) => {
+    const listed = await Promise.all(data.filter(thread => !thread.ephemeral).map(async (thread) => {
       const fresh = archived ? undefined : this.fresh.get(thread.id)?.chat;
       const ashtray = await this.options.ashtray?.read(thread.id);
       const chat = summarize(thread, Boolean(ashtray) || fresh?.type === "ashtray");
@@ -472,11 +468,12 @@ export class CodexService implements Omit<AppBridge,
     return this.mutate(params.threadId, () => this.sendMessage(params));
   }
 
-  async approveAshtrayDraft({ threadId, permissions, comments }: Params<"approveAshtrayDraft">) {
+  async approveAshtrayDraft({ threadId, draftName, permissions, comments }: Params<"approveAshtrayDraft">) {
     return this.mutate(threadId, async () => {
       if (this.state.account !== "signedIn") throw new Error("Sign in before approving the draft.");
       const ashtray = await this.options.ashtray?.read(threadId);
       if (!ashtray?.draft || !ashtray.clientId) throw new Error("This chat has no saved Ashtray draft to approve.");
+      if (ashtray.draft.name !== draftName) throw new Error("The draft changed. Review the current draft before approving.");
       const implementationPermissions = permissions ?? ashtray.permissions;
       if (implementationPermissions !== "ask" && implementationPermissions !== "full-access") {
         throw new Error("Choose Ask for Approval or Full Access to implement this draft.");
@@ -498,20 +495,37 @@ export class CodexService implements Omit<AppBridge,
       const original = request && displayMessage(request)?.text;
       if (!original?.trim()) throw new Error("Could not find the original Ashtray request.");
 
-      const prompt = [
-        "Implement the approved Ashtray draft.",
-        "## Original request",
-        original,
-        "## Approved Ashtray draft",
-        JSON.stringify(ashtray.draft, null, 2),
-      ];
-      if (comments?.trim()) prompt.push("## Approval comments", comments);
-      return this.submitTurn({
-        threadId, projectId: thread.projectId ?? undefined, text: prompt.join("\n\n"),
+      const result = await this.submitTurn({
+        threadId, projectId: thread.projectId ?? undefined,
+        text: ashtrayApprovalPrompt(original, ashtray.draft, comments),
         model: thread.model ?? undefined, effort: thread.reasoningEffort ?? undefined,
         permissions: implementationPermissions,
       }, ashtray);
+      this.revisions.clear(threadId);
+      return result;
     });
+  }
+
+  async reviseAshtrayDraft(params: Params<"reviseAshtrayDraft">): Promise<void> {
+    await this.mutate(params.threadId, async () => {
+      if (this.state.account !== "signedIn") throw new Error("Sign in before revising the draft.");
+      await this.revisions.start(params);
+    });
+  }
+
+  stopAshtrayRevision({ threadId }: Params<"stopAshtrayRevision">): Promise<void> {
+    return this.revisions.stop(threadId);
+  }
+
+  retryAshtrayRevisionSave({ threadId }: Params<"retryAshtrayRevisionSave">): Promise<void> {
+    return this.mutate(threadId, () => this.revisions.retrySave(threadId));
+  }
+
+  private async checkRevisionCwd(source: Thread): Promise<string> {
+    const folder = source.projectId ? await this.requireProjectFolder(source.projectId) : undefined;
+    const cwd = await resolveDirectory(source.cwd);
+    if (folder) verifyProjectCwd(cwd, folder);
+    return cwd;
   }
 
   private async sendMessage({ threadId, projectId, clientId, text, model, effort, permissions, type }: Params<"send">) {
@@ -768,11 +782,15 @@ export class CodexService implements Omit<AppBridge,
   }
 
   private async shutdown(): Promise<void> {
-    if (this.submissions.size > 0) {
+    const stops = [
+      ...[...this.submissions.keys()].map(clientId => this.stopGeneration(clientId)),
+      ...this.revisions.stopPending(),
+    ];
+    if (stops.length > 0) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         await Promise.race([
-          Promise.allSettled([...this.submissions.keys()].map(clientId => this.stopGeneration(clientId))),
+          Promise.allSettled(stops),
           new Promise<void>((resolve) => { timer = setTimeout(resolve, 500); }),
         ]);
       } catch {
@@ -781,7 +799,10 @@ export class CodexService implements Omit<AppBridge,
         clearTimeout(timer);
       }
     }
-    await Promise.all(this.draftSaves.values());
+    await Promise.all([
+      ...this.draftSaves.values(),
+      ...this.revisions.pendingSaves(),
+    ]);
     await this.transport.close();
   }
 
@@ -833,7 +854,8 @@ export class CodexService implements Omit<AppBridge,
     if (this.closeAttempt) throw new CodexConnectionError("Codex is closing.");
     if (this.state.connection !== "ready") throw new CodexConnectionError("Reconnect to Codex first.");
     if (key !== undefined && (this.mutating.has(key) || (typeof key === "string" &&
-        (inProgress(this.findGeneration(key)?.[1]) || this.draftSaves.has(key))))) {
+        (inProgress(this.findGeneration(key)?.[1]) || this.draftSaves.has(key) ||
+         this.revisions.inProgress(key))))) {
       throw new Error("Wait for the current operation to finish.");
     }
     if (key !== undefined) this.mutating.add(key);
@@ -937,6 +959,7 @@ export class CodexService implements Omit<AppBridge,
     await this.mutate(threadId, async () => {
       await this.transport.request(method, { threadId });
       if (method === "thread/delete") {
+        this.revisions.clear(threadId);
         await Promise.allSettled([
           this.options.ashtray?.remove?.(threadId),
           this.options.chatPermissions?.remove(threadId),
@@ -1012,7 +1035,7 @@ export class CodexService implements Omit<AppBridge,
       return;
     }
     const { method, params } = message;
-    if (!isObject(params)) return;
+    if (!isObject(params) || this.revisions.notify(method, params)) return;
 
     if (method === "account/login/completed") {
       if (typeof params.loginId === "string" && params.loginId === this.loginId && typeof params.success === "boolean") {
@@ -1172,30 +1195,7 @@ export class CodexService implements Omit<AppBridge,
     if (pending) return pending;
     const storage = this.options.ashtray;
     if (!storage) return Promise.reject(new Error("Ashtray drafting is unavailable."));
-    const save = (async () => {
-      const result = { draft: null, clientId: attempt.clientId, permissions: attempt.permissions };
-      try {
-        const current = await storage.read(threadId);
-        if (!current || current.clientId !== attempt.clientId || current.draft || (current.error && !retry)) {
-          return current ?? { ...result, error: "Could not find the Ashtray drafting chat." };
-        }
-        if (!output?.trim()) throw new AshtrayOutputError("Codex did not return an Ashtray draft.");
-        const draft = await (storage.saveDraft ? storage.saveDraft(threadId, output) : saveAshtrayDraft(threadId, output));
-        const completed = { ...result, draft };
-        await storage.write(threadId, completed);
-        return completed;
-      } catch (error) {
-        const failed = {
-          ...result,
-          error: errorMessage(error),
-          canRetrySave: !(error instanceof AshtrayOutputError),
-        };
-        await storage.write(threadId, failed).catch(() => {
-          // Return the save failure to the caller even if it cannot be stored.
-        });
-        return failed;
-      }
-    })().finally(() => {
+    const save = completeAshtrayDraft(storage, threadId, attempt, output, retry).finally(() => {
       this.draftSaves.delete(threadId);
     });
     this.draftSaves.set(threadId, save);

@@ -1,4 +1,4 @@
-import type { AshtrayDraft } from "./ashtray";
+import type { AshtrayCellComment, AshtrayDraft } from "./ashtray";
 
 export type TurnStatus = "inProgress" | "completed" | "interrupted" | "failed";
 
@@ -28,6 +28,14 @@ export type AshtrayChat = {
   permissions?: PermissionMode;
   implementationClientIds?: string[];
   canRetrySave?: boolean;
+};
+
+export type AshtrayRevision = {
+  draftName: string;
+  phase: "sending" | "running" | "stopping" | "saving" | "completed" | "interrupted" | "failed";
+  error?: string;
+  canRetrySave?: boolean;
+  revisedDraft?: AshtrayDraft;
 };
 
 export type ChatSummary = {
@@ -87,6 +95,7 @@ export type AppState = {
   account: "unknown" | "signedOut" | "signingIn" | "signedIn";
   /** Keyed by client message ID, including sends that have no thread ID yet. */
   generations: Record<string, Generation>;
+  ashtrayRevisions?: Partial<Record<string, AshtrayRevision>>;
   error: string | null;
 };
 
@@ -124,9 +133,17 @@ export type AppRequests = {
   respondToApproval: Request<{ id: string; decision: "accept" | "decline" }, void>;
   approveAshtrayDraft: Request<{
     threadId: string;
+    draftName: string;
     permissions?: PermissionMode;
     comments?: string;
   }, { threadId: string }>;
+  reviseAshtrayDraft: Request<{
+    threadId: string;
+    draftName: string;
+    comments: AshtrayCellComment[];
+  }, void>;
+  stopAshtrayRevision: Request<{ threadId: string }, void>;
+  retryAshtrayRevisionSave: Request<{ threadId: string }, void>;
   retryAshtraySave: Request<{ threadId: string }, void>;
   stop: Request<{ threadId: string }, void>;
   renameChat: Request<{ threadId: string; name: string }, void>;

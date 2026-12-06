@@ -3,7 +3,17 @@ import { lstat, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import type { AshtrayChange, AshtrayChangeKind, AshtrayDraft } from "../shared/ashtray";
+import type { AshtrayChat } from "../shared/rpc";
 import type { JsonValue } from "./generated/serde_json/JsonValue";
+import type { ThreadItem } from "./generated/v2/ThreadItem";
+
+export type AgentMessage = Extract<ThreadItem, { type: "agentMessage" }>;
+export type AshtrayStorage = {
+  read(threadId: string): Promise<AshtrayChat | null>;
+  write(threadId: string, value: AshtrayChat): Promise<void>;
+  remove?(threadId: string): Promise<void>;
+  saveDraft?(threadId: string, text: string): Promise<AshtrayDraft>;
+};
 
 const kinds: AshtrayChangeKind[] = ["addition", "modification", "removal"];
 const namePattern = "^[a-z0-9][a-z0-9_-]{0,63}$";
@@ -105,6 +115,19 @@ function parseDraft(text: string, threadId: string): AshtrayDraft {
   return { name, systems, layers, changes };
 }
 
+export function finalDraftText(items: Iterable<ThreadItem>): string | undefined {
+  let latest: AgentMessage | undefined;
+  let final: AgentMessage | undefined;
+  for (const item of items) {
+    if (item.type !== "agentMessage") continue;
+    latest = item;
+    if (item.phase === "final_answer") final = item;
+  }
+  // If an older provider omits the message phase, only the last assistant item can serve as the final answer.
+  const phase = latest?.phase;
+  return final?.text ?? (phase === null || phase === undefined ? latest?.text : undefined);
+}
+
 async function runAshtray(binary: string, args: string[], input?: string): Promise<void> {
   const child = Bun.spawn([binary, "draft", ...args], {
     stdin: input === undefined ? "ignore" : new Blob([input]),
@@ -154,4 +177,47 @@ export async function saveAshtrayDraft(threadId: string, text: string): Promise<
     if (!await alreadySaved()) throw error;
   }
   return draft;
+}
+
+export function ashtrayApprovalPrompt(original: string, draft: AshtrayDraft, comments?: string): string {
+  const prompt = [
+    "Implement the approved Ashtray draft.",
+    "## Original request",
+    original,
+    "## Approved Ashtray draft",
+    JSON.stringify(draft, null, 2),
+  ];
+  if (comments?.trim()) prompt.push("## Approval comments", comments);
+  return prompt.join("\n\n");
+}
+
+export async function completeAshtrayDraft(
+  storage: AshtrayStorage,
+  threadId: string,
+  attempt: AshtrayChat,
+  output: string | undefined,
+  retry: boolean,
+): Promise<AshtrayChat> {
+  const result = { draft: null, clientId: attempt.clientId, permissions: attempt.permissions };
+  try {
+    const current = await storage.read(threadId);
+    if (!current || current.clientId !== attempt.clientId || current.draft || (current.error && !retry)) {
+      return current ?? { ...result, error: "Could not find the Ashtray drafting chat." };
+    }
+    if (!output?.trim()) throw new AshtrayOutputError("Codex did not return an Ashtray draft.");
+    const draft = await (storage.saveDraft ? storage.saveDraft(threadId, output) : saveAshtrayDraft(threadId, output));
+    const completed = { ...result, draft };
+    await storage.write(threadId, completed);
+    return completed;
+  } catch (error) {
+    const failed = {
+      ...result,
+      error: error instanceof Error ? error.message : "Codex could not complete the operation.",
+      canRetrySave: !(error instanceof AshtrayOutputError),
+    };
+    await storage.write(threadId, failed).catch(() => {
+      // Return the save failure to the caller even if it cannot be stored.
+    });
+    return failed;
+  }
 }

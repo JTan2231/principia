@@ -39,6 +39,8 @@ import type { ThreadTurnsListParams } from "./generated/v2/ThreadTurnsListParams
 import type { ThreadTurnsListResponse } from "./generated/v2/ThreadTurnsListResponse";
 import type { ThreadUnarchiveParams } from "./generated/v2/ThreadUnarchiveParams";
 import type { ThreadUnarchiveResponse } from "./generated/v2/ThreadUnarchiveResponse";
+import type { ThreadUnsubscribeParams } from "./generated/v2/ThreadUnsubscribeParams";
+import type { ThreadUnsubscribeResponse } from "./generated/v2/ThreadUnsubscribeResponse";
 import type { TurnInterruptParams } from "./generated/v2/TurnInterruptParams";
 import type { TurnInterruptResponse } from "./generated/v2/TurnInterruptResponse";
 import type { TurnStartParams } from "./generated/v2/TurnStartParams";
@@ -74,6 +76,7 @@ export type Methods = {
   "thread/name/set": [ThreadSetNameParams, ThreadSetNameResponse];
   "thread/archive": [ThreadArchiveParams, ThreadArchiveResponse];
   "thread/unarchive": [ThreadUnarchiveParams, ThreadUnarchiveResponse];
+  "thread/unsubscribe": [ThreadUnsubscribeParams, ThreadUnsubscribeResponse];
   "thread/delete": [ThreadDeleteParams, ThreadDeleteResponse];
   "thread/fork": [ThreadForkParams, ThreadForkResponse];
   "thread/revert": [ThreadRevertParams, ThreadRevertResponse];
