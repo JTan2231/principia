@@ -5,6 +5,7 @@ import type {
   NewChatDefaults, ProjectFolder,
 } from "../shared/rpc";
 import AshtrayDraftView from "./AshtrayDraftView";
+import { Markdown, MarkdownPreview } from "./Markdown";
 
 type IconName = "brand" | "plus" | "message" | "matrix" | "archive" | "chevron" | "more" |
   "edit" | "trash" | "restore" | "arrow-up" | "stop" | "branch" | "revert" |
@@ -68,6 +69,11 @@ const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeS
 
 function displayName(chat?: ChatSummary) {
   return chat?.name?.trim() || chat?.preview?.trim() || "Untitled chat";
+}
+
+function ChatTitle({ chat }: { chat?: ChatSummary }) {
+  const title = displayName(chat);
+  return chat?.name?.trim() || !chat?.preview?.trim() ? title : <MarkdownPreview text={title} />;
 }
 
 function newDraftKey(projectId?: string | null) {
@@ -389,6 +395,10 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       return next;
     });
   }, []);
+
+  const openChatLink = useCallback((url: string) => {
+    void bridge.openChatLink({ url }).catch(error => setActionError(messageFor(error)));
+  }, [bridge]);
 
   function saveNewChatDefaults(defaults: NewChatDefaults) {
     setNewChatDefaults(defaults);
@@ -727,7 +737,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
             className="chat-link" title={title}
             onClick={() => selectChat({ id: item.id, archived, summary: item })}>
             <Icon name={item.type === "ashtray" ? "matrix" : archived ? "archive" : "message"} size={17} />
-            <span className="chat-link-title">{title}</span>
+            <span className="chat-link-title"><ChatTitle chat={item} /></span>
             {validDate && <time dateTime={validDate.toISOString()} title={fullDate.format(validDate)}>
               {shortDate.format(validDate)}
             </time>}
@@ -817,7 +827,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         </button>
         <div className="workspace-heading">
           {selected && <Icon name={isAshtray ? "matrix" : selected.archived ? "archive" : "message"} size={17} />}
-          <span title={chatTitle}>{chatTitle}</span>
+          <span title={chatTitle}>{selected ? <ChatTitle chat={activeChat} /> : chatTitle}</span>
           {selected?.archived && <small>Archived</small>}
           {selected?.archived && project && <span className="archived-project" title={project.path}>{project.name}</span>}
         </div>
@@ -865,10 +875,10 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       {approval && <section className="approval-request" aria-label="Codex approval request" key={approval.id}>
         <h2 role="status">{approvalTitle[approval.kind]}</h2>
         {generation?.threadId !== selectedId && !live && <p>
-          {approvalChat ? displayName(approvalChat) : "Another chat"} is waiting for approval.
+          {approvalChat ? <ChatTitle chat={approvalChat} /> : "Another chat"} is waiting for approval.
         </p>}
         {approval.delegated && <p>Requested by a delegated agent.</p>}
-        {approval.reason && <p>{approval.reason}</p>}
+        {approval.reason && <Markdown text={approval.reason} openLink={openChatLink} />}
         <pre>{approval.detail}</pre>
         {approval.cwd && <p>Working directory <code>{approval.cwd}</code></p>}
         <div className="approval-actions">
@@ -881,7 +891,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
 
       <div className={`chat-stage${ashtrayDraft ? " ashtray-stage" : isNewChat || isArchiveLanding ? " start-stage" : ""}`}>
         {ashtrayDraft && <>
-          <AshtrayDraftView key={selectedId} draft={ashtrayDraft}
+          <AshtrayDraftView key={selectedId} draft={ashtrayDraft} openLink={openChatLink}
             actions={selectedId && !selected?.archived && !implementationComplete ? (
               live && generating && !saving
                 ? <button type="button" className="secondary-button" disabled={live.phase === "stopping" || stopping}
@@ -948,11 +958,11 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               const hasResponse = turn.messages.some(message => message.kind === "assistant");
               return <article className="turn" key={turn.id} aria-label="Conversation turn">
                 {turn.messages.map(message => message.kind === "activity"
-                  ? <p key={message.id} className="message message-activity">{message.text}</p>
+                  ? <Markdown key={message.id} className="message message-activity" text={message.text} openLink={openChatLink} />
                   : message.kind === "user" ? <div key={message.id} className="message message-user">
                     <div className="user-content">
                       <div className="message-role">You</div>
-                      <div className="message-text user-bubble">{message.text}</div>
+                      <Markdown className="message-text user-bubble" text={message.text} openLink={openChatLink} lineBreaks />
                       {(editable || revertible) && <div className="message-actions">
                         {editable && <button type="button" className="icon-button" aria-label="Edit message in a new chat"
                           title="Edit message in a new chat"
@@ -979,7 +989,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
                     <span className="assistant-mark"><Icon name="brand" size={17} /></span>
                     <div className="assistant-content">
                       <div className="message-role">Codex</div>
-                      <div className="message-text">{message.text}</div>
+                      <Markdown className="message-text" text={message.text} openLink={openChatLink} />
                     </div>
                   </div>)}
                 {turn.status === "interrupted" && <p className="turn-state">Response stopped</p>}

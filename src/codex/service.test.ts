@@ -395,7 +395,7 @@ test("implements a recovered Ashtray draft in the original project chat with its
       threadId, phase: "running",
       messages: expect.arrayContaining([
         expect.objectContaining({ kind: "assistant", text: "Checking the proposed changes." }),
-        expect.objectContaining({ kind: "activity", text: "Command (in progress): pwd" }),
+        expect.objectContaining({ kind: "activity", text: "Command (in progress)\n\n~~~\npwd\n~~~" }),
       ]),
     }));
     expect(updates.every(update => update.threadId === threadId && !update.approvals?.length)).toBe(true);
@@ -418,7 +418,7 @@ test("implements a recovered Ashtray draft in the original project chat with its
       expect(chat.ashtray?.draft).toEqual(plan);
       const log = chat.data.flatMap(turn => turn.messages);
       expect(log.map(message => message.text)).toEqual([
-        original, "Approved Ashtray draft.", "Checking the proposed changes.", "Command (completed): pwd", "Final 🟢",
+        original, "Approved Ashtray draft.", "Checking the proposed changes.", "Command (completed)\n\n~~~\npwd\n~~~", "Final 🟢",
       ]);
       expect(log.filter(message => message.kind === "activity")).toHaveLength(1);
       await expect(reopened.approveAshtrayDraft({ threadId })).rejects.toThrow("completed implementation run");

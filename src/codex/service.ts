@@ -139,12 +139,21 @@ function displayMessage(item: ThreadItem, implementing = false): Message | undef
     };
   }
   if (implementing && item.type === "commandExecution") {
-    return { id: item.id, kind: "activity", text: `Command (${activityStatus(item.status)}): ${item.command}` };
+    return { id: item.id, kind: "activity", text: activityMarkdown(`Command (${activityStatus(item.status)})`, item.command) };
   }
   if (implementing && item.type === "fileChange") {
     const paths = item.changes.map(change => change.path).join("\n");
-    return { id: item.id, kind: "activity", text: `File changes (${activityStatus(item.status)})\n${paths}` };
+    return { id: item.id, kind: "activity", text: activityMarkdown(`File changes (${activityStatus(item.status)})`, paths) };
   }
+}
+
+function activityMarkdown(label: string, literal: string) {
+  let fenceLength = 3;
+  for (const match of literal.matchAll(/~+/g)) {
+    fenceLength = Math.max(fenceLength, match[0].length + 1);
+  }
+  const fence = "~".repeat(fenceLength);
+  return `${label}\n\n${fence}\n${literal}\n${fence}`;
 }
 
 function activityStatus(status: "inProgress" | "completed" | "failed" | "declined") {
@@ -192,7 +201,7 @@ function inProgress(generation: Generation | null): boolean {
 }
 
 export class CodexService implements Omit<AppBridge,
-  "subscribe" | "addProjectFolder" | "getNewChatDefaults" | "setNewChatDefaults"> {
+  "subscribe" | "addProjectFolder" | "openChatLink" | "getNewChatDefaults" | "setNewChatDefaults"> {
   private readonly transport: CodexTransport;
   private readonly fresh = new Map<string, FreshChat>();
   private readonly draftSaves = new Map<string, Promise<AshtrayChat>>();

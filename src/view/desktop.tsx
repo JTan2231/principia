@@ -27,6 +27,7 @@ const bridge: AppBridge = {
   listModels: () => rpc.request.listModels(),
   listProjects: () => rpc.request.listProjects(),
   addProjectFolder: () => rpc.request.addProjectFolder(undefined, { maxRequestTime: Infinity }),
+  openChatLink: (params) => rpc.request.openChatLink(params),
   listChats: (params) => rpc.request.listChats(params),
   readChat: (params) => rpc.request.readChat(params),
   send: (params) => rpc.request.send(params),

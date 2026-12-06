@@ -2,6 +2,7 @@ import Electrobun, { ApplicationMenu, BrowserView, BrowserWindow, Utils } from "
 import { VIEWS_FOLDER } from "electrobun/main/paths";
 import { resolve } from "node:path";
 import { CodexService } from "../codex/service";
+import { chatLinkUrl } from "../shared/chat-link";
 import type { AppEvent, AppState, DesktopRPC } from "../shared/rpc";
 import { ashtrayChats } from "./ashtray-chats";
 import { chatPermissions } from "./chat-permissions";
@@ -130,6 +131,11 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
           allowsMultipleSelection: false,
         });
         return path === undefined ? null : client.addProjectFolder(path);
+      },
+      openChatLink: (params) => {
+        const url = chatLinkUrl(params?.url);
+        if (!url) throw new Error("Enter a valid web link.");
+        if (!Utils.openExternal(url)) throw new Error("Could not open the default browser.");
       },
       listChats: (params) => {
         if (typeof params.archived !== "boolean") throw new Error("Select a history list.");

@@ -105,6 +105,7 @@ export type AppRequests = {
   listModels: Request<undefined, ModelOption[]>;
   listProjects: Request<undefined, ProjectFolder[]>;
   addProjectFolder: Request<undefined, ProjectFolder | null>;
+  openChatLink: Request<{ url: string }, void>;
   listChats: Request<{ archived: boolean; cursor?: string }, Page<ChatSummary>>;
   readChat: Request<{ threadId: string; cursor?: string }, ChatPage>;
   send: Request<{

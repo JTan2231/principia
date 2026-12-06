@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import type { AshtrayChange, AshtrayDraft } from "../shared/ashtray";
+import { Markdown } from "./Markdown";
 
 const operations = [
   { value: "addition", label: "Add" },
@@ -54,7 +55,12 @@ function DraftTabs<T extends string>({ label, className, options, value, onSelec
   </>;
 }
 
-function DraftMatrix({ systems, changes, label }: { systems: string[]; changes: AshtrayChange[]; label: string }) {
+function DraftMatrix({ systems, changes, label, openLink }: {
+  systems: string[];
+  changes: AshtrayChange[];
+  label: string;
+  openLink: (url: string) => void;
+}) {
   if (!systems.length) return <p className="ashtray-empty">No systems in this draft.</p>;
 
   const byPair = new Map<string, AshtrayChange[]>();
@@ -83,10 +89,10 @@ function DraftMatrix({ systems, changes, label }: { systems: string[]; changes: 
           return <td key={column} className={row === column ? "ashtray-same-system" : undefined}>
             {entries ? <ul className="ashtray-changes">{entries.map(entry => <li key={entry.id}>
               <div className="ashtray-change-id">c{entry.id}</div>
-              <p>{entry.text}</p>
+              <Markdown text={entry.text} openLink={openLink} />
               {entry.references && <dl className="ashtray-references">
                 <dt>References</dt>
-                <dd>{entry.references}</dd>
+                <dd><Markdown text={entry.references} openLink={openLink} lineBreaks /></dd>
               </dl>}
             </li>)}</ul> : <span className="visually-hidden">No changes</span>}
           </td>;
@@ -96,7 +102,11 @@ function DraftMatrix({ systems, changes, label }: { systems: string[]; changes: 
   </table>;
 }
 
-export default function AshtrayDraftView({ draft, actions }: { draft: AshtrayDraft; actions?: ReactNode }) {
+export default function AshtrayDraftView({ draft, actions, openLink }: {
+  draft: AshtrayDraft;
+  actions?: ReactNode;
+  openLink: (url: string) => void;
+}) {
   const titleId = useId();
   const layers = draft.layers.toSorted();
   const systems = draft.systems.toSorted();
@@ -122,7 +132,7 @@ export default function AshtrayDraftView({ draft, actions }: { draft: AshtrayDra
       value={layer} onSelect={setSelectedLayer}>
       <DraftTabs label="Change type" className="operation" options={categories} value={operation}
         focusPanel onSelect={next => setSelectedOperations(previous => new Map(previous).set(layer, next))}>
-        <DraftMatrix systems={systems} changes={layerChanges.filter(change => change.kind === operation)}
+        <DraftMatrix systems={systems} changes={layerChanges.filter(change => change.kind === operation)} openLink={openLink}
           label={`Changes by system pair in ${layer}`} />
       </DraftTabs>
     </DraftTabs>
