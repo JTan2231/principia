@@ -8,7 +8,7 @@ import type { UserInput } from "../generated/v2/UserInput";
 import type { Methods } from "../transport";
 
 type Item = { id: string; type: string; content?: UserInput[]; text?: string; clientId?: string | null; phase?: string };
-type Turn = { id: string; items: Item[]; status: string; error: null };
+type Turn = { id: string; items: Item[]; status: string; error: null; outputSchema?: StartTurnParams["outputSchema"] };
 type Thread = {
   id: string;
   name: string | null;
@@ -189,7 +189,7 @@ function startTurn(params: StartTurnParams, reply: (result: object) => void, rej
     id: crypto.randomUUID(), type: "agentMessage", phase: "final_answer",
     text: JSON.stringify(draftOutput),
   } : { id: crypto.randomUUID(), type: "agentMessage", text: "Final 🟢" };
-  const turn: Turn = { id: crypto.randomUUID(), items: [user], status: "inProgress", error: null };
+  const turn: Turn = { id: crypto.randomUUID(), items: [user], status: "inProgress", error: null, outputSchema: schema };
   const { id: threadId } = thread;
   const addTurn = () => {
     thread.turns.push(turn);

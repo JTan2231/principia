@@ -110,6 +110,8 @@ export type AppRequests = {
   getState: Request<undefined, AppState>;
   getNewChatDefaults: Request<undefined, NewChatDefaults>;
   setNewChatDefaults: Request<NewChatDefaults, void>;
+  getAshtrayGuidelines: Request<undefined, string | null>;
+  setAshtrayGuidelines: Request<{ guidelines: string }, void>;
   reconnect: Request<undefined, AppState>;
   login: Request<undefined, void>;
   cancelLogin: Request<undefined, void>;

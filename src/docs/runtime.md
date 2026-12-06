@@ -9,7 +9,7 @@ such as the folder chooser. It opens valid HTTP and HTTPS links from chat
 content in the default browser.
 
 On quit, the main process requests that active turns stop, waits for pending
-Ashtray saves, closes the Codex connection, and flushes new chat defaults.
+Ashtray saves, closes the Codex connection, and saves pending preferences.
 
 ## Codex process
 

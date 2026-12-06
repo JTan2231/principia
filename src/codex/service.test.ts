@@ -305,6 +305,9 @@ test("saves only the structured final item for a project draft when turn complet
     const project = await service.addProjectFolder(directory);
     const { threadId } = await service.send({ type: "ashtray", projectId: project.id, text: "ashtray fixture" });
     await waitForPhase(service, "completed");
+    const { threads } = await readFixtureState(join(home, "fake-server.json"));
+    expect(threads[threadId].turns[0].outputSchema).toMatchObject({ type: "object" });
+    expect(threads[threadId].turns[0].outputSchema).not.toHaveProperty("description");
     expect(outputs).toEqual([JSON.stringify(draft)]);
     expect(latestGeneration(await service.getState())?.ashtray?.draft).toEqual(draft);
     expect((await service.listChats({ archived: false })).data).toMatchObject([
@@ -319,6 +322,39 @@ test("saves only the structured final item for a project draft when turn complet
     ) === true)).toBe(false);
     await rejects(service.send({ threadId, text: "another request" }), /already has a saved Ashtray draft/u);
   }, { ashtray });
+});
+
+test("passes the latest Ashtray guidelines when retrying a draft in the same chat", async () => {
+  const ashtray = ashtrayStorage(() => Promise.resolve(draft));
+  const firstGuidelines = "Use only two layers: technical and product";
+  const nextGuidelines = "Use technical and product.\nGroup UI copy under product.";
+  let guidelines = firstGuidelines;
+  let reads = 0;
+
+  await withService(async (service, _events, finishSignIn, home) => {
+    await signIn(service, finishSignIn);
+    const { threadId } = await service.send({ type: "ashtray", text: "ashtray interrupted" });
+    await waitForPhase(service, "running");
+    await service.stop({ threadId });
+    await waitForPhase(service, "interrupted");
+
+    guidelines = nextGuidelines;
+    await service.send({ threadId, text: "ashtray fixture" });
+    await waitForPhase(service, "completed");
+    const ordinary = await service.send({ text: "ordinary chat" });
+    await waitForPhase(service, "completed");
+
+    const { threads } = await readFixtureState(join(home, "fake-server.json"));
+    const [first, next] = threads[threadId].turns;
+    const description = "Follow these user guidelines when drafting within the schema requirements.\n\n";
+    expect(first.outputSchema).toHaveProperty("description", description + firstGuidelines);
+    expect(next.outputSchema).toHaveProperty("description", description + nextGuidelines);
+    expect(threads[ordinary.threadId].turns[0].outputSchema).toBeUndefined();
+    expect(reads).toBe(2);
+  }, { ashtray, readAshtrayGuidelines: () => {
+    reads += 1;
+    return Promise.resolve(guidelines);
+  } });
 });
 
 test("retries saving the recovered Ashtray result without another model turn", async () => {

@@ -10,7 +10,7 @@ and output.
 | Data | Owner |
 | --- | --- |
 | Projects, chat history, names, and archive state | Codex stores these records in the Principia profile. |
-| Composer defaults, chat permissions, and draft status | Principia stores these records in its application data directory. |
+| Composer defaults, chat permissions, Ashtray guidelines, and draft status | Principia stores these records in its application data directory. |
 | ChatGPT session credentials | Codex uses macOS Keychain. |
 | Saved proposals | Ashtray stores the draft files in `~/.ashtray`. |
 

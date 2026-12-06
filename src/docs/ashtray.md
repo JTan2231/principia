@@ -5,6 +5,18 @@ of change. Codex generates the proposal. Principia saves the draft through
 the Ashtray command-line tool and displays it in the source chat. Approve a
 saved draft to start implementation in that chat.
 
+## Set drafting guidelines
+
+1. Select **Ashtray guidelines** in the sidebar.
+2. Enter guidelines for Codex. For example, enter “Use only two layers:
+   technical and product.”
+3. Select **Save**.
+
+Principia starts with an empty field. You can enter up to 65,536 characters.
+Principia stores this preference in your local profile. Codex receives the
+latest saved guidelines when it creates or revises an Ashtray draft. Clear
+the field and select **Save** to remove the guidelines.
+
 ## Create a draft
 
 1. Install the Ashtray command-line tool.

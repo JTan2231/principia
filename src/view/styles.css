@@ -198,6 +198,7 @@ p, h1, h2 { margin: 0; }
 .load-history { margin: 6px 1px 0; }
 
 .sidebar-footer { padding: 12px; border-top: 1px solid #e4e0ec; }
+.sidebar-guidelines { margin-bottom: 4px; font-weight: 540; }
 
 .account-button {
   width: 100%;
@@ -678,7 +679,7 @@ kbd {
 .dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 13px 15px 7px 19px; }
 .dialog-header h2 { font-size: 18px; letter-spacing: -0.035em; }
 .dialog-body { display: grid; gap: 10px; padding: 3px 20px 20px; }
-.dialog-body p { color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
+.dialog-body p, .dialog-body output { color: var(--muted); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; }
 .dialog-body label { font-size: 12px; font-weight: 650; }
 
 .dialog-body input, .dialog-body textarea {

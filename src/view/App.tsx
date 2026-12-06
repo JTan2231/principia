@@ -6,6 +6,7 @@ import type {
 } from "../shared/rpc";
 import { useAshtrayReview } from "./ashtray-review";
 import AshtrayDraftView, { AshtrayDraftActions } from "./AshtrayDraftView";
+import AshtrayGuidelinesForm from "./AshtrayGuidelinesForm";
 import { Markdown, MarkdownPreview } from "./Markdown";
 
 type IconName = "brand" | "plus" | "message" | "matrix" | "archive" | "chevron" | "more" |
@@ -261,6 +262,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const [busy, setBusy] = useState(false);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [dialogValue, setDialogValue] = useState("");
+  const [editingGuidelines, setEditingGuidelines] = useState(false);
+  const [savingGuidelines, setSavingGuidelines] = useState(false);
+  const closeGuidelines = useCallback(() => setEditingGuidelines(false), []);
   const [showMenu, setShowMenu] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [following, setFollowing] = useState(true);
@@ -937,6 +941,10 @@ export default function App({ bridge }: { bridge: AppBridge }) {
       </div>
 
       <div className="sidebar-footer">
+        <button type="button" className="chat-link sidebar-guidelines" aria-haspopup="dialog"
+          onClick={() => setEditingGuidelines(true)}>
+          <Icon name="matrix" size={17} />Ashtray guidelines
+        </button>
         <button className="account-button" type="button" onClick={accountAction}
           aria-label={appState.account === "signedIn" && online ? "Codex account" : statusText}
           disabled={appState.connection === "connecting" || busy || (ready && anyGenerating)}>
@@ -1236,6 +1244,11 @@ export default function App({ bridge }: { bridge: AppBridge }) {
         </div>}
       </div>
     </main>
+
+    {editingGuidelines && <AppDialog title="Ashtray guidelines" onCancel={closeGuidelines} busy={savingGuidelines}>
+      <AshtrayGuidelinesForm bridge={bridge} busy={savingGuidelines} onBusyChange={setSavingGuidelines}
+        onClose={closeGuidelines} />
+    </AppDialog>}
 
     {confirmation && <AppDialog title={dialogTitle} onCancel={closeConfirmation} busy={busy}>
       <form onSubmit={submitConfirmation}>

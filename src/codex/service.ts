@@ -53,6 +53,7 @@ type Options = {
     remove(threadId: string): Promise<void>;
   };
   ashtray?: AshtrayStorage;
+  readAshtrayGuidelines?: () => Promise<string | null>;
 };
 type Params<Method extends keyof AppRequests> = AppRequests[Method]["params"];
 type ServerRequest = Extract<IncomingMessage, { type: "request" }>;
@@ -241,7 +242,7 @@ function omitGenerations(generations: AppState["generations"], clientIds: string
 }
 
 export class CodexService implements Omit<AppBridge,
-  "subscribe" | "addProjectFolder" | "openChatLink" | "getNewChatDefaults" | "setNewChatDefaults"> {
+  "subscribe" | "addProjectFolder" | "openChatLink" | "getNewChatDefaults" | "setNewChatDefaults" | "getAshtrayGuidelines" | "setAshtrayGuidelines"> {
   private readonly transport: CodexTransport;
   private readonly fresh = new Map<string, FreshChat>();
   private readonly draftSaves = new Map<string, Promise<AshtrayChat>>();
@@ -279,7 +280,7 @@ export class CodexService implements Omit<AppBridge,
     });
     this.revisions = new AshtrayRevisions({
       transport: this.transport,
-      ashtray: options.ashtray,
+      ashtray: options.ashtray, readAshtrayGuidelines: options.readAshtrayGuidelines,
       findTurn: (threadId, clientId) => this.findClientTurn(threadId, clientId),
       checkCwd: source => this.checkRevisionCwd(source),
       publish: ashtrayRevisions => this.update({ ashtrayRevisions }),
@@ -630,6 +631,7 @@ export class CodexService implements Omit<AppBridge,
         this.historyChanged(threadId);
       }
       if (folder) await checkProjectPath(folder.path);
+      const outputSchema = drafting ? ashtrayOutputSchema(await this.options.readAshtrayGuidelines?.()) : undefined;
       if (attempt) {
         const storage = this.options.ashtray;
         if (!storage) throw new Error("Ashtray drafting is unavailable.");
@@ -653,7 +655,7 @@ export class CodexService implements Omit<AppBridge,
         approvalsReviewer: ask ? "user" : undefined,
         clientUserMessageId: clientId,
         input: [{ type: "text", text, text_elements: [] }],
-        outputSchema: drafting ? ashtrayOutputSchema : undefined,
+        outputSchema,
       });
       if (this.submissions.get(clientId) === submission) await this.handleTurn(threadId, turn);
       return { threadId };

@@ -134,6 +134,56 @@ test("revises twice on separate Codex forks and approves only the current draft 
   }, { ashtray });
 });
 
+test("uses current Ashtray guidelines on revisions and omits them during implementation", async () => {
+  const firstGuidelines = "Use the technical and product layers.";
+  const revisionGuidelines = "Use the application and storage layers.\nUse storage for persistence.";
+  const firstName = "fixture-first";
+  const secondName = "fixture-second";
+  const firstComment: AshtrayCellComment = {
+    layer: "storage", kind: "addition", pair: ["cli", "store"], text: "First revision marker.",
+  };
+  const ashtray = ashtrayStorage((_key, output) => {
+    const name = output.includes(secondName) ? secondName : output.includes(firstName) ? firstName : reviewDraft.name;
+    return Promise.resolve({ ...reviewDraft, name });
+  });
+  let guidelines = firstGuidelines;
+  let reads = 0;
+
+  await withService(async (service, _events, finishSignIn, home) => {
+    await signIn(service, finishSignIn);
+    const { threadId } = await service.send({ type: "ashtray", text: reviewRequest, model: "test-other", effort: "ultra" });
+    await waitForPhase(service, "completed");
+
+    guidelines = revisionGuidelines;
+    await service.reviseAshtrayDraft({ threadId, draftName: reviewDraft.name, comments: [firstComment] });
+    await waitForRevision(service, threadId, "completed");
+
+    guidelines = " \n\t";
+    await service.reviseAshtrayDraft({
+      threadId, draftName: firstName, comments: [{ ...firstComment, text: "Second revision marker." }],
+    });
+    await waitForRevision(service, threadId, "completed");
+
+    guidelines = revisionGuidelines;
+    await service.approveAshtrayDraft({ threadId, draftName: secondName, permissions: "full-access" });
+    await waitForPhase(service, "completed");
+
+    const { threads } = await readFixtureState(join(home, "fake-server.json"));
+    const [source, implementation] = threads[threadId].turns;
+    const forks = Object.values(threads).filter(thread => thread.forkedFromId === threadId);
+    const description = "Follow these user guidelines when drafting within the schema requirements.\n\n";
+    expect(source.outputSchema).toHaveProperty("description", description + firstGuidelines);
+    expect(forks[0].turns[1].outputSchema).toHaveProperty("description", description + revisionGuidelines);
+    expect(forks[1].turns[1].outputSchema).toMatchObject({ type: "object" });
+    expect(forks[1].turns[1].outputSchema).not.toHaveProperty("description");
+    expect(implementation.outputSchema).toBeUndefined();
+    expect(reads).toBe(3);
+  }, { ashtray, readAshtrayGuidelines: () => {
+    reads += 1;
+    return Promise.resolve(guidelines);
+  } });
+});
+
 test("cancels a running Ashtray revision without changing the source draft", async () => {
   const ashtray = ashtrayStorage(() => Promise.resolve(reviewDraft));
   await withService(async (service, _events, finishSignIn, home) => {

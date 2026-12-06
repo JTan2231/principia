@@ -2,9 +2,11 @@ import Electrobun, { ApplicationMenu, BrowserView, BrowserWindow, Utils } from "
 import { VIEWS_FOLDER } from "electrobun/main/paths";
 import { resolve } from "node:path";
 import { CodexService } from "../codex/service";
+import { ASHTRAY_GUIDELINES_MAX_LENGTH } from "../shared/ashtray";
 import { chatLinkUrl } from "../shared/chat-link";
 import type { AppEvent, AppState, DesktopRPC } from "../shared/rpc";
 import { ashtrayChats } from "./ashtray-chats";
+import { ashtrayGuidelines } from "./ashtray-guidelines";
 import { chatPermissions } from "./chat-permissions";
 import { newChatDefaults } from "./new-chat-defaults";
 import { verifyCodexPackage } from "./pin";
@@ -13,6 +15,7 @@ import { prepareProfile } from "./profile";
 
 const page = "views://main/index.html";
 const defaults = newChatDefaults(Utils.paths.userData);
+const guidelines = ashtrayGuidelines(Utils.paths.userData);
 let startup: Promise<AppState> | undefined;
 let service: CodexService | undefined;
 let closing = false;
@@ -41,6 +44,7 @@ function initService(): Promise<AppState> {
           binary,
           ...profile,
           ashtray: ashtrayChats(Utils.paths.userData),
+          readAshtrayGuidelines: () => guidelines.read(),
           chatPermissions: chatPermissions(Utils.paths.userData),
           openSignInUrl: (url) => {
             if (!Utils.openExternal(url)) throw new Error("Could not open the default browser.");
@@ -141,6 +145,15 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
         if (closing) throw new Error("Principia is closing.");
         validateChatDefaults(params);
         return defaults.write(params);
+      },
+      getAshtrayGuidelines: () => guidelines.read(),
+      setAshtrayGuidelines: (params) => {
+        if (closing) throw new Error("Principia is closing.");
+        if (!isJsonObject(params) || typeof params.guidelines !== "string" ||
+            params.guidelines.length > ASHTRAY_GUIDELINES_MAX_LENGTH) {
+          throw new Error("Use at most 65,536 characters for Ashtray guidelines.");
+        }
+        return guidelines.write(params.guidelines);
       },
       reconnect: () => initService(),
       login: () => codex().login(),
@@ -294,7 +307,7 @@ Electrobun.events.on("before-quit", (event: ReturnType<typeof Electrobun.events.
     try {
       await service?.close();
     } finally {
-      await defaults.flush();
+      await Promise.all([defaults.flush(), guidelines.flush()]);
       canQuit = true;
       Utils.quit();
     }

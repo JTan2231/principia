@@ -15,6 +15,7 @@ type RevisionRequest = AppRequests["reviseAshtrayDraft"]["params"];
 type RevisionOptions = {
   transport: CodexTransport;
   ashtray?: AshtrayStorage;
+  readAshtrayGuidelines?: () => Promise<string | null>;
   findTurn(threadId: string, clientId: string): Promise<Turn | undefined>;
   checkCwd(source: Thread): Promise<string>;
   publish(revisions: AppState["ashtrayRevisions"]): void;
@@ -78,9 +79,10 @@ export class AshtrayRevisions {
     this.attempts.set(threadId, attempt);
     this.setRevision(threadId, { draftName, phase: "sending" });
     try {
-      const [{ thread: source }, originalTurn] = await Promise.all([
+      const [{ thread: source }, originalTurn, guidelines] = await Promise.all([
         this.options.transport.request("thread/read", { threadId }),
         this.options.findTurn(threadId, sourceClientId),
+        this.options.readAshtrayGuidelines?.(),
       ]);
       if (originalTurn?.status !== "completed") throw new Error("Could not find the original Ashtray drafting turn.");
       const cwd = await this.options.checkCwd(source);
@@ -118,7 +120,7 @@ export class AshtrayRevisions {
         threadId: fork.id,
         clientUserMessageId: attempt.clientId,
         input: [{ type: "text", text: prompt, text_elements: [] }],
-        outputSchema: ashtrayOutputSchema,
+        outputSchema: ashtrayOutputSchema(guidelines),
         model: source.model ?? undefined,
         effort: source.reasoningEffort ?? undefined,
         sandboxPolicy: { type: "readOnly", networkAccess: false },

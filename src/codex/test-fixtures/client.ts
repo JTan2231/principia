@@ -19,7 +19,7 @@ export async function readFixtureState(path: string): Promise<Stored> {
 
 export async function withService(
   run: (service: CodexService, events: AppEvent[], finishSignIn: FinishSignIn, home: string) => Promise<void>,
-  options?: { initialAccount?: "apiKey"; ashtray?: ConstructorParameters<typeof CodexService>[0]["ashtray"] },
+  options?: { initialAccount?: "apiKey" } & Pick<ConstructorParameters<typeof CodexService>[0], "ashtray" | "readAshtrayGuidelines">,
 ) {
   const home = await mkdtemp(join(tmpdir(), "principia-test-"));
   const binary = join(home, "fake-codex.ts");
@@ -29,6 +29,7 @@ export async function withService(
   let authUrl: URL | undefined;
   const service = new CodexService({
     binary, codexHome: home, cwd: home, ashtray: options?.ashtray, chatPermissions: chatPermissions(home),
+    readAshtrayGuidelines: options?.readAshtrayGuidelines,
     openSignInUrl: (url) => { authUrl = new URL(url); },
   }, (event) => { events.push(event); });
   try {

@@ -1,3 +1,5 @@
+export const ASHTRAY_GUIDELINES_MAX_LENGTH = 65_536;
+
 export type AshtrayChangeKind = "addition" | "modification" | "removal";
 
 export type AshtrayChange = {

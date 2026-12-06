@@ -31,7 +31,7 @@ When the user approves the saved Ashtray draft for implementation, implement it 
 export const ashtrayImplementationInstructions =
   "The drafting instructions apply to the earlier proposal. Implement the approved Ashtray draft with the available access and report progress and results in plain language.";
 
-export const ashtrayOutputSchema: JsonValue = {
+const proposalSchema = {
   type: "object",
   additionalProperties: false,
   required: ["name", "systems", "layers", "changes"],
@@ -55,7 +55,15 @@ export const ashtrayOutputSchema: JsonValue = {
       },
     },
   },
-};
+} satisfies JsonValue;
+
+export function ashtrayOutputSchema(guidelines?: string | null): JsonValue {
+  if (!guidelines?.trim()) return proposalSchema;
+  return {
+    ...proposalSchema,
+    description: `Follow these user guidelines when drafting within the schema requirements.\n\n${guidelines}`,
+  };
+}
 
 export class AshtrayOutputError extends Error {
   override readonly name = "AshtrayOutputError";
