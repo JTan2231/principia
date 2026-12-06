@@ -177,6 +177,9 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
       approveAshtrayDraft: (params) => {
         validateThread(params);
         validatePermissions(params.permissions);
+        if (params.comments !== undefined && (typeof params.comments !== "string" || params.comments.length > 65_536)) {
+          throw new Error("Enter valid approval comments.");
+        }
         return codex().approveAshtrayDraft(params);
       },
       retryAshtraySave: (params) => {

@@ -506,6 +506,33 @@ test("implements a recovered Ashtray draft in the original project chat with its
   }, { ashtray });
 });
 
+const approvalComments = "  Start with the parser.\n\n\tKeep the command name.\n";
+
+test.each([
+  ["multiline comments", approvalComments, `\n\n## Approval comments\n\n${approvalComments}`],
+  ["whitespace-only comments", " \n\t  ", ""],
+])("builds the Ashtray approval prompt with %s", async (_name, comments, expectedSuffix) => {
+  const original = "ashtray disconnect after save with full access";
+  const ashtray = ashtrayStorage(() => Promise.resolve(draft));
+  await withService(async (service, _events, finishSignIn, home) => {
+    await signIn(service, finishSignIn);
+    await rejects(service.send({
+      type: "ashtray", text: original, model: "test-other", effort: "ultra", permissions: "full-access",
+    }));
+    const threadId = latestGeneration(await service.reconnect())?.threadId;
+    if (threadId === undefined || threadId === null) throw new Error("The draft was not recovered.");
+
+    expect(await service.approveAshtrayDraft({ threadId, comments })).toEqual({ threadId });
+    await waitForPhase(service, "completed");
+
+    const saved = await readFixtureState(join(home, "fake-server.json"));
+    const input = saved.threads[threadId].turns.at(-1)?.items.at(0)?.content?.at(0);
+    expect(input?.type === "text" ? input.text : undefined).toBe(
+      `Implement the approved Ashtray draft.\n\n## Original request\n\n${original}\n\n## Approved Ashtray draft\n\n${JSON.stringify(draft, null, 2)}${expectedSuffix}`,
+    );
+  }, { ashtray });
+});
+
 test("retries a completed legacy Read-only Ashtray approval with explicitly selected write access", async () => {
   const ashtray = ashtrayStorage(() => Promise.resolve(draft));
   await withService(async (service, _events, finishSignIn, home) => {

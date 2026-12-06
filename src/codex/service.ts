@@ -472,7 +472,7 @@ export class CodexService implements Omit<AppBridge,
     return this.mutate(params.threadId, () => this.sendMessage(params));
   }
 
-  async approveAshtrayDraft({ threadId, permissions }: Params<"approveAshtrayDraft">) {
+  async approveAshtrayDraft({ threadId, permissions, comments }: Params<"approveAshtrayDraft">) {
     return this.mutate(threadId, async () => {
       if (this.state.account !== "signedIn") throw new Error("Sign in before approving the draft.");
       const ashtray = await this.options.ashtray?.read(threadId);
@@ -498,15 +498,16 @@ export class CodexService implements Omit<AppBridge,
       const original = request && displayMessage(request)?.text;
       if (!original?.trim()) throw new Error("Could not find the original Ashtray request.");
 
-      const text = [
+      const prompt = [
         "Implement the approved Ashtray draft.",
         "## Original request",
         original,
         "## Approved Ashtray draft",
         JSON.stringify(ashtray.draft, null, 2),
-      ].join("\n\n");
+      ];
+      if (comments?.trim()) prompt.push("## Approval comments", comments);
       return this.submitTurn({
-        threadId, projectId: thread.projectId ?? undefined, text,
+        threadId, projectId: thread.projectId ?? undefined, text: prompt.join("\n\n"),
         model: thread.model ?? undefined, effort: thread.reasoningEffort ?? undefined,
         permissions: implementationPermissions,
       }, ashtray);

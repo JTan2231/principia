@@ -813,6 +813,27 @@ kbd {
   overflow-wrap: anywhere;
 }
 .ashtray-draft-heading p { margin-top: 4px; color: var(--muted); font-size: 12px; }
+.ashtray-approval { width: min(100%, 280px); }
+.ashtray-approval-comments {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 650;
+}
+.ashtray-approval-comments textarea {
+  width: 100%;
+  max-height: 110px;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.4;
+  resize: vertical;
+}
 .ashtray-approval-actions {
   display: flex;
   align-items: center;

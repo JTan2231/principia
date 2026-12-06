@@ -24,11 +24,14 @@ two systems in the cell for that pair.
 
 1. Open the chat that contains the saved draft. Review the changes.
 2. Select **Ask for Approval** or **Full Access** in **Implementation permissions**.
-3. Select **Approve**.
+3. Enter any implementation notes in **Approval comments (optional)**.
+4. Select **Approve**.
 
-Codex uses the original request and the saved draft in a new turn. The
-implementation uses the same working directory as the draft. Follow progress
-in **Chat log**. Select **Stop response** to stop an active implementation.
+Codex uses the original request, the saved draft, and any approval comments in
+a new turn. Principia keeps your comments if sending the approval fails.
+
+The implementation uses the same working directory as the draft. Follow
+progress in **Chat log**. Select **Stop response** to stop an active implementation.
 
 If Codex disconnects during implementation, select **Reconnect**. Check
 **Chat log** before you approve again. A completed implementation with write access

@@ -166,6 +166,13 @@ function withPending(previous: Set<string>, id: string, pending: boolean) {
   return next;
 }
 
+function withChatText(previous: Map<string, string>, threadId: string, text?: string) {
+  const next = new Map(previous);
+  if (text) next.set(threadId, text);
+  else next.delete(threadId);
+  return next;
+}
+
 function mergeTurns(pages: ChatPage[], generation: Generation | null): ChatTurn[] {
   const turns = new Map<string, ChatTurn>();
   for (const page of pages.toReversed()) {
@@ -236,6 +243,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const [recoveredOptions, setRecoveredOptions] = useState<NewChatDefaults>();
   const [newProjectId, setNewProjectId] = useState<string>();
   const [drafts, setDrafts] = useState<Partial<Record<string, string>>>({});
+  const [approvalComments, setApprovalComments] = useState(() => new Map<string, string>());
   const [chatOptions, setChatOptions] = useState(new Map<string, ChatOptions>());
   const [modelCatalog, setModelCatalog] = useState<ModelOption[] | "loading" | "failed">("loading");
   const [modelRetry, setModelRetry] = useState(0);
@@ -543,13 +551,12 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     setDrafts(previous => ({ ...previous, [key]: text }));
   }
 
+  function setApprovalComment(threadId: string, comments?: string) {
+    setApprovalComments(previous => withChatText(previous, threadId, comments));
+  }
+
   function setResponseError(threadId: string, error?: string) {
-    setResponseErrors(previous => {
-      const next = new Map(previous);
-      if (error) next.set(threadId, error);
-      else next.delete(threadId);
-      return next;
-    });
+    setResponseErrors(previous => withChatText(previous, threadId, error));
   }
 
   function refresh(threadId?: string) {
@@ -580,12 +587,17 @@ export default function App({ bridge }: { bridge: AppBridge }) {
 
   async function approveAshtrayDraft(threadId: string) {
     if (!canApproveAshtray) return;
+    const comments = approvalComments.get(threadId);
     scrollToBottom.current = true;
     setFollowing(true);
     setResponseError(threadId);
     setSendingThreads(previous => withPending(previous, threadId, true));
     try {
-      await bridge.approveAshtrayDraft({ threadId, permissions: permissionValue });
+      await bridge.approveAshtrayDraft({
+        threadId, permissions: permissionValue,
+        ...(comments?.trim() ? { comments } : {}),
+      });
+      setApprovalComment(threadId);
       refresh(threadId);
     } catch (error) {
       setResponseError(threadId, messageFor(error));
@@ -702,6 +714,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
           await bridge.deleteChat({ threadId: choice.chat.id });
           if (currentSelection.current === choice.chat.id) selectChat(null);
           setDraft(choice.chat.id, "");
+          setApprovalComment(choice.chat.id);
           setOptions(choice.chat.id);
           setResponseError(choice.chat.id);
           break;
@@ -999,7 +1012,13 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               stopThreadId
                 ? <button type="button" className="secondary-button" disabled={live?.phase === "stopping" || stopping}
                   onClick={() => { void stopResponse(stopThreadId); }}>{live?.phase === "stopping" ? "Stopping…" : "Stop response"}</button>
-                : <div>
+                : <div className="ashtray-approval">
+                  <label className="ashtray-approval-comments">
+                    Approval comments (optional)
+                    <textarea rows={2} maxLength={65_536} disabled={!canChooseAshtrayAccess}
+                      value={approvalComments.get(selectedId) ?? ""}
+                      onChange={event => setApprovalComment(selectedId, event.currentTarget.value)} />
+                  </label>
                   <div className="ashtray-approval-actions">
                     <select className="composer-picker" aria-label="Implementation permissions"
                       disabled={!canChooseAshtrayAccess} value={permissionValue}
