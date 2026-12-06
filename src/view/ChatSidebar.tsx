@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type { ChatSummary } from "../shared/rpc";
 import { ChatTitle } from "./ChatTitle";
 import { displayName } from "./conversation";
@@ -108,12 +108,14 @@ function ProjectHistory({ navigation, feeds, ciAttention, ready, busy, addProjec
   </section>;
 }
 
-function HistoryList(props: HistoryProps) {
-  const { navigation, feeds, ciAttention, ready } = props;
+function HistoryList({ navigation, feeds, ciAttention, ready, busy, addProjectFolder, openTelete,
+  collapsedProjects, toggleProject }: HistoryProps) {
   const { archived } = navigation;
   const { history, historyCursor, chats, otherChats } = feeds;
   return <div className="history-list" aria-busy={history.busy}>
-    {!archived && <ProjectHistory {...props} />}
+    {!archived && <ProjectHistory navigation={navigation} feeds={feeds} ciAttention={ciAttention}
+      ready={ready} busy={busy} addProjectFolder={addProjectFolder} openTelete={openTelete}
+      collapsedProjects={collapsedProjects} toggleProject={toggleProject} />}
     <ChatLinks items={otherChats} navigation={navigation} ciAttention={ciAttention} />
     {history.busy && chats.length === 0 && <output className="sidebar-note loading-chats">Loading chats…</output>}
     {ready && !history.busy && !history.error && chats.length === 0 &&
@@ -134,13 +136,13 @@ export function ChatSidebar({
   const { appState, ready, online } = connection;
   const { archived, changeHistory, newChat, sidebarOpen, setSidebarOpen } = navigation;
   const [collapsedProjects, setCollapsedProjects] = useState(() => new Set<string>());
-  function toggleProject(projectId: string) {
+  const toggleProject = useCallback((projectId: string) => {
     setCollapsedProjects(previous => {
       const next = new Set(previous);
       if (!next.delete(projectId)) next.add(projectId);
       return next;
     });
-  }
+  }, []);
   return <>
     {sidebarOpen && <button type="button" className="sidebar-scrim" aria-label="Close history" onClick={() => setSidebarOpen(false)} />}
     <aside className={`sidebar${sidebarOpen ? " sidebar-open" : ""}`} aria-label="Chat history">

@@ -1,6 +1,5 @@
 import { useCallback, useState } from "react";
-import type { ProjectFolder } from "../shared/rpc";
-import type { AppBridge } from "../shared/rpc";
+import type { AppBridge, ProjectFolder } from "../shared/rpc";
 import { SavedAshtrayDraft } from "./AshtrayChat";
 import { ChatComposer } from "./ChatComposer";
 import { ConfirmationDialog, GuidelinesDialog } from "./ChatDialogs";
@@ -47,8 +46,8 @@ function useTeleteEditors() {
     setVisited(previous => new Set(previous).add(projectId));
     setOpenId(projectId);
   }, []);
-  const close = useCallback(() => setOpenId(undefined), []);
-  return { openId, visited, open, close };
+  const handleClose = useCallback(() => setOpenId(undefined), []);
+  return { openId, visited, open, handleClose };
 }
 
 function TeleteEditors({ folders, bridge, state, refreshPreview }: {
@@ -59,7 +58,7 @@ function TeleteEditors({ folders, bridge, state, refreshPreview }: {
 }) {
   return folders.filter(folder => state.visited.has(folder.id)).map(folder => <TeleteConfigEditor
     key={folder.id} bridge={bridge} project={folder} open={state.openId === folder.id}
-    onClose={state.close} refreshPreview={refreshPreview} />);
+    onClose={state.handleClose} refreshPreview={refreshPreview} />);
 }
 
 export default function App({ bridge }: { bridge: AppBridge }) {
