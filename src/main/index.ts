@@ -86,6 +86,12 @@ function validatePage(cursor: string | undefined) {
   if (cursor !== undefined) text(cursor, "page cursor", 8192);
 }
 
+function validatePermissions(permissions: unknown) {
+  if (permissions !== undefined && permissions !== "read-only" && permissions !== "ask" && permissions !== "full-access") {
+    throw new Error("Select a permissions mode.");
+  }
+}
+
 const rpc = BrowserView.defineRPC<DesktopRPC>({
   handlers: {
     requests: {
@@ -125,10 +131,7 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
         }
         if (params.model !== undefined) text(params.model, "model", 256);
         if (params.effort !== undefined) text(params.effort, "reasoning effort", 64);
-        if (params.permissions !== undefined && params.permissions !== "read-only" &&
-            params.permissions !== "ask" && params.permissions !== "full-access") {
-          throw new Error("Select a permissions mode.");
-        }
+        validatePermissions(params.permissions);
         if (params.type !== undefined && params.type !== "chat" && params.type !== "ashtray") {
           throw new Error("Select a chat type.");
         }
@@ -144,6 +147,7 @@ const rpc = BrowserView.defineRPC<DesktopRPC>({
       },
       approveAshtrayDraft: (params) => {
         validateThread(params);
+        validatePermissions(params.permissions);
         return codex().approveAshtrayDraft(params);
       },
       retryAshtraySave: (params) => {

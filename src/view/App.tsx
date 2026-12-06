@@ -57,6 +57,11 @@ const approvalTitle = {
   network: "Allow network access?",
   terminal: "Send this input to the terminal?",
 };
+const permissionLabels: Record<PermissionMode, string> = {
+  "read-only": "Read-only",
+  ask: "Ask for Approval",
+  "full-access": "Full Access",
+};
 
 const shortDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
@@ -321,8 +326,10 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const implementationTurn = implementationId
     ? turns.find(turn => turn.messages.some(message => message.clientId === implementationId))
     : undefined;
-  const implementationComplete = implementationTurn?.status === "completed";
-  const canApproveAshtray = ready && signedIn && !busy && !generating &&
+  const inheritedPermissions = ashtray?.permissions ?? "read-only";
+  const needsWriteAccess = inheritedPermissions === "read-only";
+  const implementationComplete = implementationTurn?.status === "completed" && !needsWriteAccess;
+  const canChooseAshtrayAccess = ready && signedIn && !busy && !generating &&
     live?.phase !== "unknown" && implementationTurn?.status !== "inProgress" && !implementationComplete;
   const unreachableChat = live?.phase === "unknown" && Boolean(selectedId && chat.error);
   const draft = drafts[draftKey] ?? "";
@@ -338,6 +345,8 @@ export default function App({ bridge }: { bridge: AppBridge }) {
   const effortValue = [options?.effort, savedEffort, selectedModel?.defaultReasoningEffort]
     .find(effort => effort && efforts.includes(effort)) ?? "";
   const permissionValue = options?.permissions ?? "read-only";
+  const implementationPermissions = needsWriteAccess ? permissionValue : inheritedPermissions;
+  const canApproveAshtray = canChooseAshtrayAccess && implementationPermissions !== "read-only";
   const approval = generation?.approvals?.[0];
 
   const setOptions = useCallback((key: string, value?: ChatOptions) => {
@@ -443,9 +452,13 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     scrollToBottom.current = true;
     setFollowing(true);
     void run(async () => {
-      await bridge.approveAshtrayDraft({ threadId });
+      await bridge.approveAshtrayDraft({ threadId, permissions: implementationPermissions });
       refresh();
     });
+  }
+
+  function selectPermissions(permissions: PermissionMode) {
+    setOptions(draftKey, { ...options, permissions: permissions === "read-only" ? undefined : permissions });
   }
 
   function submitMessage(event?: FormEvent) {
@@ -815,8 +828,24 @@ export default function App({ bridge }: { bridge: AppBridge }) {
               live && generating && !saving
                 ? <button type="button" className="secondary-button" disabled={live.phase === "stopping" || stopping}
                   onClick={() => void stopResponse()}>{live.phase === "stopping" ? "Stopping…" : "Stop response"}</button>
-                : <button type="button" className="primary-button" disabled={!canApproveAshtray}
-                  onClick={() => approveAshtrayDraft(selectedId)}>Approve</button>
+                : <div>
+                  <div className="ashtray-approval-actions">
+                    {needsWriteAccess && <select className="composer-picker" aria-label="Implementation permissions"
+                      disabled={!canChooseAshtrayAccess} value={implementationPermissions}
+                      aria-describedby={implementationPermissions === "read-only" ? "ashtray-permissions-help" : undefined}
+                      onChange={event => selectPermissions(event.target.value as PermissionMode)}>
+                      {Object.entries(permissionLabels).map(([value, label]) =>
+                        <option key={value} value={value}>{label}</option>)}
+                    </select>}
+                    <button type="button" className="primary-button" disabled={!canApproveAshtray}
+                      onClick={() => approveAshtrayDraft(selectedId)}>
+                      {implementationTurn?.status === "completed" ? "Approve again" : "Approve"}
+                    </button>
+                  </div>
+                  {needsWriteAccess && implementationPermissions === "read-only" && <p id="ashtray-permissions-help">
+                    Select Ask for Approval or Full Access to implement this draft.
+                  </p>}
+                </div>
             ) : undefined} />
           <div className="ashtray-log-heading">
             <h2 id="ashtray-log-title">Chat log</h2>
@@ -990,13 +1019,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
                       {efforts.map(effort => <option key={effort} value={effort}>{effortLabel(effort)}</option>)}
                     </select>
                     <select className="composer-picker" aria-label="Permissions" title="Permissions" value={permissionValue}
-                      disabled={busy || generating} onChange={event => {
-                        const permissions = event.target.value as PermissionMode;
-                        setOptions(draftKey, { ...options, permissions: permissions === "read-only" ? undefined : permissions });
-                      }}>
-                      <option value="read-only">Read-only</option>
-                      <option value="ask">Ask for Approval</option>
-                      <option value="full-access">Full Access</option>
+                      disabled={busy || generating} onChange={event => selectPermissions(event.target.value as PermissionMode)}>
+                      {Object.entries(permissionLabels).map(([value, label]) =>
+                        <option key={value} value={value}>{label}</option>)}
                     </select>
                   </>}
                 </div>

@@ -397,3 +397,61 @@ test("implements a recovered Ashtray draft in the original project chat with its
     }
   }, { ashtray });
 });
+
+test("retries a completed legacy Read-only Ashtray approval with explicitly selected write access", async () => {
+  const ashtray = ashtrayStorage(async () => draft);
+  await withService(async (service, _events, finishSignIn, home) => {
+    await signIn(service, finishSignIn);
+    const directory = join(home, "project");
+    await mkdir(directory);
+    const project = await service.addProjectFolder(directory);
+    await expect(service.send({
+      type: "ashtray", projectId: project.id, text: "ashtray disconnect after save with full access",
+      model: "test-other", effort: "ultra", permissions: "full-access",
+    })).rejects.toThrow();
+    const recovered = (await service.reconnect()).generation;
+    if (!recovered?.threadId || !recovered.ashtray?.clientId) throw new Error("The draft was not recovered.");
+    const { threadId, ashtray: savedDraft } = recovered;
+    expect(savedDraft.draft).toEqual(draft);
+    await service.close();
+
+    // Older drafts had no saved permission. The previous approval ran Read-only and returned a normal final response.
+    const legacyClientId = crypto.randomUUID();
+    const refusal = "I couldn’t implement the approved draft in this read-only session.";
+    const path = join(home, "fake-server.json");
+    const stored = JSON.parse(await readFile(path, "utf8"));
+    stored.threads[threadId].turns.push({
+      id: crypto.randomUUID(), status: "completed", error: null,
+      items: [
+        { id: crypto.randomUUID(), type: "userMessage", clientId: legacyClientId, content: [] },
+        { id: crypto.randomUUID(), type: "agentMessage", phase: "final_answer", text: refusal },
+      ],
+    });
+    await writeFile(path, JSON.stringify(stored));
+    await ashtray.write(threadId, { draft, clientId: savedDraft.clientId, implementationClientIds: [legacyClientId] });
+
+    const reopened = new CodexService({
+      binary: join(home, "fake-codex.ts"), codexHome: home, cwd: home, ashtray, openSignInUrl: () => {},
+    }, () => {});
+    try {
+      await reopened.getState();
+      const legacy = await reopened.readChat({ threadId });
+      expect(legacy.ashtray?.permissions).toBeUndefined();
+      await expect(reopened.approveAshtrayDraft({ threadId })).rejects.toThrow("Choose Ask for Approval or Full Access");
+      await expect(reopened.approveAshtrayDraft({ threadId, permissions: "read-only" }))
+        .rejects.toThrow("Choose Ask for Approval or Full Access");
+      expect(await reopened.readChat({ threadId })).toEqual(legacy);
+
+      expect(await reopened.approveAshtrayDraft({ threadId, permissions: "full-access" })).toEqual({ threadId });
+      await waitForPhase(reopened, "completed");
+      const retried = await reopened.readChat({ threadId });
+      expect(retried.ashtray?.permissions).toBe("full-access");
+      expect(retried.data.flatMap(turn => turn.messages.map(message => message.text))).toContain(refusal);
+      expect(retried.data.at(-1)?.messages.at(-1)?.text).toBe("Final 🟢");
+      expect((await reopened.listChats({ archived: false })).data.map(chat => chat.id)).toEqual([threadId]);
+      await expect(reopened.approveAshtrayDraft({ threadId })).rejects.toThrow("completed implementation run");
+    } finally {
+      await reopened.close();
+    }
+  }, { ashtray });
+});

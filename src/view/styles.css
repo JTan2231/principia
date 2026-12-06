@@ -765,6 +765,12 @@ kbd {
   overflow-wrap: anywhere;
 }
 .ashtray-draft-heading p { margin-top: 4px; color: var(--muted); font-size: 12px; }
+.ashtray-approval-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 
 .ashtray-tabs {
   display: flex;

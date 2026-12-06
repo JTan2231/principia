@@ -369,15 +369,22 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
     return this.mutate(() => this.sendMessage(params));
   }
 
-  async approveAshtrayDraft({ threadId }: Params<"approveAshtrayDraft">) {
+  async approveAshtrayDraft({ threadId, permissions }: Params<"approveAshtrayDraft">) {
     return this.mutate(async () => {
       if (this.state.account !== "signedIn") throw new Error("Sign in before approving the draft.");
       const ashtray = await this.options.ashtray?.read(threadId);
       if (!ashtray?.draft || !ashtray.clientId) throw new Error("This chat has no saved Ashtray draft to approve.");
+      const implementationPermissions = permissions ?? ashtray.permissions;
+      if (implementationPermissions !== "ask" && implementationPermissions !== "full-access") {
+        throw new Error("Choose Ask for Approval or Full Access to implement this draft.");
+      }
       const latest = ashtray.implementationClientIds?.at(-1);
       if (latest) {
         const previous = await this.findClientTurn(threadId, latest);
-        if (previous?.status === "completed") throw new Error("This draft already has a completed implementation run.");
+        // Older versions could complete an implementation turn with Read-only access.
+        if (previous?.status === "completed" && (ashtray.permissions === "ask" || ashtray.permissions === "full-access")) {
+          throw new Error("This draft already has a completed implementation run.");
+        }
         if (previous?.status === "inProgress") throw new Error("This Ashtray draft is already being implemented.");
       }
       const [{ thread }, turn] = await Promise.all([
@@ -398,7 +405,7 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
       return this.submitTurn({
         threadId, projectId: thread.projectId ?? undefined, text,
         model: thread.model ?? undefined, effort: thread.reasoningEffort ?? undefined,
-        permissions: ashtray.permissions,
+        permissions: implementationPermissions,
       }, ashtray);
     });
   }
@@ -442,7 +449,7 @@ export class CodexService implements Omit<AppBridge, "subscribe" | "addProjectFo
     const implementing = Boolean(ashtray?.draft);
     const drafting = Boolean(ashtray && !implementing);
     const attempt: AshtrayChat | undefined = ashtray?.draft
-      ? { ...ashtray, implementationClientIds: [...(ashtray.implementationClientIds ?? []), clientId] }
+      ? { ...ashtray, permissions, implementationClientIds: [...(ashtray.implementationClientIds ?? []), clientId] }
       : drafting ? { draft: null, clientId, permissions } : undefined;
     const ask = permissions === "ask";
     const sandboxPolicy: SandboxPolicy = permissions === "full-access" ? { type: "dangerFullAccess" }

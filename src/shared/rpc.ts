@@ -107,7 +107,7 @@ export type AppRequests = {
     type?: ChatType;
   }, { threadId: string }>;
   respondToApproval: Request<{ id: string; decision: "accept" | "decline" }, void>;
-  approveAshtrayDraft: Request<{ threadId: string }, { threadId: string }>;
+  approveAshtrayDraft: Request<{ threadId: string; permissions?: PermissionMode }, { threadId: string }>;
   retryAshtraySave: Request<{ threadId: string }, void>;
   stop: Request<undefined, void>;
   renameChat: Request<{ threadId: string; name: string }, void>;
