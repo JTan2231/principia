@@ -216,9 +216,8 @@ export function AshtrayDraftActions({
   </div>;
 }
 
-export default function AshtrayDraftView({ draft, children, openLink, review }: {
+export default function AshtrayDraftView({ draft, openLink, review }: {
   draft: AshtrayDraft;
-  children?: ReactNode;
   openLink: (url: string) => void;
   review?: DraftReview;
 }) {
@@ -248,11 +247,8 @@ export default function AshtrayDraftView({ draft, children, openLink, review }: 
 
   return <section className="ashtray-draft" aria-labelledby={titleId}>
     <header className="ashtray-draft-heading">
-      <div className="ashtray-draft-title">
-        <h1 id={titleId}>{draft.name}</h1>
-        <p>Saved to Ashtray</p>
-      </div>
-      {children}
+      <h1 id={titleId}>{draft.name}</h1>
+      <p>Saved to Ashtray</p>
     </header>
     <DraftTabs label="Layers" className="layer" options={layerTabs}
       value={layer} onSelect={setSelectedLayer}>

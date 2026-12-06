@@ -27,10 +27,13 @@ the field and select **Save** to remove the guidelines.
 Review permissions before you send a draft request. The [chat permission
 modes](conversations.md#permissions) also apply to drafting.
 
-When the chat shows **Saved to Ashtray**, select a layer. Select **Add**,
-**Modify**, or **Remove** to see that type of change. The matrix shows a
-change within one system on the diagonal. It shows a change that involves
-two systems in the cell for that pair.
+When the chat shows **Saved to Ashtray**, the matrix appears in the center
+of the window. The **Chat log** sidebar is on the right. In a narrow
+window, the **Chat log** is below the matrix.
+
+Select a layer. Select **Add**, **Modify**, or **Remove** to see that type of
+change. The matrix shows a change within one system on the diagonal. It
+shows a change that involves two systems in the cell for that pair.
 
 ## Revise a draft
 
@@ -38,7 +41,8 @@ two systems in the cell for that pair.
 2. Select a cell to open its comment field. Select an empty cell to ask for a
    change that is missing.
 3. Enter a comment. Repeat for each cell that you want to revise.
-4. Select **Revise** to send the comments to Codex together.
+4. Select **Revise** at the bottom of the **Chat log** sidebar to send the
+   comments to Codex together.
 5. Review the new draft after it saves. Repeat these steps to make more changes.
 
 Principia keeps cell comments in memory while the app is open. Clear a field to
@@ -55,7 +59,8 @@ select **Retry saving revision** to save the completed response.
 ## Approve a draft
 
 1. Open the chat that contains the saved draft. Review the changes.
-2. Select **Ask for Approval** or **Full Access** in **Implementation permissions**.
+2. Select **Ask for Approval** or **Full Access** in **Implementation permissions**
+   at the bottom of the **Chat log** sidebar.
 3. Enter any implementation notes in **Approval comments (optional)**.
 4. Select **Approve**.
 
