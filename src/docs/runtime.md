@@ -11,6 +11,9 @@ content in the default browser.
 On quit, the main process requests that active turns stop, waits for pending
 Ashtray saves, closes the Codex connection, and saves pending preferences.
 
+See [Managed CI operation](managed-ci/operation.md) for the bundled Telete
+executable and the lifetime of CI jobs.
+
 ## Codex process
 
 The main process checks the bundled package before it starts Codex. The
@@ -23,18 +26,6 @@ process. It sends one JSON-RPC message per line. The `initialize` request and
 `initialized` notification come before other requests. The transport allows
 128 pending requests. If a request exceeds 30 seconds, the transport
 disconnects and rejects pending requests.
-
-## Telete process
-
-Principia verifies the packaged Telete executable and installs a copy in its
-private profile for managed CI. It keeps each installed executable at a
-distinct versioned path. Detached Telete processes can use their original
-executable to start more work when Principia quits or the app bundle changes.
-
-Keep these executable copies and the repository's queue state while jobs can
-continue. Principia stores job links, approved configs, and observed results
-in its private profile. See [Ashtray drafts](ashtray.md) for CI status and
-actions.
 
 ## Profile
 

@@ -63,14 +63,12 @@ select **Retry saving revision** to save the completed response.
 3. Enter any notes in **Approval comments (optional)**.
 4. Select a **Telete workflow** if the project offers managed CI. Review its
    repository, configuration path, and endpoint. Select **Approve with CI**.
-   To start Codex without managed CI, select **Implementation only**.
+   Select **Implementation only** to start Codex in the chat's project
+   folder and use that repository's instructions.
 
 Codex uses the original request, the saved draft, and your approval comments
-in a new turn in the source chat. With managed CI, Principia creates a Telete
-development worktree and starts the turn there. Codex must commit the changes
-and leave the worktree clean. Principia reads the exact commit and submits
-it to the selected workflow. With **Implementation only**, Codex works
-in the chat's project folder and follows the repository's instructions.
+in a new turn in the source chat. See [Managed CI](managed-ci/README.md) to
+follow the selected workflow from implementation to its CI result.
 
 Follow the Codex turn in **Chat log**. Select **Stop response** to stop the
 implementation. If Codex disconnects, select **Reconnect** and check the log.
@@ -78,86 +76,6 @@ Principia uses saved turns to recover the implementation outcome. A completed
 implementation with write access ends the approval workflow. A draft whose
 older implementation completed with **Read-only** can be approved again with
 write access.
-
-## Observe and continue managed CI
-
-Read **CI status** below the draft title. Expand **Job details and actions**
-to see the worktree, configuration, job IDs, submitted commit, and available
-result and release commits. Open an earlier approval to see its results.
-The chat list marks jobs that need attention.
-
-CI starts after a completed implementation. The draft shows when work is
-waiting for submission, when a repository skips CI, and when there is a
-recorded result. A successful job confirms the selected endpoint. An
-individual check ends at the configured CI checks. Principia's installation
-workflow installs the checked build. A shared deployment follows the release
-through its configured deployment step.
-
-Principia keeps the last observed result in its profile. Select **Refresh
-status** to try again when live status is unavailable. Restore access to the
-repository or external volume if Telete reports it is missing. If Telete has
-pruned the job, the recorded result stays in the draft.
-
-Use the action shown with the recorded job. Follow the repository's repair
-procedure to create a committed repair based on the result ref. Enter its
-full commit SHA and select **Accept committed repair**. Select **Recover
-job** for a blocked execution with retained terminal evidence. Select
-**Authorize merge** to allow a waiting integration. Select **Retry shared
-release** to queue another attempt of a failed shared release. Select
-**Request cancellation** to cancel at a safe boundary. Confirm the action
-in the draft.
-
-Keep the development worktree until the project can retain the result.
-Where the project enables cleanup, Principia checks that the worktree is
-clean and that the primary checkout retains its changes before removal.
-
-## Configure managed CI for a project
-
-Add the repository as a project folder and start the draft in that project.
-Principia uses a root `telete.json` as the default workflow. Add
-`principia-ci.json` at the Git worktree root to list named workflows.
-
-```json
-{
-  "scopes": {
-    "check": {
-      "label": "Check and build",
-      "config": "ci/check-only.json",
-      "endpoint": "check"
-    }
-  }
-}
-```
-
-Set each scope's `endpoint` to `check`, `installation`, or `deployment`.
-Use a repository-relative `config` path. Telete resolves `repo` and `state`
-from the configuration file's directory. The selected config must point to
-the same Git repository. The optional `worktreeParent` selects an existing
-directory for development worktrees. It defaults to the repository's parent.
-Set `cleanup` to `true` to enable removal after success when Git confirms
-the primary checkout retains the changes.
-
-Set optional repository-relative `preflight` and `prepare` paths to executable
-scripts in the project. Approving the workflow authorizes these scripts and
-the configured CI commands. Use `preflight` for prerequisites such as a
-mounted volume. Principia runs it before worktree creation and passes the
-scope ID, selected config path, and worktree parent.
-
-Use `prepare` to apply repository rules to the exact committed revision.
-Principia runs it from the selected repository and passes the scope ID, full
-commit SHA, development worktree path, selected config path, and the base
-commit SHA in that order.
-Write one JSON object to standard output. Return `{"skip":"reason"}` when
-the committed changes do not require CI. Return `{"config":{...}}` with an
-effective Telete config, or return its path as the value of `config`. Inline
-config paths resolve from the selected config's directory. A returned config
-file retains its own relative path base. Add an optional `env` object for
-worker environment settings. Set any required command settings in that
-command’s Telete `env` object so they apply when a worker is already
-running. Send diagnostics to standard error.
-
-See [Operate Principia CI](../../ci/docs/operation.md) for this repository's
-workflows and recovery procedures.
 
 ## Recover a draft save
 

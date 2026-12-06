@@ -1,0 +1,28 @@
+# Managed CI
+
+Principia uses Telete to run CI for an approved Ashtray draft. The project
+defines the workflows that you can select and what each workflow does.
+
+For example, open a saved draft in a project that offers a check workflow.
+Select that workflow and select **Approve with CI**. Open **CI status** in
+the draft to follow the job after implementation.
+
+## Workflow endpoints
+
+| Endpoint | What success means |
+| --- | --- |
+| **Individual CI** (`check`) | The configured checks passed for the individual job. |
+| **Local installation** (`installation`) | The configured local installation completed. |
+| **Deployment** (`deployment`) | The configured deployment completed. For a shared release, check the result of that release. |
+
+## Documentation
+
+- [Approve a draft](../ashtray.md#approve-a-draft) to start implementation.
+- [Operate managed CI](operation.md) to follow a job and recover it when it
+  needs action.
+- [Configure managed CI](configuration.md) to make workflows available in a
+  project.
+- [Operate Principia CI](../../../ci/docs/operation.md#use-managed-ci-for-principia)
+  for the workflows in this repository.
+
+Read `man telete` for Telete commands, queue behavior, and workflow rules.

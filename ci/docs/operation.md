@@ -1,10 +1,14 @@
 # Operate Principia CI
 
+Use this procedure for the Principia repository. See
+[Managed CI](../../src/docs/managed-ci/README.md) for the desktop workflow
+that runs after draft approval.
+
 ## Set up Telete
 
-Install Telete 0.8.3 or later, ShellCheck, and `jq` along with the
-[local build tools](build.md#run-from-source). Read `man telete` before using
-Telete.
+Install Telete 0.8.3 or later on `PATH`. Install ShellCheck and `jq` along
+with the [local build tools](build.md#run-from-source). Read `man telete`
+before using Telete.
 
 CI uses the Bun version in [`package.json`](../../package.json). If Bun on
 `PATH` has a different version or is missing, CI checks the matching installed
@@ -14,8 +18,8 @@ Hutch toolchain at `~/.hutch/toolchains/bun/VERSION/macos-arm64`.
 
 Run `./ci.sh worktree PATH` to create a development worktree from the current
 commit. Use a new path. The last path component becomes the branch name.
-The primary checkout and its linked worktrees share one queue in Git's common
-directory.
+The primary checkout and its linked worktrees share the `telete-state` queue
+in Git's common directory.
 
 ## Submit and observe
 
@@ -36,17 +40,17 @@ admission. Omit `--follow` to return after submission. Run `./ci.sh status JOB`
 to inspect the job or `./ci.sh wait JOB` to wait for the result. Confirm that
 the job succeeded before treating the workflow as complete.
 
-For a background submission from a Codex chat, a Codex CLI with
-`codex queue --resume` support can wake the submitting chat every three minutes
-while the job can progress. Use `--follow` to observe the job directly.
+For a background submission through `./ci.sh` from a Codex chat, a Codex CLI
+with `codex queue --resume` support can wake the submitting chat every three
+minutes while the job can progress. Use `--follow` to observe the job directly.
 
 ## Checks and installation
 
 CI runs ShellCheck, installs dependencies from the lockfile, prepares
 Electrobun, and runs type-aware Oxlint and TypeScript. It prepares the
-Codex package and [builds the signed app](build.md#check-and-build). A normal
-job [installs that same verified app](build.md#install-a-signed-build).
-A check-only job ends after the build.
+Codex and Telete packages and [builds the signed app](build.md#check-and-build).
+A normal job [installs that same verified app](build.md#install-a-signed-build).
+A check-only job ends after the signed build.
 
 CI reuses the verified Codex and Telete packages under `~/Library/Caches/Principia/ci`.
 Set `PRINCIPIA_CI_CACHE` to an absolute path to use another cache directory.
@@ -56,10 +60,10 @@ worktree once its changes are safely retained.
 
 ## Repair and recover
 
-Submissions from a Codex chat with an available Codex CLI get one automatic
-repair attempt after an ordinary check failure. Codex makes the repair in
-Telete's private checkout. Telete checks the repair commit and uses its build
-for any requested installation.
+When a Codex chat submits through `./ci.sh` and the wrapper finds a Codex
+CLI, Telete can attempt one automatic repair after an ordinary check failure.
+Codex makes the repair in Telete's private checkout. Telete checks the repair
+commit and uses its build for any requested installation.
 
 - Inspect `./ci.sh status JOB` to find the result commit after a repair.
   Preserve that commit when integrating the changes.
@@ -73,12 +77,20 @@ for any requested installation.
 
 ## Use managed CI for Principia
 
-Open the checkout in Principia and select a workflow during draft approval.
-The repository descriptor selects [check, build, and install](../workflow.json)
-or [check and build](../check-only.json). The preparation hook uses Git's common
-directory to select the same queue from any linked checkout. The terminal
-wrapper selects the same configurations and adds its Codex wake and repair
-hooks when available.
+Open the checkout in Principia and select a workflow during
+[draft approval](../../src/docs/ashtray.md#approve-a-draft). The repository's
+[workflow descriptor](../../principia-ci.json) offers the same configurations
+as `./ci.sh`.
 
-See [Ashtray drafts](../../src/docs/ashtray.md) for approval, recovery actions,
-and the configuration interface for other repositories.
+| Desktop workflow | Terminal command | Configuration |
+| --- | --- | --- |
+| **Check, build, and install** | `./ci.sh submit` | [`ci/workflow.json`](../workflow.json) |
+| **Check and build** | `./ci.sh --check-only submit` | [`ci/check-only.json`](../check-only.json) |
+
+Principia uses its bundled Telete. The repository's desktop preparation hook
+sets the repository and queue paths so that desktop and terminal jobs use the
+same queue. The terminal wrapper supplies the Codex wake and automatic repair
+hooks described above.
+
+Follow the job in the [desktop CI panel](../../src/docs/managed-ci/operation.md)
+or use `./ci.sh status JOB` from the repository.
