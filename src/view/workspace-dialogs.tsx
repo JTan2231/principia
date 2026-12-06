@@ -37,7 +37,6 @@ const WorkspaceDialogs = ({
         dialog={dialog}
         busy={workspace.actions.busy}
         dialogError={workspace.actions.dialogError}
-        hasAshtrayDraft={Boolean(workspace.conversation.ashtrayDraft)}
         submitConfirmation={commands.submitConfirmation}
       />
     </>

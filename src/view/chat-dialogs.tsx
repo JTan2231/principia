@@ -22,18 +22,17 @@ const confirmationLabels = (confirmation: Confirmation): ConfirmationLabelsResul
   }[confirmation.type];
 };
 
-const ConfirmationDialog = ({ dialog, busy, dialogError, hasAshtrayDraft, submitConfirmation }: {
+const ConfirmationDialog = ({ dialog, busy, dialogError, submitConfirmation }: {
   readonly dialog: ChatConfirmation;
   readonly busy: boolean;
   readonly dialogError: string | null;
-  readonly hasAshtrayDraft: boolean;
   readonly submitConfirmation: (event: React.SubmitEvent<HTMLFormElement>) => void;
 }): React.ReactNode => {
   const { confirmation, closeConfirmation, dialogValue } = dialog;
   if (!confirmation) { return false; }
   const { dialogTitle, actionLabel } = confirmationLabels(confirmation);
   const formContent = <form onSubmit={submitConfirmation}>
-    <ConfirmationBody dialog={dialog} busy={busy} dialogError={dialogError} hasAshtrayDraft={hasAshtrayDraft} />
+    <ConfirmationBody dialog={dialog} busy={busy} dialogError={dialogError} />
     <ConfirmationFooter confirmation={confirmation} closeConfirmation={closeConfirmation} dialogValue={dialogValue} busy={busy} actionLabel={actionLabel} />
   </form>;
   return <AppDialog title={dialogTitle} onCancel={closeConfirmation} busy={busy}>

@@ -11,13 +11,16 @@ const ProjectGroup = ({
   feeds,
   navigation,
   ciAttention,
+  deleteChat,
+  deleteDisabled,
   toggleProject,
   openTelete,
   collapsedProjects,
-}: Pick<HistoryProps, "feeds" | "navigation" | "ciAttention" | "toggleProject" | "openTelete" | "collapsedProjects"> & {
+}: Pick<HistoryProps, "feeds" | "navigation" | "ciAttention" | "deleteChat" | "toggleProject" | "openTelete" | "collapsedProjects"> & {
+  readonly deleteDisabled: boolean;
   readonly folder: ProjectFolder;
 }): React.ReactNode => {
-  const { projectId, projectChats } = feeds;
+  const { listedChats, projectId, projectChats } = feeds;
   const expanded = !collapsedProjects.has(folder.id);
   return (
     <section className="project-group" aria-label={folder.name}>
@@ -30,7 +33,8 @@ const ProjectGroup = ({
         expanded={expanded}
       />
       {expanded && (
-        <ChatLinks items={projectChats.get(folder.id) ?? noChats} navigation={navigation} ciAttention={ciAttention} />
+        <ChatLinks items={projectChats.get(folder.id) ?? noChats} navigation={navigation} ciAttention={ciAttention}
+          listedChats={listedChats} deleteChat={deleteChat} deleteDisabled={deleteDisabled} />
       )}
     </section>
   );

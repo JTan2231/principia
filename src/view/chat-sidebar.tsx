@@ -6,7 +6,7 @@ import { SidebarHeader } from "./sidebar-header";
 import type { SidebarProps } from "./chat-sidebar-types";
 
 const ChatSidebar = ({
-  connection, navigation, feeds, ciAttention, busy, anyGenerating, statusText, accountAction, addProjectFolder, openGuidelines,
+  connection, navigation, feeds, ciAttention, busy, anyGenerating, statusText, accountAction, addProjectFolder, deleteChat, openGuidelines,
   openTelete,
 }: SidebarProps): React.ReactNode => {
   const { ready } = connection;
@@ -30,7 +30,7 @@ const ChatSidebar = ({
       <HistoryFilters feeds={feeds} />
 
       <HistoryList navigation={navigation} feeds={feeds} ciAttention={ciAttention}
-        busy={busy} ready={ready} addProjectFolder={addProjectFolder} openTelete={openTelete}
+        busy={busy} ready={ready} addProjectFolder={addProjectFolder} deleteChat={deleteChat} openTelete={openTelete}
         collapsedProjects={collapsedProjects} toggleProject={toggleProject} />
 
       <SidebarFooter connection={connection} openGuidelines={openGuidelines} busy={busy} anyGenerating={anyGenerating} statusText={statusText} accountAction={accountAction} />

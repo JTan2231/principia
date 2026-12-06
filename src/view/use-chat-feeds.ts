@@ -49,18 +49,24 @@ type Groups = ReturnType<typeof groupProjectChats> & ReturnType<typeof withPendi
   readonly hasVisibleChats: boolean;
   readonly historyType: HistoryType;
   readonly draftApproval: DraftApproval;
+  readonly removeFromHistory: (id: string) => void;
   readonly setHistoryType: (value: HistoryType) => void;
   readonly setDraftApproval: (value: DraftApproval) => void;
 };
 const useGroups = (pages: ReturnType<typeof usePages>, generations: readonly Generation[]): Groups => {
   const [historyType, setHistoryType] = useState<HistoryType>("all");
   const [draftApproval, setDraftApproval] = useState<DraftApproval>("all");
-  const { chats, listedChats } = withPendingChats(pages.history.pages, generations);
+  // A failed or pending refresh can leave older pages in the feed.
+  const [deletedChats, setDeletedChats] = useState<ReadonlySet<string>>(() => new Set());
+  const removeFromHistory = useCallback((id: string) => {
+    setDeletedChats(previous => new Set([...previous, id]));
+  }, []);
+  const { chats, listedChats } = withPendingChats(pages.history.pages, generations, deletedChats);
   const folders = pages.projects.pages.at(0) ?? [];
   const foldersById = new Map(folders.map(folder => [folder.id, folder]));
   const grouping = groupProjectChats(chats, foldersById, { draftApproval, historyType });
   const hasVisibleChats = grouping.projectChats.size > 0 || grouping.otherChats.length > 0;
-  return { ...grouping, chats, draftApproval, folders, foldersById, hasVisibleChats, historyType, listedChats, setDraftApproval, setHistoryType };
+  return { ...grouping, chats, draftApproval, folders, foldersById, hasVisibleChats, historyType, listedChats, removeFromHistory, setDraftApproval, setHistoryType };
 };
 
 const liveGeneration = (navigation: Navigation, generations: readonly Generation[], state: AppState): Generation | undefined => {

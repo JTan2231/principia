@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import type { ChatImage } from "#src/shared/rpc";
 import type { ChatOptions } from "./model-settings";
+import type { ChatSummary } from "./snapshots";
 import type { ChatWorkspace } from "./use-chat-workspace";
 import type { SelectedChat } from "./use-navigation";
 import type { SubmitEvent } from "react";
@@ -18,12 +19,14 @@ interface ChatConfirmationResult {
 interface ChatCommandsResult {
   readonly accountAction: () => void;
   readonly addProjectFolder: () => void;
+  readonly confirmDeleteChat: (chat: ChatSummary) => void;
   readonly submitConfirmation: (event: SubmitEvent<HTMLFormElement>) => void;
 }
 
 type Confirmation =
   | { readonly type: "logout"; }
-  | { readonly type: "rename" | "delete"; readonly chat: SelectedChat; }
+  | { readonly type: "rename"; readonly chat: SelectedChat; }
+  | { readonly type: "delete"; readonly chat: ChatSummary; }
   | { readonly type: "branch"; readonly chat: SelectedChat; readonly turnId: string; readonly regenerate?: boolean; readonly images?: readonly ChatImage[]; }
   | { readonly type: "revert"; readonly chat: SelectedChat; readonly turnId: string; };
 
@@ -58,6 +61,7 @@ const branchOptions = (settings: ChatWorkspace["settings"]): ChatOptions => {
 
 const deleteChat = async (workspace: ChatWorkspace, id: string): Promise<void> => {
   await workspace.bridge.deleteChat({ threadId: id });
+  workspace.feeds.removeFromHistory(id);
   workspace.navigation.closeChat(id);
   workspace.delivery.setDraft(id, emptyDraft);
   workspace.delivery.setApprovalComment(id);
@@ -122,7 +126,10 @@ const chatCommands = (workspace: ChatWorkspace, dialog: ChatConfirmationResult):
       if (await workspace.bridge.addProjectFolder()) { await workspace.feeds.projects.load(); }
     });
   };
-  return { accountAction: (): void => { accountCommand(workspace, dialog); }, addProjectFolder, submitConfirmation };
+  const confirmDeleteChat = (chat: ChatSummary): void => {
+    dialog.openConfirmation({ chat, type: "delete" });
+  };
+  return { accountAction: (): void => { accountCommand(workspace, dialog); }, addProjectFolder, confirmDeleteChat, submitConfirmation };
 };
 
 type ChatConfirmation = ReturnType<typeof useChatConfirmation>;

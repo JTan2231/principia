@@ -57,6 +57,7 @@ const App = ({ bridge }: { readonly bridge: AppBridge }): React.ReactNode => {
         statusText={statusText}
         accountAction={commands.accountAction}
         addProjectFolder={commands.addProjectFolder}
+        deleteChat={commands.confirmDeleteChat}
         openGuidelines={guidelines.openGuidelines}
         openTelete={telete.open}
       />

@@ -110,12 +110,15 @@ Codex retains archived chats in the profile.
 Each filter starts with **All**. The open chat stays open when you change a
 filter or when its approval changes.
 
-Open **Chat actions** to rename or delete the open chat.
+Select **Rename chat** in the header's **Chat actions** menu to change the
+name of the open chat.
 
-| Action | Result |
-| --- | --- |
-| **Rename chat** | Saves a new name for the chat. |
-| **Delete chat** | Removes the chat, its messages, and its subagent chats from local history. |
+1. Select **Delete chat** beside a saved chat in the sidebar. For the open
+   chat, you can also select **Delete chat** in **Chat actions**.
+2. Check the chat name in the confirmation. Select **Delete chat**.
+
+Deletion removes the chat, its messages, and its subagent chats from local
+history. If you delete the open chat, Principia shows the new chat composer.
 
 A branch that depends on the chat's history can prevent deletion. Use
 [ChatGPT data controls](https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt)

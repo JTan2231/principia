@@ -11,9 +11,9 @@ const emptyHistoryMessage = (historyType: string, cursor?: string | null): strin
   return "No chats match the filters";
 };
 
-const HistoryList = ({ navigation, feeds, ciAttention, ready, busy, addProjectFolder, openTelete,
+const HistoryList = ({ navigation, feeds, ciAttention, ready, busy, addProjectFolder, deleteChat, openTelete,
   collapsedProjects, toggleProject }: HistoryProps): React.ReactNode => {
-  const { history, historyCursor, historyType, hasVisibleChats, otherChats } = feeds;
+  const { history, historyCursor, historyType, hasVisibleChats, listedChats, otherChats } = feeds;
   const loadMore = React.useCallback(() => { if (hasText(historyCursor)) { void history.load(historyCursor); } }, [history, historyCursor]);
 
   const retryHistory = React.useCallback(() => { void history.load(); }, [history]);
@@ -26,9 +26,10 @@ const HistoryList = ({ navigation, feeds, ciAttention, ready, busy, addProjectFo
   if (history.busy) { loadLabel = "Loading…"; }
   return <div className="history-list" aria-busy={history.busy}>
     <ProjectHistory navigation={navigation} feeds={feeds} ciAttention={ciAttention}
-      ready={ready} busy={busy} addProjectFolder={addProjectFolder} openTelete={openTelete}
+      ready={ready} busy={busy} addProjectFolder={addProjectFolder} deleteChat={deleteChat} openTelete={openTelete}
       collapsedProjects={collapsedProjects} toggleProject={toggleProject} />
-    <ChatLinks items={otherChats} navigation={navigation} ciAttention={ciAttention} />
+    <ChatLinks items={otherChats} navigation={navigation} ciAttention={ciAttention}
+      listedChats={listedChats} deleteChat={deleteChat} deleteDisabled={!ready || busy} />
     {history.busy && !hasVisibleChats && <output className="sidebar-note loading-chats">{labels.loadingChats}</output>}
     {ready && !history.busy && !hasText(history.error) && !hasVisibleChats && <p className="sidebar-note">{emptyHistoryMessage(historyType, historyCursor)}</p>}
     {sidebarNote}

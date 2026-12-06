@@ -29,14 +29,19 @@ const groupProjectChats = (chats: readonly ChatSummary[], folders: ReadonlyMap<s
   return { otherChats, projectChats };
 };
 
-const withPendingChats = (history: readonly HistoryPage[], generations: readonly Generation[]): {
+const withPendingChats = (
+  history: readonly HistoryPage[],
+  generations: readonly Generation[],
+  deletedChats: ReadonlySet<string>,
+): {
   readonly chats: readonly ChatSummary[]; readonly listedChats: ReadonlyMap<string, ChatSummary>;
 } => {
-  const listedChats = new Map(history.flatMap(page => page.data).map(item => [item.id, item]));
+  const saved = history.flatMap(page => page.data).filter(item => !deletedChats.has(item.id));
+  const listedChats = new Map(saved.map(item => [item.id, item]));
   const pending: ChatSummary[] = [];
   for (const generation of generations) {
     const { chat } = generation;
-    if (chat && !listedChats.has(chat.id)) { pending.push(chat); }
+    if (chat && !listedChats.has(chat.id) && !deletedChats.has(chat.id)) { pending.push(chat); }
   }
   return { chats: [...pending, ...listedChats.values()], listedChats };
 };

@@ -12,6 +12,7 @@ const ProjectHistory = ({
   ready,
   busy,
   addProjectFolder,
+  deleteChat,
   openTelete,
   collapsedProjects,
   toggleProject,
@@ -28,6 +29,8 @@ const ProjectHistory = ({
       navigation={navigation}
       feeds={feeds}
       ciAttention={ciAttention}
+      deleteChat={deleteChat}
+      deleteDisabled={!ready || busy}
       toggleProject={toggleProject}
       openTelete={openTelete}
       collapsedProjects={collapsedProjects}

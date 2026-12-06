@@ -13,10 +13,10 @@ const ChatActionButtons = ({ workspace, openConfirmation }: HeaderProps): React.
     navigation: { selected, menu },
   } = workspace;
   const removeChat = React.useCallback(() => {
-    if (selected) {
-      openConfirmation({ chat: selected, type: "delete" });
+    if (activeChat) {
+      openConfirmation({ chat: activeChat, type: "delete" });
     }
-  }, [openConfirmation, selected]);
+  }, [activeChat, openConfirmation]);
 
   const renameChat = React.useCallback(() => {
     if (selected && activeChat) {

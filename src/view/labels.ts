@@ -69,7 +69,7 @@ const labels = {
   retryLoadingModels: "Retry loading models",
   retryLoadingProjects: "Retry loading projects",
   revertChatNotice: "This removes the selected turn and all later turns.",
-  savedDraftNotice: "The saved draft stays in Ashtray.",
+  savedDraftNotice: "Any saved proposal files stay in Ashtray.",
   savedToAshtray: "Saved to Ashtray",
   selectApprovalAccess: "Select Ask for Approval or Full Access to implement this draft.",
   selectImageModel: "Select a model that supports image input.",
