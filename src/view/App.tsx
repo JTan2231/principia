@@ -61,6 +61,10 @@ const approvalTitle = {
   network: "Allow network access?",
   terminal: "Send this input to the terminal?",
 };
+const chatTypeOptions = [
+  { value: "chat", label: "Chat" },
+  { value: "ashtray", label: "Ashtray draft" },
+] as const;
 const permissionLabels: Record<PermissionMode, string> = {
   "read-only": "Read-only",
   ask: "Ask for Approval",
@@ -490,7 +494,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     });
   }
 
-  function updateComposerOptions(changes: NewChatDefaults) {
+  function updateChatSettings(changes: NewChatDefaults) {
     if (selectedId) {
       setOptions(selectedId, { ...options, ...changes });
     } else if (recoveredOptions) {
@@ -502,7 +506,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
 
   // oxlint-disable-next-line react-perf/jsx-no-new-function-as-prop -- Apply the change to the options for the currently rendered chat.
   function choosePermissions(value: string) {
-    if (isPermissionMode(value)) updateComposerOptions({ permissions: value });
+    if (isPermissionMode(value)) updateChatSettings({ permissions: value });
   }
 
   useEffect(() => {
@@ -847,6 +851,9 @@ export default function App({ bridge }: { bridge: AppBridge }) {
     branch: confirmation.type === "branch" && confirmation.regenerate === true ? "Regenerate" : "Send in new chat",
   }[confirmation.type] : "";
   const shouldSignIn = !canCompose && ready && !signedIn;
+  const showComposer = !ashtrayDraft && !isArchiveLanding && selected?.archived !== true &&
+    ashtray?.canRetrySave !== true && (!isAshtray || !selectedId || Boolean(ashtray));
+  const showChatSettings = showComposer && !shouldSignIn && (Boolean(projectId) || isNewChat || canCompose);
   const textRequired = confirmation?.type === "rename" || confirmation?.type === "branch";
   const destructive = confirmation?.type === "delete" || confirmation?.type === "revert";
   const responseError = selectedId ? responseErrors.get(selectedId) : undefined;
@@ -959,35 +966,84 @@ export default function App({ bridge }: { bridge: AppBridge }) {
 
     <main className="workspace">
       <header className="workspace-header">
-        <button type="button" className="icon-button sidebar-toggle" aria-label="Show history"
-          aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(value => !value)}>
-          <Icon name="sidebar" />
-        </button>
-        <div className="workspace-heading">
-          {selected && <Icon name={isAshtray ? "matrix" : selected.archived ? "archive" : "message"} size={17} />}
-          <span title={chatTitle}>{selected ? <ChatTitle chat={activeChat} /> : chatTitle}</span>
-          {selected?.archived === true && <small>Archived</small>}
-          {selected?.archived === true && project && <span className="archived-project" title={project.path}>{project.name}</span>}
-        </div>
-        {selected && savedChat && <div className="chat-actions" ref={actions}>
-          <button type="button" className="icon-button" aria-label="Chat actions" aria-expanded={showMenu}
-            onClick={() => setShowMenu(value => !value)} disabled={!ready || busy || generating || review.revising}>
-            <Icon name="more" />
+        <div className="workspace-header-main">
+          <button type="button" className="icon-button sidebar-toggle" aria-label="Show history"
+            aria-expanded={sidebarOpen} onClick={() => setSidebarOpen(value => !value)}>
+            <Icon name="sidebar" />
           </button>
-          {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This popover groups action buttons outside a form. */}
-          {showMenu && <div className="popover" role="group" aria-label="Chat actions">
-            {!selected.archived && <button type="button"
-              onClick={() => openConfirmation({ type: "rename", chat: selected }, activeChat?.name ?? displayName(activeChat))}>
-              <Icon name="edit" size={16} />Rename chat
-            </button>}
-            <button type="button" onClick={toggleArchive}>
-              <Icon name={selected.archived ? "restore" : "archive"} size={16} />
-              {selected.archived ? "Restore chat" : "Archive chat"}
+          <div className="workspace-heading">
+            {selected && <Icon name={isAshtray ? "matrix" : selected.archived ? "archive" : "message"} size={17} />}
+            <span title={chatTitle}>{selected ? <ChatTitle chat={activeChat} /> : chatTitle}</span>
+            {selected?.archived === true && <small>Archived</small>}
+            {selected?.archived === true && project && <span className="archived-project" title={project.path}>{project.name}</span>}
+          </div>
+          {selected && savedChat && <div className="chat-actions" ref={actions}>
+            <button type="button" className="icon-button" aria-label="Chat actions" aria-expanded={showMenu}
+              onClick={() => setShowMenu(value => !value)} disabled={!ready || busy || generating || review.revising}>
+              <Icon name="more" />
             </button>
-            <button type="button" className="destructive-action" onClick={() => openConfirmation({ type: "delete", chat: selected })}>
-              <Icon name="trash" size={16} />Delete chat
-            </button>
+            {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This popover groups action buttons outside a form. */}
+            {showMenu && <div className="popover" role="group" aria-label="Chat actions">
+              {!selected.archived && <button type="button"
+                onClick={() => openConfirmation({ type: "rename", chat: selected }, activeChat?.name ?? displayName(activeChat))}>
+                <Icon name="edit" size={16} />Rename chat
+              </button>}
+              <button type="button" onClick={toggleArchive}>
+                <Icon name={selected.archived ? "restore" : "archive"} size={16} />
+                {selected.archived ? "Restore chat" : "Archive chat"}
+              </button>
+              <button type="button" className="destructive-action" onClick={() => openConfirmation({ type: "delete", chat: selected })}>
+                <Icon name="trash" size={16} />Delete chat
+              </button>
+            </div>}
           </div>}
+        </div>
+        {showChatSettings && <div className="chat-settings">
+          {projectId && <span className="chat-project" title={project?.path}>
+            <Icon name="folder" size={15} />
+            <span>{project && <span className="visually-hidden">Project folder </span>}{project?.name ?? "Project folder"}</span>
+          </span>}
+          {isNewChat && <fieldset className="chat-type" disabled={busy || sendingDraft || newChatDefaults === null}>
+            <legend className="visually-hidden">Chat type</legend>
+            {chatTypeOptions.map(({ value, label }) => <label key={value}>
+              <input type="radio" name="chat-type" className="visually-hidden" value={value}
+                checked={newChatType === value} onChange={() => updateChatSettings({ type: value })} />
+              <span>{label}</span>
+            </label>)}
+          </fieldset>}
+          {canCompose && <>
+            {modelCatalog === "failed"
+              ? <button type="button" className="text-button" disabled={busy || generating}
+                onClick={() => setModelRetry(value => value + 1)}>Retry loading models</button>
+              : <select className="settings-picker" aria-label="Model" value={modelValue}
+                disabled={busy || generating || models.length === 0} onChange={event => {
+                  const model = event.target.value;
+                  const compatibleEffort = models.find(option => option.model === model)
+                    ?.supportedReasoningEfforts.includes(effortValue);
+                  updateChatSettings({
+                    model: selectedId && model === currentModel ? undefined : model,
+                    effort: compatibleEffort === true ? effortValue : undefined,
+                  });
+                }}>
+                {!models.some(model => model.model === unlistedModel) && <option value={unlistedModel}>
+                  {unlistedModel === "" ? (modelCatalog === "loading" ? "Loading models…" : selectedId ? "Chat model" : "Codex default") : unlistedModel}
+                </option>}
+                {models.map(model => <option key={model.model} value={model.model}>{model.displayName}</option>)}
+              </select>}
+            <select className="settings-picker" aria-label="Reasoning effort" title="Reasoning effort" value={effortValue}
+              disabled={busy || generating || efforts.length === 0}
+              onChange={event => updateChatSettings({ effort: event.target.value })}>
+              {!efforts.includes(effortValue) &&
+                <option value={effortValue}>{effortValue ? effortLabel(effortValue) : "Reasoning effort"}</option>}
+              {efforts.map(effort => <option key={effort} value={effort}>{effortLabel(effort)}</option>)}
+            </select>
+            <select className="settings-picker" aria-label="Permissions" title="Permissions" value={permissionValue}
+              disabled={busy || generating}
+              onChange={event => choosePermissions(event.currentTarget.value)}>
+              {Object.entries(permissionLabels).map(([value, label]) =>
+                <option key={value} value={value}>{label}</option>)}
+            </select>
+          </>}
         </div>}
       </header>
 
@@ -1161,8 +1217,7 @@ export default function App({ bridge }: { bridge: AppBridge }) {
           </div>
         </div>}
 
-        {!ashtrayDraft && !isArchiveLanding && selected?.archived !== true && ashtray?.canRetrySave !== true &&
-          (!isAshtray || !selectedId || Boolean(ashtray)) && <div className="composer-area">
+        {showComposer && <div className="composer-area">
           {!following && isTranscript && <button className="jump-button text-button" type="button"
             onClick={jumpToLatest}>Jump to latest</button>}
 
@@ -1180,66 +1235,15 @@ export default function App({ bridge }: { bridge: AppBridge }) {
                 onChange={event => setDraft(draftKey, event.target.value)}
                 placeholder={online ? (isAshtray ? "Describe the changes you want to draft" : "Message Codex") : "Codex is offline"}
                 disabled={!canCompose || (isAshtray && generating)} maxLength={65_536} />
-              <div className="composer-controls">
-                <div className="composer-options">
-                  {projectId && <span className="composer-project" title={project?.path}>
-                    <Icon name="folder" size={15} />
-                    <span>{project && <span className="visually-hidden">Project folder </span>}{project?.name ?? "Project folder"}</span>
-                  </span>}
-                  {isNewChat && <select className="composer-picker" aria-label="Chat type" value={newChatType}
-                    disabled={busy || sendingDraft || newChatDefaults === null}
-                    onChange={event => {
-                      const { value } = event.currentTarget;
-                      if (value === "chat" || value === "ashtray") updateComposerOptions({ type: value });
-                    }}>
-                    <option value="chat">Chat</option>
-                    <option value="ashtray">Ashtray draft</option>
-                  </select>}
-                  {canCompose && <>
-                    {modelCatalog === "failed"
-                      ? <button type="button" className="text-button" disabled={busy || generating}
-                        onClick={() => setModelRetry(value => value + 1)}>Retry loading models</button>
-                      : <select className="composer-picker" aria-label="Model" value={modelValue}
-                        disabled={busy || generating || models.length === 0} onChange={event => {
-                          const model = event.target.value;
-                          const compatibleEffort = models.find(option => option.model === model)
-                            ?.supportedReasoningEfforts.includes(effortValue);
-                          updateComposerOptions({
-                            model: selectedId && model === currentModel ? undefined : model,
-                            effort: compatibleEffort === true ? effortValue : undefined,
-                          });
-                        }}>
-                        {!models.some(model => model.model === unlistedModel) && <option value={unlistedModel}>
-                          {unlistedModel === "" ? (modelCatalog === "loading" ? "Loading models…" : selectedId ? "Chat model" : "Codex default") : unlistedModel}
-                        </option>}
-                        {models.map(model => <option key={model.model} value={model.model}>{model.displayName}</option>)}
-                      </select>}
-                    <select className="composer-picker" aria-label="Reasoning effort" title="Reasoning effort" value={effortValue}
-                      disabled={busy || generating || efforts.length === 0}
-                      onChange={event => updateComposerOptions({ effort: event.target.value })}>
-                      {!efforts.includes(effortValue) &&
-                        <option value={effortValue}>{effortValue ? effortLabel(effortValue) : "Reasoning effort"}</option>}
-                      {efforts.map(effort => <option key={effort} value={effort}>{effortLabel(effort)}</option>)}
-                    </select>
-                    <select className="composer-picker" aria-label="Permissions" title="Permissions" value={permissionValue}
-                      disabled={busy || generating}
-                      onChange={event => choosePermissions(event.currentTarget.value)}>
-                      {Object.entries(permissionLabels).map(([value, label]) =>
-                        <option key={value} value={value}>{label}</option>)}
-                    </select>
-                  </>}
-                </div>
-                <span className="keyboard-hint"><kbd>Shift</kbd><span>+</span><kbd>Enter</kbd> for a new line</span>
-                {stopThreadId
-                  ? <button type="button" className="send-button" aria-label="Stop response" title="Stop response"
-                    disabled={live?.phase === "stopping" || stopping} onClick={() => { void stopResponse(stopThreadId); }}>
-                    <Icon name="stop" size={22} />
-                  </button>
-                  : <button type="submit" className="send-button" aria-label="Send message" title="Send message"
-                    disabled={!canCompose || busy || generating || !draft.trim() || unreachableChat}>
-                    <Icon name="arrow-up" size={22} />
-                  </button>}
-              </div>
+              {stopThreadId
+                ? <button type="button" className="send-button" aria-label="Stop response" title="Stop response"
+                  disabled={live?.phase === "stopping" || stopping} onClick={() => { void stopResponse(stopThreadId); }}>
+                  <Icon name="stop" size={22} />
+                </button>
+                : <button type="submit" className="send-button" aria-label="Send message" title="Send message"
+                  disabled={!canCompose || busy || generating || !draft.trim() || unreachableChat}>
+                  <Icon name="arrow-up" size={22} />
+                </button>}
             </form>}
         </div>}
       </div>

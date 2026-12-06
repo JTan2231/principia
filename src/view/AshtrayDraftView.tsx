@@ -197,7 +197,7 @@ export function AshtrayDraftActions({
         onChange={event => onChangeComments(threadId, event.currentTarget.value)} />
     </label>
     <div className="ashtray-approval-actions">
-      <select className="composer-picker" aria-label="Implementation permissions" disabled={!canChooseAccess}
+      <select className="settings-picker" aria-label="Implementation permissions" disabled={!canChooseAccess}
         value={permissions} aria-describedby={permissions === "read-only" ? "ashtray-permissions-help" : undefined}
         onChange={event => onChangePermissions(event.currentTarget.value)}>
         {Object.entries(permissionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}

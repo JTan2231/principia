@@ -7,13 +7,16 @@ a Codex thread in the interface.
 ## Start a chat
 
 1. Select **New chat**.
-2. Select **Chat** in **Chat type**.
+2. Select **Chat** with the **Chat type** toggle in the chat header.
 3. Set **Model**, **Reasoning effort**, and [**Permissions**](#permissions).
 4. Enter a message. Select **Send message**.
 
-Principia saves these composer selections as defaults for new chats. A saved
-chat keeps its chat type and uses its own model, reasoning effort, and
-permissions. Changes to a saved chat's composer apply when you send a message.
+Press **Enter** to send the message from the text field. Press **Shift+Enter**
+to start a new line.
+
+Principia saves these chat settings as defaults for new chats. A saved chat
+keeps its chat type and uses its own model, reasoning effort, and permissions.
+Changes to a saved chat's settings apply when you send a message.
 
 Each chat can have one response in progress. You can open or send a message in
 another chat while Codex responds. Select **Stop response** in the chat that
@@ -26,16 +29,17 @@ you want to stop.
 3. Select the plus button beside the folder to start a chat in that project.
 
 Codex stores the project and uses its folder as the chat's working directory.
-A chat keeps that project when you reopen it or branch it. Make an unavailable
-folder accessible again before you retry the message.
+The chat header shows the project folder. A chat keeps that project when you
+reopen it or branch it. Make an unavailable folder accessible again before
+you retry the message.
 
 A chat without a project uses the [profile workspace](runtime.md#profile).
 Project folders also support [Ashtray drafts](ashtray.md).
 
 ## Permissions
 
-Use **Permissions** to set the access for the next turn. Principia saves the
-selected mode with the chat when you send the message.
+Use **Permissions** in the chat header to set the access for the next turn.
+Principia saves the selected mode with the chat when you send the message.
 
 | Mode | Access |
 | --- | --- |
@@ -80,4 +84,4 @@ for chats with paginated history. These turn actions apply to regular chats.
 Select **Reconnect** if Codex goes offline. If delivery is uncertain, check
 saved history before you send the message again. When the original chat
 cannot load, **Move draft to a new chat** lets you recover the message text
-and its composer settings.
+and its chat settings.
