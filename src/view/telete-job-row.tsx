@@ -23,7 +23,7 @@ const TeleteJobRow = ({ row, repository, stale, showDate, openSourceChat }: Tele
   readonly stale: boolean;
   readonly showDate: boolean;
 }): React.JSX.Element => {
-  const { members = [], notes = [], status, threadId, title, updatedAt } = row;
+  const { members = [], notes = [], status, threadId, title, tone, updatedAt } = row;
   const open = React.useCallback((): void => {
     if (hasText(threadId)) { openSourceChat(threadId); }
   }, [openSourceChat, threadId]);
@@ -36,7 +36,7 @@ const TeleteJobRow = ({ row, repository, stale, showDate, openSourceChat }: Tele
       {notes.map(note => <span key={note}>{note}</span>)}
     </div>
     <div className="telete-job-status">
-      {hasText(status) && <span>{status}</span>}
+      {hasText(status) && <span data-ci-status={tone}>{status}</span>}
       {stale && <span className="telete-job-stale">{staleLabel}</span>}
     </div>
     {hasText(threadId) && <button className="telete-job-link" type="button" onClick={open} aria-label={`${openChatLabel} for ${title}`}>
