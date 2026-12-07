@@ -5,14 +5,18 @@ import type {
   ChatPage,
   ChatSummary,
   DraftDiscussion,
+  JobReportProgress,
   ModelOption,
   Page,
+  PermissionMode,
   ProjectFolder,
 } from "#src/shared/rpc";
 import type { CodexServiceOptions, Params } from "./service-types";
+import type { JobReportContent, ManagedCiSummary } from "#src/shared/managed-ci";
 import { CodexSession } from "./service-session";
 import type { DeepReadonly } from "#src/shared/readonly";
-import type { ManagedCiSummary } from "#src/shared/managed-ci";
+import type { JobReportSignal } from "./job-report";
+import { draftInvocationAccess } from "./draft-invocation-access";
 import { finalDraftText } from "./ashtray";
 import { hasText } from "#src/shared/text";
 import { optional } from "./protocol-fields";
@@ -34,6 +38,9 @@ class CodexService implements Omit<
   | "getManagedCiOptions"
   | "listManagedCi"
   | "managedCiAction"
+  | "listJobReports"
+  | "startJobReport"
+  | "respondToJobReportApproval"
   | "listTeleteConfigs"
   | "openTeleteActivity"
   | "closeTeleteActivity"
@@ -47,6 +54,24 @@ class CodexService implements Omit<
   public constructor(options: CodexServiceOptions, emit: AppEventListener) {
     this.session = new CodexSession(options, emit);
   }
+  public async originalDraftPermissions(threadId: string): Promise<PermissionMode | undefined> {
+    const { options, history, transport } = this.session;
+    const draft = await options.ashtray?.read(threadId);
+    if (draft?.originalDraftPermissions || !hasText(draft?.clientId)) {
+      return draft?.originalDraftPermissions;
+    }
+    try {
+      const turn = await history.completedDraftTurn(threadId, draft.clientId);
+      if (turn) {
+        const { thread } = await transport.request("thread/read", { threadId });
+        return await draftInvocationAccess(options.codexHome, thread, turn.id);
+      }
+    } catch {
+      // The original invocation can be missing from retained history.
+    }
+    return optional();
+  }
+
   public async getState(): Promise<AppState> {
     return this.session.getState();
   }
@@ -128,6 +153,27 @@ class CodexService implements Omit<
 
   public async send(params: Params<"send">): Promise<{ threadId: string }> {
     return this.session.mutate(params.threadId, async () => this.session.turnSubmission.sendMessage(params));
+  }
+
+  // oxlint-disable-next-line eslint/max-params -- The main process supplies the report identity, evidence, access, and lifecycle.
+  public async generateJobReport(
+    requestId: string,
+    evidence: string,
+    permissions: PermissionMode,
+    update: (progress: DeepReadonly<JobReportProgress>) => void,
+    signal: JobReportSignal,
+  ): Promise<JobReportContent> {
+    return this.session.mutate(optional(), async () => {
+      if (this.session.conversation.snapshot.account !== "signedIn") {
+        throw new Error("Sign in to Codex to generate a job report.");
+      }
+      return this.session.jobReports.generate({ evidence, permissions, requestId, update }, signal);
+    });
+  }
+
+  // oxlint-disable-next-line typescript/require-await -- The renderer RPC wraps the synchronous approval reply.
+  public async respondToJobReportApproval(requestId: string, approvalId: string, approve: boolean): Promise<void> {
+    this.session.jobReports.respond(requestId, approvalId, approve);
   }
 
   public async managedCiProjectPath(projectId: string): Promise<string> {

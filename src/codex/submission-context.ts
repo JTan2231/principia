@@ -33,7 +33,7 @@ const draftAttempt = (
     return { ...ashtray, implementationClientIds: [...(ashtray.implementationClientIds ?? []), clientId], permissions };
   }
   if (ashtray) {
-    return { clientId, draft: nullable(), permissions };
+    return { clientId, draft: nullable(), originalDraftPermissions: permissions, permissions };
   }
   return optional();
 };

@@ -2,6 +2,7 @@ import type { ActivityOrigins, ActivitySeeds } from "./managed-dashboard";
 import type { AppEvent, ProjectFolder } from "#src/shared/rpc";
 import type { DeepReadonly } from "#src/shared/readonly";
 import { ManagedCi } from "./managed-ci";
+import type { ReportCodex } from "./managed-job-reports";
 import { TeleteDashboard } from "./telete-dashboard";
 import { TeleteEditor } from "./telete-editor";
 import { readProjectSeeds } from "./managed-dashboard";
@@ -12,10 +13,11 @@ interface DesktopTeleteOptions {
   readonly bundledDirectory: string;
   readonly projects: () => Promise<readonly DeepReadonly<ProjectFolder>[]>;
   readonly project: (id: string) => Promise<string>;
+  readonly reportCodex: () => ReportCodex;
   readonly publish: (event: DeepReadonly<AppEvent>) => void;
 }
 
-const desktopTelete = ({ dataDirectory, bundledDirectory, project, projects, publish }: DesktopTeleteOptions): {
+const desktopTelete = ({ dataDirectory, bundledDirectory, project, projects, publish, reportCodex }: DesktopTeleteOptions): {
   activity: TeleteDashboard; editor: TeleteEditor; managedCi: ManagedCi;
 } => {
   const binary = async (): Promise<string> => teleteRuntime(dataDirectory, bundledDirectory);
@@ -26,6 +28,8 @@ const desktopTelete = ({ dataDirectory, bundledDirectory, project, projects, pub
       observer.activity?.seedsChanged();
     },
     binary,
+    reportChanged: (report): void => { publish({ report, type: "jobReportChanged" }); },
+    reportCodex,
   });
   const activity = new TeleteDashboard({
     binary,

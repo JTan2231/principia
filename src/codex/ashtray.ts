@@ -133,6 +133,7 @@ const completeAshtrayDraft = async (
     approvedDraftName: nullable(),
     clientId: attempt.clientId,
     draft: nullable(),
+    originalDraftPermissions: attempt.originalDraftPermissions,
     permissions: attempt.permissions,
   };
   try {

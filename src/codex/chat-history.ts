@@ -1,8 +1,8 @@
 import type { AshtrayChat, ChatPage, ChatSummary, Generation, Page, ProjectFolder } from "#src/shared/rpc";
 import type { CodexServiceOptions, FreshChat, Params } from "./service-types";
-import { PAGE_SIZE, TurnHistory } from "./turn-history";
 import { PREVIEW_LENGTH, displayTurn, matchesClient, summarize } from "./transcript";
 import { ashtrayDeveloperInstructions, finalDraftText } from "./ashtray";
+import { chatThread, listChatThreads } from "./chat-list";
 import { nullable, optional } from "./protocol-fields";
 import type { AshtrayApprovals } from "./ashtray-approvals";
 import type { CodexProjects } from "./projects";
@@ -11,6 +11,7 @@ import type { ConversationState } from "./conversation-state";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { DiscussionRecord } from "./draft-discussion";
 import type { Turn } from "./generated/v2/Turn";
+import { TurnHistory } from "./turn-history";
 import { hasText } from "#src/shared/text";
 import { verifyThreadFolder } from "./projects";
 
@@ -53,28 +54,16 @@ class ChatHistory extends TurnHistory {
   }
 
   public async listChats({ cursor }: Params<"listChats">): Promise<Page<ChatSummary>> {
-    const { data, nextCursor } = await this.options.transport.request("thread/list", {
-      archived: false,
-      cursor,
-      limit: PAGE_SIZE,
-      modelProviders: [],
-      sortDirection: "desc",
-      sortKey: "updated_at",
-      sourceKinds: ["vscode", "appServer"],
-    });
-    const listed = await Promise.all(
-      data
-        .filter((thread) => !thread.ephemeral)
-        .map(async (thread) => {
-          const fresh = this.options.conversation.fresh.get(thread.id)?.chat;
-          const ashtray = await this.options.settings.ashtray?.read(thread.id);
-          const chat = summarize(thread, Boolean(ashtray) || fresh?.type === "ashtray");
-          if (fresh && !chat.preview) {
-            return this.withChatMetadata({ ...fresh, name: chat.name ?? fresh.name }, ashtray);
-          }
-          return this.withChatMetadata(chat, ashtray);
-        }),
-    );
+    const { data, nextCursor } = await listChatThreads(this.options.transport, cursor);
+    const listed = await Promise.all(data.map(async (thread) => {
+      const fresh = this.options.conversation.fresh.get(thread.id)?.chat;
+      const ashtray = await this.options.settings.ashtray?.read(thread.id);
+      const chat = summarize(thread, Boolean(ashtray) || fresh?.type === "ashtray");
+      if (fresh && !chat.preview) {
+        return this.withChatMetadata({ ...fresh, name: chat.name ?? fresh.name }, ashtray);
+      }
+      return this.withChatMetadata(chat, ashtray);
+    }));
     if (hasText(cursor)) {
       return { data: listed, nextCursor };
     }
@@ -105,7 +94,7 @@ class ChatHistory extends TurnHistory {
       this.options.transport.request("thread/read", { threadId }),
       this.options.settings.ashtray?.read(threadId),
     ]);
-    const { data, nextCursor } = await this.listTurns(threadId, cursor, thread.historyMode);
+    const { data, nextCursor } = await this.listTurns(threadId, cursor, chatThread(thread).historyMode);
     const projectImage = this.options.settings.images.projector(threadId, thread.cwd);
     const ashtray = await this.resolveDraft({ cursor, data, stored, threadId });
     return {
@@ -292,7 +281,7 @@ class ChatHistory extends TurnHistory {
     if (thread.status.type === "active") {
       throw new Error("This chat already has an active turn.");
     }
-    return { chat: { ...summarize(thread), model, reasoningEffort }, cwd: effectiveCwd };
+    return { chat: { ...summarize(chatThread(thread)), model, reasoningEffort }, cwd: effectiveCwd };
   }
 }
 

@@ -69,7 +69,7 @@ interface Methods {
   "project/create": [ProjectCreateParams, ProjectCreateResponse];
   "thread/list": [ThreadListParams, ThreadListResponse];
   "thread/read": [ThreadReadParams, ThreadReadResponse];
-  "thread/start": [ThreadStartParams & { projectId?: string | null }, ThreadStartResponse];
+  "thread/start": [ThreadStartParams & { projectId?: string | null; environments?: [] }, ThreadStartResponse];
   "thread/resume": [ThreadResumeParams, ThreadResumeResponse];
   "thread/items/list": [
     { threadId: string; turnId: string; cursor?: string; limit: number; sortDirection: "asc" },
@@ -83,7 +83,7 @@ interface Methods {
   "thread/delete": [ThreadDeleteParams, ThreadDeleteResponse];
   "thread/fork": [ThreadForkParams, ThreadForkResponse];
   "thread/revert": [ThreadRevertParams, ThreadRevertResponse];
-  "turn/start": [TurnStartParams & { collaborationMode?: CollaborationMode }, TurnStartResponse];
+  "turn/start": [TurnStartParams & { collaborationMode?: CollaborationMode; environments?: [] }, TurnStartResponse];
   "turn/interrupt": [TurnInterruptParams, TurnInterruptResponse];
 }
 

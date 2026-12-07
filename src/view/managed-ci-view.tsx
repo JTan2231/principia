@@ -1,4 +1,5 @@
 import type { CiActionHandler } from "./ci-run-status";
+import type { JobReports } from "./use-job-reports";
 import { LatestCiRun } from "./latest-ci-run";
 import type { ManagedCiSummary } from "./snapshots";
 import React from "react";
@@ -7,10 +8,11 @@ import { hasText } from "#src/shared/text";
 import { labels } from "./labels";
 import { runStatus } from "./ci-run-status";
 
-const ManagedCiView = ({ runs, approved, act, error }: {
+const ManagedCiView = ({ runs, approved, act, error, jobReports }: {
   readonly runs: readonly ManagedCiSummary[];
   readonly approved: boolean;
   readonly error?: string;
+  readonly jobReports: JobReports;
   readonly act: CiActionHandler;
 }): React.ReactNode => {
   const latest = runs.at(0);
@@ -32,7 +34,7 @@ const ManagedCiView = ({ runs, approved, act, error }: {
     <h2>{labels.ciStatus}</h2>
     {hasText(error) && <p role="alert">{error}</p>}
     {!latest && <p>{labels.noCiRecord}</p>}
-    {latest && <LatestCiRun run={latest} act={act} />}
+    {latest && <LatestCiRun key={latest.clientId} run={latest} act={act} jobReports={jobReports} />}
     {earlier}
   </section>;
 };

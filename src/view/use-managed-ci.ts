@@ -1,17 +1,20 @@
 import type { ManagedCiOptions, ManagedCiSummary } from "./snapshots";
 import { useCallback, useEffect, useState } from "react";
 import type { AppBridge } from "#src/shared/rpc";
+import type { JobReports } from "./use-job-reports";
 import type { Lifetime } from "./use-async-request";
 import type { ManagedCiAction } from "#src/shared/managed-ci";
 import { ciNeedsAttention } from "./managed-ci";
 import { hasText } from "#src/shared/text";
 import { messageFor } from "./feed";
 import { useAsyncRequest } from "./use-async-request";
+import { useJobReports } from "./use-job-reports";
 
 interface ManagedCiResult {
   readonly act: (entry: ManagedCiSummary, action: ManagedCiAction, revision?: string) => Promise<void>;
   readonly attention: ReadonlySet<string>;
   readonly error?: string;
+  readonly jobReports: JobReports;
   readonly loading: boolean;
   readonly options?: ManagedCiOptions | null;
   readonly readError: string | undefined;
@@ -85,13 +88,14 @@ const usePreview = (bridge: AppBridge, input: PreviewInput): Pick<ManagedCiResul
 const useManagedCi = (bridge: AppBridge, input: PreviewInput): ManagedCiResult => {
   const { runs, readError } = useRuns(bridge);
   const preview = usePreview(bridge, input);
+  const jobReports = useJobReports(bridge);
   const act = useCallback(async (entry: ManagedCiSummary, action: ManagedCiAction, revision?: string) =>
     bridge.managedCiAction({ action, clientId: entry.clientId, revision, threadId: entry.threadId }), [bridge]);
   const entries = [...runs.values()];
   return {
     ...preview, act,
     attention: new Set(entries.filter(entry => ciNeedsAttention(entry)).map(entry => entry.threadId)),
-    readError, runs: entries.filter(entry => entry.threadId === input.threadId).toSorted((left, right) => right.created - left.created),
+    jobReports, readError, runs: entries.filter(entry => entry.threadId === input.threadId).toSorted((left, right) => right.created - left.created),
   };
 };
 

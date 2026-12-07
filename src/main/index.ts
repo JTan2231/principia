@@ -59,6 +59,7 @@ const { activity, editor, managedCi } = desktopTelete({
   project: async (id): Promise<string> => codex().managedCiProjectPath(id),
   projects: async (): Promise<ProjectFolder[]> => codex().listProjects(),
   publish,
+  reportCodex: codex,
 });
 connection.activity = activity;
 const startup = {
@@ -159,11 +160,12 @@ Electrobun.events.on("before-quit", (event: ReturnType<typeof Electrobun.events.
   }
   closing = true;
   activity.close();
-  managedCi.close();
+  const reportsClosed = managedCi.close();
   void (async (): Promise<void> => {
     try {
       await editor.close();
       await session.service?.close();
+      await reportsClosed;
     } finally {
       await Promise.allSettled([defaults.flush(), guidelines.flush(), images.close(), activity.flushDismissals()]);
       canQuit = true;

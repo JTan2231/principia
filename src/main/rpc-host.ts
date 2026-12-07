@@ -18,7 +18,9 @@ interface RpcHost {
   readonly state: () => AppState;
   readonly defaults: Readonly<ReturnType<typeof newChatDefaults>>;
   readonly guidelines: Readonly<ReturnType<typeof ashtrayGuidelines>>;
-  readonly managedCi: Readonly<Pick<ManagedCi, "options" | "list" | "action">>;
+  readonly managedCi: Readonly<Pick<ManagedCi, "options" | "list" | "action">> & {
+    readonly jobReports: Readonly<Pick<ManagedCi["jobReports"], "list" | "start" | "respond">>;
+  };
 }
 
 type RequestHandlers<Method extends keyof AppRequests> = {

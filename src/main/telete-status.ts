@@ -11,7 +11,6 @@ const maxTokenLength = 128;
 const maxFieldLength = 2048;
 const mutationTimeout = 30_000;
 const statusTimeout = 8000;
-
 const jobId = /^[A-Za-z0-9_-]{1,128}$/u;
 
 type JsonObject = Readonly<Record<string, unknown>>;
@@ -20,12 +19,11 @@ interface JobStatus {
   members: (string | undefined)[];
   retryOf?: string;
 }
-
+type RelatedJobStatus = Readonly<{ id: string; observedAt: number; value?: JsonObject }>;
 interface TeleteResponse {
   value: JsonObject;
   error?: Error;
 }
-
 interface TeleteQueue {
   binary: string;
   config: string;
@@ -118,8 +116,7 @@ const actionsFor = (value: JsonObject, id: string, phase: string): ManagedCiActi
 
 const succeeded = (job: Readonly<Pick<ManagedCiJob, "phase" | "releasePhase">>): boolean =>
   job.phase === "succeeded" && (!isDefined(job.releasePhase) || job.releasePhase === "succeeded");
-
-const stageByPhase: Record<string, string> = {
+const stageByPhase: Partial<Record<string, string>> = {
   analyzing: "analyze",
   checking: "check",
   checking_release: "release_check",
@@ -182,12 +179,25 @@ const cleanupWarnings = (value: unknown): string[] | undefined => {
   return undefined;
 };
 
+const jobProgress = (value: JsonObject): Pick<ManagedCiJob, "operation" | "stage"> => {
+  const operation = objectField(value.operation);
+  const retained = stoppedStage(value);
+  const lastOperation = Array.isArray(value.runs) && objectField(value.runs.findLast((run: unknown) => isJsonObject(run))).operation;
+  const phase = textField(operation.phase, maxTokenLength) ??
+    textField(value.stopped_phase, maxTokenLength) ??
+    textField(value.phase, maxTokenLength);
+  const stage = stageByPhase[phase ?? ""] ?? textField(retained.stage, maxTokenLength) ?? textField(value.stopped_phase, maxTokenLength);
+  return {
+    operation: jobIdField(operation.name) ?? jobIdField(lastOperation),
+    stage,
+  };
+};
 const snapshot = async (value: JsonObject, stateRoot?: string): Promise<ManagedCiJob> => {
   const { id, phase } = jobIdentity(value);
   const release = objectField(value.release);
   const blocker = objectField(release.blocker);
   const failure = objectField(release.failure);
-  const stage = stoppedStage(value);
+  const { operation, stage } = jobProgress(value);
   const responsibleJob = jobIdField(failure.job) ?? jobIdField(blocker.job) ?? id;
   const actions = actionsFor(value, id, phase);
   return {
@@ -198,6 +208,7 @@ const snapshot = async (value: JsonObject, stateRoot?: string): Promise<ManagedC
     id,
     mergeCleanup: cleanupWarnings(value.merge_cleanup),
     mergedCommit: textField(value.merged_commit, maxTokenLength),
+    operation,
     phase,
     releaseCommit: textField(value.release_commit, maxTokenLength) ?? textField(release.candidate_commit, maxTokenLength),
     releaseId: jobIdField(value.release_id) ?? jobIdField(release.id),
@@ -206,8 +217,7 @@ const snapshot = async (value: JsonObject, stateRoot?: string): Promise<ManagedC
     resultRef: textField(value.result_ref),
     resultingCommit: textField(value.resulting_commit, maxTokenLength),
     retryId: jobIdField(release.retry_id),
-    stage:
-      textField(failure.stage, maxTokenLength) ?? textField(stage.stage, maxTokenLength) ?? textField(value.stopped_phase, maxTokenLength),
+    stage: textField(failure.stage, maxTokenLength) ?? stage,
     submittedCommit: textField(value.commit, maxTokenLength),
   };
 };
@@ -229,17 +239,46 @@ const jobByReference = async (queue: Readonly<TeleteQueue>, reference: string): 
   return snapshot(objectField(value.job), textField(value.state_root));
 };
 
-const repairDetails = async (queue: Readonly<TeleteQueue>, job: DeepReadonly<ManagedCiJob>): Promise<ManagedCiJob> => {
-  const responsible = job.responsibleJob;
-  if (!isDefined(responsible) || responsible === job.id || !(job.actions.includes("repair") || job.actions.includes("recover"))) {
+const repairDetails = async (job: DeepReadonly<ManagedCiJob>, status?: JsonObject): Promise<ManagedCiJob> => {
+  if (!status || !(job.actions.includes("repair") || job.actions.includes("recover"))) {
     return job;
   }
-  const [status] = await Promise.allSettled([statusValue(queue, responsible)]);
-  if (status.status !== "fulfilled") {
-    return job;
-  }
-  const details = await snapshot(status.value, textField(status.value.state_root));
+  const details = await snapshot(status, textField(status.state_root));
   return { ...job, detail: details.detail ?? job.detail, diagnosticPath: details.diagnosticPath, stage: details.stage };
+};
+const relatedStatus = async (queue: Readonly<TeleteQueue>, id: string): Promise<RelatedJobStatus> => {
+  const observedAt = Date.now();
+  try {
+    return { id, observedAt, value: await statusValue(queue, id) };
+  } catch {
+    return { id, observedAt };
+  }
+};
+
+const relatedJobIds = (job: DeepReadonly<ManagedCiJob>, includeResponsible: boolean): string[] => {
+  const ids = new Set([job.releaseId]);
+  if (includeResponsible || job.actions.includes("repair") || job.actions.includes("recover")) {
+    ids.add(job.responsibleJob);
+  }
+  return [...ids].filter((id): id is string => isDefined(id) && id !== job.id);
+};
+
+const describeJob = async (
+  queue: Readonly<TeleteQueue>,
+  value: JsonObject,
+  includeResponsible = false,
+): Promise<{ job: ManagedCiJob; related: readonly RelatedJobStatus[] }> => {
+  const current = await snapshot(value, textField(value.state_root));
+  const related = await Promise.all(relatedJobIds(current, includeResponsible).map(async (id) => relatedStatus(queue, id)));
+  const readings = new Map(related.map(({ id, value: status }) => [id, status]));
+  const job = await repairDetails(current, readings.get(current.responsibleJob ?? ""));
+  if (isDefined(current.releaseId)) {
+    readings.set(current.id, value);
+    const { operation, stage } = jobProgress(readings.get(current.releaseId) ?? { phase: current.releasePhase });
+    job.releaseStage = stage;
+    job.releaseOperation = operation;
+  }
+  return { job, related };
 };
 
 const memberIds = (value: unknown): (string | undefined)[] => {
@@ -248,12 +287,14 @@ const memberIds = (value: unknown): (string | undefined)[] => {
   }
   return [];
 };
-
 const jobStatus = async (queue: Readonly<TeleteQueue>, id: string): Promise<JobStatus> => {
+  const observedAt = Date.now();
   const value = await statusValue(queue, id);
-  const job = await repairDetails(queue, await snapshot(value, textField(value.state_root)));
-  return { job, members: memberIds(objectField(value.release).members), retryOf: jobIdField(value.retry_of) };
+  const { job } = await describeJob(queue, value);
+  return { job: { ...job, observedAt }, members: memberIds(objectField(value.release).members), retryOf: jobIdField(value.retry_of) };
 };
-
-export { jobByReference, jobId, jobIdField, jobIdentity, jobStatus, queueCommand, snapshot, succeeded, terminal, textField };
-export type { TeleteQueue };
+export {
+  describeJob, jobByReference, jobId, jobIdField, jobStatus, memberIds, objectField, queueCommand, relatedStatus, snapshot, succeeded,
+  terminal, textField,
+};
+export type { JsonObject, RelatedJobStatus, TeleteQueue };

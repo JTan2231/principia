@@ -1,3 +1,7 @@
+import type { ApprovalRequest } from "./rpc";
+import type { DeepReadonly } from "./readonly";
+import { isDefined } from "./optional";
+
 type ManagedCiEndpoint = "check" | "installation" | "deployment";
 
 interface ManagedCiScope {
@@ -18,6 +22,7 @@ type ManagedCiAction = "refresh" | "submit" | "repair" | "recover" | "merge" | "
 interface ManagedCiJob {
   id: string;
   phase: string;
+  observedAt?: number;
   submittedCommit?: string;
   resultingCommit?: string;
   resultRef?: string;
@@ -30,6 +35,9 @@ interface ManagedCiJob {
   blocker?: string;
   responsibleJob?: string;
   stage?: string;
+  operation?: string;
+  releaseStage?: string;
+  releaseOperation?: string;
   diagnosticPath?: string;
   detail?: string;
   actions: readonly ManagedCiAction[];
@@ -57,7 +65,64 @@ interface ManagedCiSummary {
   actions: readonly ManagedCiAction[];
 }
 
+interface TimelineEntry {
+  description: string;
+  timestamp: string | null;
+  timeKind: "recorded" | "estimated" | "unknown";
+}
+
+interface JobReportContent {
+  currentState: string;
+  reason: string | null;
+  timeline: readonly TimelineEntry[];
+  gaps: readonly string[];
+}
+
+type JobReportPosition = Pick<ManagedCiJob,
+  "id" | "phase" | "stage" | "operation" | "releaseId" | "releasePhase" | "releaseStage" | "releaseOperation" | "retryId"
+>;
+
+interface JobReport {
+  observedAt: number;
+  job: JobReportPosition;
+  content: JobReportContent;
+}
+
+interface JobReportState {
+  threadId: string;
+  clientId: string;
+  requestId?: string;
+  jobId?: string;
+  running: boolean;
+  progress?: string;
+  approval?: ApprovalRequest;
+  error?: string;
+  report?: JobReport;
+}
+
+const jobReportPosition = ({
+  id, phase, stage, operation, releaseId, releasePhase, releaseStage, releaseOperation, retryId,
+}: DeepReadonly<JobReportPosition>): JobReportPosition =>
+  ({ id, operation, phase, releaseId, releaseOperation, releasePhase, releaseStage, retryId, stage });
+
+const jobReportIsStale = (captured: DeepReadonly<JobReportPosition>, current: DeepReadonly<JobReportPosition>): boolean =>
+  captured.id !== current.id || captured.phase !== current.phase ||
+  (isDefined(current.stage) && captured.stage !== current.stage) ||
+  (isDefined(current.operation) && captured.operation !== current.operation) ||
+  (isDefined(current.releaseId) && captured.releaseId !== current.releaseId) ||
+  (isDefined(current.releasePhase) && captured.releasePhase !== current.releasePhase) ||
+  (isDefined(current.releaseStage) && captured.releaseStage !== current.releaseStage) ||
+  (isDefined(current.releaseOperation) && captured.releaseOperation !== current.releaseOperation) ||
+  (isDefined(current.retryId) && captured.retryId !== current.retryId);
+
+export { jobReportIsStale, jobReportPosition };
+
 export type {
+  JobReport,
+  JobReportContent,
+  JobReportPosition,
+  JobReportState,
+  TimelineEntry,
   ManagedCiAction,
   ManagedCiEndpoint,
   ManagedCiJob,

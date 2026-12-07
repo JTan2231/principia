@@ -1,4 +1,6 @@
 import type { CiActionHandler } from "./ci-run-status";
+import { JobReport } from "./job-report";
+import type { JobReports } from "./use-job-reports";
 import type { ManagedCiSummary } from "./snapshots";
 import React from "react";
 import { RunDetails } from "./run-details";
@@ -15,11 +17,17 @@ const checkedAt = (timestamp?: number): React.ReactNode => {
   return <small>{labels.lastChecked}<time dateTime={date.toISOString()}>{date.toLocaleString()}</time></small>;
 };
 
-const LatestCiRun = ({ run, act }: { readonly run: ManagedCiSummary; readonly act: CiActionHandler; }): React.ReactNode => {
+const LatestCiRun = ({ run, act, jobReports }: {
+  readonly run: ManagedCiSummary;
+  readonly act: CiActionHandler;
+  readonly jobReports: JobReports;
+}): React.ReactNode => {
   const { label, tone } = runStatus(run);
   return <>
-    <output data-ci-status={tone}>{label}</output>
-    {checkedAt(run.lastChecked)}
+    <JobReport run={run} jobReports={jobReports}>
+      <output data-ci-status={tone}>{label}</output>
+      {checkedAt(run.lastChecked)}
+    </JobReport>
     {hasText(run.error) && <p>{run.error}</p>}
     {hasText(run.warning) && <p>{run.warning}</p>}
     <details open={tone === "attention"} key={run.clientId}>

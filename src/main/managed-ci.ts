@@ -1,29 +1,33 @@
+/* oxlint-disable eslint/max-lines -- Managed CI owns the lifecycle of the attempt and its saved report. */
 import type { ActivityOrigins, ActivitySeeds } from "./managed-dashboard";
-import type { ManagedCiAction, ManagedCiSummary } from "#src/shared/managed-ci";
+import type { JobReportState, ManagedCiAction, ManagedCiSummary } from "#src/shared/managed-ci";
 import { activityOrigins, activityRecordKey, readSavedSeeds } from "./managed-dashboard";
-import { attemptId, attemptPaths, readAttempts } from "./saved-records";
+import { attemptId, attemptPaths, readAttempts, removeAttempt, saveAttempt } from "./saved-records";
 import { createAttempt, createWorktree } from "./managed-worktree";
 import { message, updateStatus } from "./managed-attempt";
 import { performAction, pollInterval, readyToPoll } from "./managed-actions";
 import type { Attempt } from "./managed-attempt";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { Implementation } from "./managed-worktree";
+import { ManagedJobReports } from "./managed-job-reports";
 import { ManagedJobs } from "./managed-jobs";
+import type { ReportCodex } from "./managed-job-reports";
 import nodePath from "node:path";
 import { projectOptions } from "./telete-project";
-import { rm } from "node:fs/promises";
-import { writePrivateJson } from "./private-json";
 
 const step = 1;
 const maxConcurrentJobs = 4;
 
 interface ManagedCiRuntime {
   readonly binary: () => Promise<string>;
+  readonly reportCodex: () => ReportCodex;
+  readonly reportChanged: (report: DeepReadonly<JobReportState>) => void;
   readonly activityChanged: () => void;
 }
 
 class ManagedCi {
   private readonly jobs: ManagedJobs;
+  public readonly jobReports: ManagedJobReports;
   private readonly directory: string;
   private readonly records = new Map<string, Attempt>();
   private readonly working = new Map<string, Promise<void>>();
@@ -48,6 +52,20 @@ class ManagedCi {
       isActive: (threadId): boolean => !this.closing && !this.removed.has(threadId),
       observerPath: (id): string => attemptPaths(this.directory, id).observer,
       save: async (record): Promise<void> => this.save(record),
+    });
+    this.jobReports = new ManagedJobReports({
+      codex: runtime.reportCodex,
+      evidenceFor: (input): (() => ReturnType<ManagedJobs["reportEvidence"]>) => {
+        const record = this.records.get(input.clientId);
+        if (record?.status.threadId !== input.threadId || record.status.job?.id !== input.jobId || this.removed.has(input.threadId)) {
+          throw new Error("This CI job changed or is no longer available.");
+        }
+        const snapshot = { ...record };
+        return async () => this.jobs.reportEvidence(snapshot);
+      },
+      path: (id): string => attemptPaths(this.directory, id).report,
+      publish: runtime.reportChanged,
+      ready: async (): Promise<void> => this.loaded,
     });
     this.loaded = this.load();
   }
@@ -136,9 +154,10 @@ class ManagedCi {
     this.schedule(0);
   }
 
-  public close(): void {
+  public async close(): Promise<void> {
     this.closing = true;
     clearTimeout(this.timer);
+    await this.jobReports.close();
   }
 
   public async remove(threadId: string): Promise<void> {
@@ -152,8 +171,8 @@ class ManagedCi {
       await Promise.resolve(this.working.get(id)).catch(() => {
         /* Ignore the previous operation failure. */
       });
-      const paths = attemptPaths(this.directory, id);
-      await Promise.all(Object.values(paths).map(async (path) => rm(path, { force: true })));
+      await this.jobReports.remove(id);
+      await removeAttempt(this.directory, id);
       this.records.delete(id);
       this.activityKeys.delete(id);
     }));
@@ -190,6 +209,7 @@ class ManagedCi {
   private async load(): Promise<void> {
     const attempts = await readAttempts(this.directory);
     await Promise.all(attempts.map(async ([id, record]: readonly [string, Attempt]) => {
+      await this.jobReports.load(record.status);
       if (record.status.phase === "creating") {
         updateStatus(record, { error: "Principia closed while Telete was creating the worktree.", phase: "failed" });
         await this.save(record);
@@ -214,7 +234,7 @@ class ManagedCi {
     if (this.removed.has(threadId)) {
       return;
     }
-    await writePrivateJson(attemptPaths(this.directory, clientId).record, record);
+    await saveAttempt(this.directory, record);
     this.records.set(clientId, record);
     if (!this.closing && !this.removed.has(threadId)) {
       this.publish(record.status);

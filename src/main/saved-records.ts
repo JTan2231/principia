@@ -1,9 +1,10 @@
 import type { AshtrayChange, AshtrayDraft } from "#src/shared/ashtray";
 import type { ManagedCiJob, ManagedCiSummary } from "#src/shared/managed-ci";
-import { isJsonObject, isMissingFile } from "./private-json";
-import { readFile, readdir } from "node:fs/promises";
+import { isJsonObject, isMissingFile, writePrivateJson } from "./private-json";
+import { readFile, readdir, rm } from "node:fs/promises";
 import type { AshtrayChat } from "#src/shared/rpc";
 import type { Attempt } from "./managed-attempt";
+import type { DeepReadonly } from "#src/shared/readonly";
 import type { ProjectScope } from "./telete-project";
 import { isDefined } from "#src/shared/optional";
 import nodePath from "node:path";
@@ -34,16 +35,16 @@ const draft = (value: unknown): value is AshtrayDraft =>
   Array.isArray(value.changes) &&
   value.changes.every(change);
 
+const permissionMode = (value: unknown): boolean =>
+  !isDefined(value) || value === "ask" || value === "read-only" || value === "full-access";
+
 const savedChat = (value: unknown): value is AshtrayChat | null =>
   value === null ||
   (isJsonObject(value) &&
     (value.draft === null || draft(value.draft)) &&
     optionalFields(value, ["error", "clientId"], "string") &&
     (!isDefined(value.implementationClientIds) || strings(value.implementationClientIds)) &&
-    (!isDefined(value.permissions) ||
-      value.permissions === "ask" ||
-      value.permissions === "read-only" ||
-      value.permissions === "full-access") &&
+    permissionMode(value.permissions) && permissionMode(value.originalDraftPermissions) &&
     optionalFields(value, ["canRetrySave"], "boolean"));
 
 const endpoint = (value: unknown): boolean => value === "check" || value === "deployment" || value === "installation";
@@ -62,6 +63,7 @@ const job = (value: unknown): value is ManagedCiJob =>
   isJsonObject(value) &&
   hasActions(value.actions) &&
   textFields(value, ["id", "phase"]) &&
+  optionalFields(value, ["observedAt"], "number") &&
   optionalFields(
     value,
     [
@@ -76,6 +78,9 @@ const job = (value: unknown): value is ManagedCiJob =>
       "blocker",
       "responsibleJob",
       "stage",
+      "operation",
+      "releaseStage",
+      "releaseOperation",
       "diagnosticPath",
       "detail",
     ],
@@ -104,15 +109,17 @@ const savedAttempt = (value: unknown): value is Attempt =>
   scope(value.scope) &&
   textFields(value, ["primary", "common"]) &&
   optionalFields(value, ["base"], "string") &&
+  optionalFields(value, ["submissionStartedAt"], "number") &&
   optionalFields(value, ["prepared", "submissionStarted", "preparationFailed", "cleanupComplete"], "boolean") &&
   (!isDefined(value.env) || (isJsonObject(value.env) && Object.values(value.env).every((field) => typeof field === "string")));
 
 const attemptId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u;
 
-const attemptPaths = (directory: string, id: string): Readonly<{ config: string; observer: string; record: string }> => ({
+const attemptPaths = (directory: string, id: string): Readonly<{ config: string; observer: string; record: string; report: string }> => ({
   config: nodePath.join(directory, `${id}.config.json`),
   observer: nodePath.join(directory, `${id}.observer.json`),
   record: nodePath.join(directory, `${id}.json`),
+  report: nodePath.join(directory, `${id}.report.json`),
 });
 
 const readAttempts = async (directory: string): Promise<(readonly [string, Attempt])[]> => {
@@ -132,4 +139,12 @@ const readAttempts = async (directory: string): Promise<(readonly [string, Attem
   }));
 };
 
-export { attemptId, attemptPaths, readAttempts, savedChat };
+const saveAttempt = async (directory: string, record: DeepReadonly<Attempt>): Promise<void> =>
+  writePrivateJson(attemptPaths(directory, record.status.clientId).record, record);
+
+const removeAttempt = async (directory: string, id: string): Promise<void> => {
+  const paths = attemptPaths(directory, id);
+  await Promise.all(Object.values(paths).map(async (path) => rm(path, { force: true })));
+};
+
+export { attemptId, attemptPaths, readAttempts, removeAttempt, saveAttempt, savedChat };

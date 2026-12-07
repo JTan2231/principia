@@ -13,7 +13,7 @@ const SavedAshtrayDraft = ({ workspace }: { readonly workspace: ChatWorkspace })
   if (isDefined(ashtray?.approvedDraftName)) { approved = ashtray.approvedDraftName === ashtrayDraft.name; }
   return <AshtrayDraftView key={ashtrayDraft.name} draft={ashtrayDraft}
     openLink={openChatLink} review={review.editor}>
-    <ManagedCiView runs={ci.runs} approved={approved} act={ci.act} error={ci.readError} />
+    <ManagedCiView runs={ci.runs} approved={approved} act={ci.act} error={ci.readError} jobReports={ci.jobReports} />
   </AshtrayDraftView>;
 };
 

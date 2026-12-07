@@ -1,3 +1,4 @@
+/* oxlint-disable import/max-dependencies -- Wire the desktop Codex components at the service boundary. */
 import type { AppEventListener, AppState, AshtrayChat } from "#src/shared/rpc";
 import { CodexProjects, resolveDirectory, verifyProjectCwd } from "./projects";
 import type { CodexServiceOptions, Submission } from "./service-types";
@@ -8,6 +9,7 @@ import { ChatHistory } from "./chat-history";
 import { CodexAccount } from "./account";
 import { CodexTransport } from "./transport";
 import { ConversationState } from "./conversation-state";
+import { JobReports } from "./job-report";
 import type { Thread } from "./generated/v2/Thread";
 import type { Turn } from "./generated/v2/Turn";
 import { TurnEvents } from "./turn-events";
@@ -23,11 +25,13 @@ class ServiceComponents {
   public readonly options: CodexServiceOptions;
   public readonly ashtrayApprovals: AshtrayApprovals;
   public readonly revisions: AshtrayRevisions;
+  public readonly jobReports: JobReports;
 
   public readonly account: CodexAccount;
 
   public readonly conversation: ConversationState;
 
+  // oxlint-disable-next-line eslint/max-statements -- Construct the service components before the transport receives notifications.
   public constructor(
     options: CodexServiceOptions,
     emit: AppEventListener,
@@ -39,12 +43,15 @@ class ServiceComponents {
     this.transport = new CodexTransport(
       options,
       (message) => {
-        this.turnEvents.receive(message);
+        if (!this.jobReports.receive(message)) {
+          this.turnEvents.receive(message);
+        }
       },
       (error) => {
         onDisconnect(error);
       },
     );
+    this.jobReports = new JobReports(this.transport, options.cwd);
     this.account = new CodexAccount({
       openSignInUrl: options.openSignInUrl,
       state: (): AppState => this.conversation.snapshot,

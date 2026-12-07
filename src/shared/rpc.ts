@@ -1,5 +1,5 @@
 import type { AshtrayConnectionComment, AshtrayDraft } from "./ashtray";
-import type { ManagedCiAction, ManagedCiOptions, ManagedCiScope, ManagedCiSummary } from "./managed-ci";
+import type { JobReportState, ManagedCiAction, ManagedCiOptions, ManagedCiScope, ManagedCiSummary } from "./managed-ci";
 import type { TeleteAttentionDismissal, TeleteDashboardSnapshot, TeleteDashboardUpdate } from "./telete-dashboard";
 import type { TeleteConfigDocument, TeleteConfigFile, TeleteConfigSaveResult, TeleteDryRun } from "./telete-configuration";
 import type { DeepReadonly } from "./readonly";
@@ -26,11 +26,17 @@ interface ApprovalRequest {
   delegated?: boolean;
 }
 
+interface JobReportProgress {
+  text?: string;
+  approval?: ApprovalRequest;
+}
+
 interface AshtrayChat {
   draft: AshtrayDraft | null;
   error?: string;
   clientId?: string;
   permissions?: PermissionMode;
+  originalDraftPermissions?: PermissionMode;
   implementationClientIds?: readonly string[];
   /** Null marks an unapproved revision. Older records omit this field. */
   approvedDraftName?: string | null;
@@ -141,6 +147,7 @@ type AppEvent =
   | { type: "historyChanged"; threadId?: string; }
   | { type: "chatActivity"; threadId: string; turnId: string; message: ActivityMessage; }
   | { type: "projectsChanged"; }
+  | { type: "jobReportChanged"; report: JobReportState; }
   | { type: "managedCiChanged"; summary: ManagedCiSummary; }
   | { type: "teleteActivityChanged"; update: TeleteDashboardUpdate; }
   | { type: "teleteDryRunChanged"; run: TeleteDryRun; };
@@ -182,6 +189,11 @@ interface AppRequests {
   respondToApproval: Request<{ id: string; decision: "accept" | "decline"; }, void>;
   getManagedCiOptions: Request<{ projectId: string; }, ManagedCiOptions | null>;
   listManagedCi: Request<undefined, ManagedCiSummary[]>;
+  listJobReports: Request<undefined, JobReportState[]>;
+  startJobReport: Request<{ threadId: string; clientId: string; jobId: string; }, void>;
+  respondToJobReportApproval: Request<{
+    threadId: string; clientId: string; requestId: string; approvalId: string; approve: boolean;
+  }, void>;
   openTeleteActivity: Request<{ subscriptionId: string; }, TeleteDashboardSnapshot>;
   closeTeleteActivity: Request<{ subscriptionId: string; }, void>;
   dismissTeleteAttention: Request<TeleteAttentionDismissal, void>;
@@ -244,6 +256,7 @@ export type {
   DesktopRPC,
   DraftDiscussion,
   Generation,
+  JobReportProgress,
   Message,
   ModelOption,
   NewChatDefaults,

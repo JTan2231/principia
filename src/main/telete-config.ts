@@ -1,9 +1,9 @@
 import { commandError, readObject, runCommand } from "./telete-runtime";
+import { isJsonObject, writePrivateJson } from "./private-json";
 import type { ManagedCiScope } from "#src/shared/managed-ci";
 import type { ProjectScope } from "./telete-project";
 import { commonDirectory } from "./telete-project";
 import { isDefined } from "#src/shared/optional";
-import { isJsonObject } from "./private-json";
 import nodePath from "node:path";
 import { readFile } from "node:fs/promises";
 
@@ -39,6 +39,12 @@ const normalizeConfig = async (
 
 const readConfig = async (path: string, common: string): Promise<Record<string, unknown>> =>
   normalizeConfig(readObject(await readFile(path, "utf8")), path, common);
+
+const writeObserverConfig = async (original: string, target: string, primary: string): Promise<void> => {
+  const raw = readObject(await readFile(original, "utf8"));
+  raw.repo = primary;
+  await writePrivateJson(target, raw);
+};
 
 const preparationEnv = (value: unknown): Record<string, string> | undefined => {
   if (!isDefined(value)) {
@@ -106,4 +112,4 @@ const prepareConfig = async (scope: Readonly<ProjectScope>, revision: Revision):
   return prepared;
 };
 
-export { normalizeConfig, prepareConfig, readConfig };
+export { normalizeConfig, prepareConfig, readConfig, writeObserverConfig };

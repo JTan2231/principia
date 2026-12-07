@@ -6,6 +6,7 @@ import type { DeepReadonly } from "#src/shared/readonly";
 import type { Options } from "./turn-options";
 import type { Params } from "./service-types";
 import type { Thread } from "./generated/v2/Thread";
+import { chatThread } from "./chat-list";
 import { hasText } from "#src/shared/text";
 import { isDefined } from "#src/shared/optional";
 
@@ -76,7 +77,7 @@ class TurnRequests {
       return fresh.chat;
     }
     const { thread } = await this.options.transport.request("thread/read", { threadId });
-    return thread;
+    return chatThread(thread);
   }
 
   private async imageModel(model?: string, useFallback = false): Promise<string> {

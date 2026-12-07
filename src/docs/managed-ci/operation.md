@@ -44,6 +44,32 @@ job can be a different member of a shared release.
 Read **Merged commit** to see which revision Telete published. If **Worktree
 cleanup** appears, read the message for the affected job and worktree.
 
+## Investigate a job
+
+1. Open a draft with a submitted Telete job. Select **What’s going on?**
+   beside the job in **CI status**.
+2. Read the progress message. If a permission request appears, review the
+   paths it asks to read. Select **Approve once** or **Decline**.
+3. Read the report in **CI status**. Check the observation time to see when
+   Principia collected the evidence. An estimated time is approximate.
+   An unknown time means the evidence could not establish a time.
+4. Select **Regenerate report** after the job advances and the report shows
+   **Report is stale**. The current report stays visible until a new report
+   is ready.
+
+Each report uses a new saved Codex conversation reserved for job reports.
+Read the report in **CI status**. Its conversation stays outside **Chat log**
+and **History**. The conversation uses the access mode of the original
+drafting turn. If Principia cannot establish that mode, **CI status** shows
+that the original drafting access mode is unavailable.
+
+Principia supplies Telete evidence to Codex. The report uses that evidence
+to explain the job. Principia limits report permission requests to read
+access for the report turn. Most reports use the supplied evidence alone.
+
+Older or pruned jobs can have less retained evidence. Check **Evidence gaps** for missing stages, times,
+or details.
+
 ## Restore status or resume submission
 
 - Restore access to the repository or queue volume if it is unavailable.

@@ -1,26 +1,18 @@
 import type { ManagedCiAction, ManagedCiJob } from "#src/shared/managed-ci";
 import { cleanHead, cleanupWorktree } from "./managed-worktree";
 import { commonDirectory, git, selectedScope } from "./telete-project";
-import { isJsonObject, writePrivateJson } from "./private-json";
 import { jobByReference, jobStatus, queueCommand, snapshot, succeeded } from "./telete-status";
 import { message, updateStatus } from "./managed-attempt";
-import { prepareConfig, readConfig } from "./telete-config";
+import { prepareConfig, readConfig, writeObserverConfig } from "./telete-config";
 import type { Attempt } from "./managed-attempt";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { TeleteQueue } from "./telete-status";
+import type { TeleteReportEvidence } from "./telete-report";
 import { isDefined } from "#src/shared/optional";
 import { linkedRetry } from "./telete-retry";
-import { readFile } from "node:fs/promises";
+import { reportEvidence } from "./telete-report";
 import { runCommand } from "./telete-runtime";
-
-const writeObserverConfig = async (original: string, target: string, primary: string): Promise<void> => {
-  const raw: unknown = JSON.parse(await readFile(original, "utf8"));
-  if (!isJsonObject(raw)) {
-    throw new Error("Expected a JSON object.");
-  }
-  raw.repo = primary;
-  await writePrivateJson(target, raw);
-};
+import { writePrivateJson } from "./private-json";
 
 const beginPreparation = (record: Attempt): void => {
   updateStatus(record, { actions: [], phase: "preparing" });
@@ -115,6 +107,13 @@ class ManagedJobs {
     return { binary, config, env: record.env };
   }
 
+  public async reportEvidence(record: DeepReadonly<Attempt>): Promise<TeleteReportEvidence> {
+    return reportEvidence(record, async () => {
+      const { binary, config } = await this.queue(record, true);
+      return { binary, config };
+    });
+  }
+
   private async persistPreparation(record: Attempt, revision: Revision): Promise<void> {
     const scope = await selectedScope(record.scope.repository, record.scope);
     const prepared = await prepareConfig(scope, revision);
@@ -167,6 +166,7 @@ class ManagedJobs {
     }
     const queue = await this.queue(record);
     record.submissionStarted = true;
+    record.submissionStartedAt = Date.now();
     await this.host.save(record);
     const { value, error } = await queueCommand(
       queue,

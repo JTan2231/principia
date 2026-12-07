@@ -86,6 +86,28 @@ const ciActions = (host: RpcHost): RequestHandlers<"getManagedCiOptions" | "list
   },
 });
 
+const reportActions = (
+  host: RpcHost,
+): RequestHandlers<"listJobReports" | "startJobReport" | "respondToJobReportApproval"> => ({
+  listJobReports: async () => host.managedCi.jobReports.list(),
+  respondToJobReportApproval: async (input): Reply<"respondToJobReportApproval"> => {
+    validateThread(input);
+    text(input.clientId, "implementation attempt ID", maxIdentifierLength);
+    text(input.requestId, "report request ID", maxIdentifierLength);
+    text(input.approvalId, "approval ID", maxIdentifierLength);
+    if (typeof input.approve !== "boolean") {
+      throw new TypeError("Select a response to the permission request.");
+    }
+    return host.managedCi.jobReports.respond(input);
+  },
+  startJobReport: async (input): Reply<"startJobReport"> => {
+    validateThread(input);
+    text(input.clientId, "implementation attempt ID", maxIdentifierLength);
+    text(input.jobId, "job ID", maxIdentifierLength);
+    return host.managedCi.jobReports.start(input);
+  },
+});
+
 const settingActions = (
   host: RpcHost,
 ): RequestHandlers<"getAshtrayGuidelines" | "getNewChatDefaults" | "setAshtrayGuidelines" | "setNewChatDefaults"> => ({
@@ -148,6 +170,7 @@ const desktopRpc = (host: RpcHost): ReturnType<typeof BrowserView.defineRPC<Desk
         ...imageActions(host),
         ...sessionActions(host),
         ...ciActions(host),
+        ...reportActions(host),
         ...host.editor.requests,
         ...activityActions(host),
         ...settingActions(host),
