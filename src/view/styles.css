@@ -905,6 +905,9 @@ p, h1, h2 { margin: 0; }
 
 .dialog-body textarea { resize: vertical; min-height: 72px; max-height: 35vh; line-height: 1.5; }
 .dialog-body p.dialog-error { color: var(--danger); }
+.dialog-body .project-instructions-mode { display: flex; align-items: center; gap: 7px; }
+.dialog-body .project-instructions-mode input { width: auto; margin: 0; accent-color: var(--primary); }
+.dialog-body .project-instructions-markdown { font-family: ui-monospace, monospace; }
 
 .dialog-footer {
   display: flex;

@@ -7,6 +7,7 @@ import type { TeleteDashboard } from "./telete-dashboard";
 import type { TeleteEditor } from "./telete-editor";
 import type { ashtrayGuidelines } from "./ashtray-guidelines";
 import type { newChatDefaults } from "./new-chat-defaults";
+import type { projectInstructions } from "./project-instructions";
 
 interface RpcHost {
   readonly activity: Readonly<Pick<TeleteDashboard, "open" | "unsubscribe" | "seedsChanged" | "dismissAttention">>;
@@ -18,6 +19,7 @@ interface RpcHost {
   readonly state: () => AppState;
   readonly defaults: Readonly<ReturnType<typeof newChatDefaults>>;
   readonly guidelines: Readonly<ReturnType<typeof ashtrayGuidelines>>;
+  readonly instructions: Readonly<ReturnType<typeof projectInstructions>>;
   readonly managedCi: Readonly<Pick<ManagedCi, "options" | "list" | "action">> & {
     readonly jobReports: Readonly<Pick<ManagedCi["jobReports"], "list" | "start" | "respond">>;
   };

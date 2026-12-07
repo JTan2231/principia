@@ -103,7 +103,8 @@ select **Retry saving revision** to save the completed response.
 4. Select a **Telete workflow** if the project offers managed CI. Review its
    repository, configuration path, and endpoint. Select **Approve with CI**.
    Select **Implementation only** to start Codex in the chat's project
-   folder and use that repository's instructions.
+   folder. Both choices use the chat's
+   [project instructions](conversations.md#set-project-instructions).
 
 Codex uses the original request, the saved draft, and your approval comments
 in a new turn in the source chat. See [Managed CI](managed-ci/README.md) to

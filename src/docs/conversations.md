@@ -107,6 +107,33 @@ A chat without a project uses the [profile workspace](runtime.md#profile).
 Project folders support
 [Telete configuration](managed-ci/configuration.md#edit-a-telete-configuration).
 
+### Set project instructions
+
+1. Select **Project instructions** beside the project in the sidebar.
+2. Enter up to 32 KiB of UTF-8 Markdown in **AGENTS.md**.
+3. Select **Use Principia’s AGENTS.md** to replace automatic checkout
+   instructions. Clear the checkbox to use checkout instructions and keep
+   the saved Markdown for later use.
+4. Select **Save**.
+
+By default, Codex uses its normal checkout instruction discovery. Enable
+the override with an empty field to skip those instructions. Codex
+continues to use its home instructions and the chat's working directory.
+
+Principia keeps each project's `AGENTS.md` in private application data,
+outside the checkout. With the override enabled, Principia sends the saved
+Markdown to Codex as instructions for the project. The chat's permissions
+govern file access.
+
+The saved choice applies to the next turn in the project, including in an
+existing chat. Earlier turns stay in history. Start a new chat to work with
+the new instructions and a fresh conversation. The project choice also
+applies to Ashtray drafts, revisions, discussions, and implementation. An
+implementation in a managed worktree uses the source project's choice.
+
+If the editor cannot load the saved instructions, select **Try again**.
+If Codex cannot reload a chat, send the message again.
+
 ## Permissions
 
 Use **Permissions** in the chat header to set the access for the next turn.

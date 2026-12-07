@@ -131,6 +131,30 @@ const settingActions = (
   },
 });
 
+const projectInstructionActions = (host: RpcHost): RequestHandlers<"getProjectInstructions" | "setProjectInstructions"> => ({
+  getProjectInstructions: async (params): Reply<"getProjectInstructions"> => {
+    if (!isJsonObject(params)) {
+      throw new Error("Select a project.");
+    }
+    text(params.projectId, "project ID", maxIdentifierLength);
+    return host.instructions.read(params.projectId);
+  },
+  setProjectInstructions: async (params: unknown): Reply<"setProjectInstructions"> => {
+    if (host.isClosing()) {
+      throw new Error("Principia is closing.");
+    }
+    if (!isJsonObject(params)) {
+      throw new Error("Select a project.");
+    }
+    const { markdown, mode, projectId } = params;
+    text(projectId, "project ID", maxIdentifierLength);
+    if ((mode !== "checkout" && mode !== "override") || typeof markdown !== "string") {
+      throw new Error("Select an instruction mode and enter the project Markdown.");
+    }
+    await host.instructions.write(projectId, { markdown, mode });
+  },
+});
+
 const navigationActions = (host: RpcHost): RequestHandlers<"addProjectFolder" | "listProjects" | "openChatLink"> => ({
   addProjectFolder: async (): Reply<"addProjectFolder"> => {
     const client = host.codex();
@@ -184,6 +208,7 @@ const desktopRpc = (host: RpcHost): ReturnType<typeof BrowserView.defineRPC<Desk
         ...host.editor.requests,
         ...activityActions(host),
         ...settingActions(host),
+        ...projectInstructionActions(host),
         ...navigationActions(host),
       },
     },

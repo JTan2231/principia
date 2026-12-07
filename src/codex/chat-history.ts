@@ -1,5 +1,6 @@
+/* oxlint-disable eslint/max-lines -- Keep chat history mutations and the related Codex thread lifecycle together. */
 import type { AshtrayChat, ChatPage, ChatSummary, Generation, Page, ProjectFolder } from "#src/shared/rpc";
-import type { CodexServiceOptions, FreshChat, Params } from "./service-types";
+import type { CodexServiceOptions, FreshChat, Params, ProjectInstructions } from "./service-types";
 import { ashtrayDeveloperInstructions, discussionInstructions, discussionPreview, finalDraftText } from "./ashtray";
 import { chatThread, listChatThreads } from "./chat-list";
 import { displayTurn, matchesClient, summarize } from "./transcript";
@@ -11,16 +12,18 @@ import type { ConversationState } from "./conversation-state";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { DiscussionRecord } from "./draft-discussion";
 import type { DraftSaves } from "./draft-saves";
+import { ProjectThreads } from "./project-thread";
 import type { Turn } from "./generated/v2/Turn";
 import { TurnHistory } from "./turn-history";
 import { hasText } from "#src/shared/text";
+import { projectInstructionOverrides } from "./project-instructions";
 import { verifyThreadFolder } from "./projects";
 
 interface Options {
   readonly ashtrayApprovals: Readonly<Pick<AshtrayApprovals, "forget" | "isApproved">>;
   readonly conversation: ConversationState;
   readonly transport: CodexTransport;
-  readonly settings: Pick<CodexServiceOptions, "ashtray" | "chatPermissions" | "cwd" | "draftDiscussions" | "images" | "managedCi">;
+  readonly settings: Pick<CodexServiceOptions, "ashtray" | "chatPermissions" | "cwd" | "draftDiscussions" | "images" | "managedCi" | "readProjectInstructions">;
   readonly projects: Pick<CodexProjects, "requireFolder">;
   readonly draftSaves: ReadonlyMap<string, Promise<AshtrayChat>>;
   readonly clearRevision: (threadId: string) => void;
@@ -47,11 +50,13 @@ const chatTitle = (name: string): string => {
 
 class ChatHistory extends TurnHistory {
   private readonly options: Options;
+  public readonly projectThreads: ProjectThreads;
 
   // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The service shares live session state with its owner.
   public constructor(options: Options) {
     super(options.transport);
     this.options = options;
+    this.projectThreads = new ProjectThreads(options.transport, options.settings.readProjectInstructions);
   }
 
   public async listChats({ cursor }: Params<"listChats">): Promise<Page<ChatSummary>> {
@@ -173,20 +178,24 @@ class ChatHistory extends TurnHistory {
   public async branchChat({ threadId, beforeTurnId }: Params<"branchChat">): Promise<{ threadId: string }> {
     await this.checkEditable(threadId, "Start a new chat to make another Ashtray draft.");
     const folder = await this.parentFolder(threadId);
-    const previous = await this.previousTurn(threadId, beforeTurnId);
+    const [previous, instructions] = await Promise.all([
+      this.previousTurn(threadId, beforeTurnId), this.projectThreads.instructions(folder?.id),
+    ]);
     if (!previous) {
-      return { threadId: await this.startEmpty({ folder }) };
+      return { threadId: await this.startEmpty({ folder, instructions }) };
     }
     const { thread, cwd } = await this.options.transport.request("thread/fork", {
       approvalPolicy: "never",
       cwd: folder?.path ?? this.options.settings.cwd,
       ephemeral: false,
       excludeTurns: true,
+      ...projectInstructionOverrides(Boolean(folder), instructions),
       lastTurnId: previous.id,
       sandbox: "read-only",
       threadId,
     });
     verifyThreadFolder({ cwd, projectId: thread.projectId }, folder, "Codex did not copy the project to the new chat.");
+    this.projectThreads.remember(thread.id, instructions);
     this.options.conversation.historyChanged(thread.id);
     return { threadId: thread.id };
   }
@@ -197,7 +206,10 @@ class ChatHistory extends TurnHistory {
     if (thread.historyMode !== "paginated") {
       throw new Error("This saved chat does not support removing later turns.");
     }
-    await this.resumeIdle(threadId, defaultCwd(thread.projectId, this.options.settings.cwd));
+    await this.resumeIdle(threadId, defaultCwd(thread.projectId, this.options.settings.cwd), {
+      instructions: await this.projectThreads.instructions(thread.projectId),
+      linked: hasText(thread.projectId),
+    });
     await this.options.transport.request("thread/revert", { beforeTurnId, threadId });
     this.options.conversation.removeGeneration(threadId);
     this.options.conversation.historyChanged(threadId);
@@ -213,6 +225,7 @@ class ChatHistory extends TurnHistory {
       this.options.settings.managedCi?.remove(threadId),
     ]);
     this.options.conversation.fresh.delete(threadId);
+    this.projectThreads.forget(threadId);
     this.options.ashtrayApprovals.forget(threadId);
     this.options.conversation.removeGeneration(threadId);
     this.options.conversation.historyChanged(threadId);
@@ -254,44 +267,58 @@ class ChatHistory extends TurnHistory {
     model,
     ashtray = false,
     folder,
+    instructions,
     developerInstructions,
-  }: DeepReadonly<{ model?: string; ashtray?: boolean; folder?: ProjectFolder; developerInstructions?: string }>): Promise<string> {
-    const instructions = (ashtray && ashtrayDeveloperInstructions) || developerInstructions;
+  }: DeepReadonly<{
+    model?: string; ashtray?: boolean; folder?: ProjectFolder; instructions: ProjectInstructions | null; developerInstructions?: string;
+  }>): Promise<string> {
+    const workflow = (ashtray && ashtrayDeveloperInstructions) || developerInstructions;
     const { thread, cwd } = await this.options.transport.request("thread/start", {
       approvalPolicy: "never",
       cwd: folder?.path ?? this.options.settings.cwd,
-      developerInstructions: instructions,
+      ...projectInstructionOverrides(Boolean(folder), instructions, workflow),
       ephemeral: false,
       model,
       projectId: folder?.id,
       sandbox: "read-only",
     });
     verifyThreadFolder({ cwd, projectId: thread.projectId }, folder, "Codex could not assign the new chat to the project.");
+    this.projectThreads.remember(thread.id, instructions);
     this.options.conversation.fresh.set(thread.id, { chat: summarize(thread, ashtray), cwd });
     return thread.id;
   }
 
-  public async resumeIdle(threadId: string, cwd?: string, { discussion, drafting }: Readonly<{
-    discussion?: DiscussionRecord; drafting?: boolean;
-  }> = {}): Promise<FreshChat> {
-    let instructions = optional<string>();
-    if (discussion) {
-      instructions = discussionInstructions;
-    } else if (drafting === true) {
-      instructions = ashtrayDeveloperInstructions;
+  public async resumeIdle(threadId: string, cwd: string | undefined, {
+    discussion, drafting, instructions, linked,
+  }: DeepReadonly<{ discussion?: DiscussionRecord; drafting?: boolean; instructions: ProjectInstructions | null; linked: boolean }>): Promise<FreshChat> {
+    const fresh = this.options.conversation.fresh.get(threadId);
+    if (fresh && !this.projectThreads.requiresReload(threadId, instructions)) {
+      return fresh;
     }
-    const { thread, cwd: effectiveCwd, model, reasoningEffort } = await this.options.transport.request("thread/resume", {
-      approvalPolicy: "never",
-      cwd,
-      developerInstructions: instructions,
-      excludeTurns: true,
-      sandbox: "read-only",
-      threadId,
-    });
+    let workflow = optional<string>();
+    if (discussion) {
+      workflow = discussionInstructions;
+    } else if (drafting === true) {
+      workflow = ashtrayDeveloperInstructions;
+    }
+    const resumed = await this.projectThreads.resume(threadId, { cwd, fresh: fresh?.chat, instructions, linked, workflow });
+    return this.resumedChat(resumed, { discussion, fresh, instructions });
+  }
+
+  private resumedChat(
+    // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Use the pinned mutable Thread type with existing summary helpers.
+    { thread, cwd, model, reasoningEffort }: Awaited<ReturnType<ProjectThreads["resume"]>>,
+    { discussion, fresh, instructions }: DeepReadonly<{ discussion?: DiscussionRecord; fresh?: FreshChat; instructions: ProjectInstructions | null }>,
+  ): FreshChat {
     if (thread.status.type === "active") {
       throw new Error("This chat already has an active turn.");
     }
-    return { chat: { ...summarize(chatThread(thread, discussion)), model, reasoningEffort }, cwd: effectiveCwd };
+    this.projectThreads.remember(thread.id, instructions);
+    const current = { chat: { ...(fresh?.chat ?? summarize(chatThread(thread, discussion))), model, reasoningEffort }, cwd };
+    if (fresh) {
+      this.options.conversation.fresh.set(thread.id, current);
+    }
+    return current;
   }
 }
 

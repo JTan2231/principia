@@ -1,20 +1,21 @@
+/* oxlint-disable import/max-dependencies -- A submission coordinates Codex threads, proposals, input, and activity. */
 import { ASHTRAY_APPROVAL_LABEL, LiveTranscript, PREVIEW_LENGTH } from "./transcript";
 import type { AshtrayChat, Message, ProjectFolder } from "#src/shared/rpc";
 import type { Context, TurnMode } from "./submission-context";
 import type { Params, Submission } from "./service-types";
-import { TurnDelivery, implementationMode } from "./turn-delivery";
-import { ashtrayOutputSchema, discussionInstructions, forkDiscussion } from "./ashtray";
-import { draftAttempt, submissionMode, verifyAssignment } from "./submission-context";
+import { draftAttempt, submissionMode } from "./submission-context";
 import { nullable, optional } from "./protocol-fields";
 import { CodexConnectionError } from "./connection-error";
-import type { CollaborationMode } from "./generated/CollaborationMode";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { Dispatch } from "./turn-start";
 import type { Options } from "./turn-options";
 import type { Request } from "./turn-requests";
+import { TurnDelivery } from "./turn-delivery";
 import { TurnRequests } from "./turn-requests";
+import { ashtrayOutputSchema } from "./ashtray";
 import { checkProjectPath } from "./projects";
 import { hasText } from "#src/shared/text";
+import { prepareThread } from "./submission-thread";
 import { settleActivity } from "./activity-message";
 
 type TurnInput = Params<"send">;
@@ -56,7 +57,9 @@ class TurnSubmission {
 
   private async context({ input, ashtray, ciScope, discussion, discussionContinuation, imageInputs }: DeepReadonly<Request>): Promise<Context> {
     const { projectId, clientId = crypto.randomUUID() } = input;
-    const folder = await this.requireFolder(projectId);
+    const [folder, instructions] = await Promise.all([
+      this.requireFolder(projectId), this.options.history.projectThreads.instructions(projectId),
+    ]);
     const permissions = input.permissions ?? "read-only";
     return {
       attempt: draftAttempt(ashtray, clientId, permissions),
@@ -68,6 +71,7 @@ class TurnSubmission {
       folder,
       imageInputs,
       input,
+      instructions,
       mode: submissionMode(ashtray),
       permissions,
     };
@@ -96,7 +100,7 @@ class TurnSubmission {
   }
 
   private async prepare(context: DeepReadonly<Context>): Promise<Dispatch> {
-    const thread = await this.prepareThread(context);
+    const thread = await prepareThread(this.options, context);
     if (context.discussion) {
       const discussion = await this.delivery.registerDiscussion(thread.threadId, {
         clientId: context.clientId,
@@ -176,48 +180,6 @@ class TurnSubmission {
       previous?.[0],
     );
     return submission;
-  }
-
-  private async prepareThread({
-    input,
-    folder,
-    cwd,
-    mode,
-    ciScope,
-    discussion,
-    discussionContinuation,
-  }: DeepReadonly<Context>): Promise<{ threadId: string; collaborationMode?: CollaborationMode }> {
-    const { threadId, model, effort } = input;
-    if (!hasText(threadId)) {
-      return { threadId: await this.startThread({ discussion, folder, mode, model }) };
-    }
-    const fresh = this.options.conversation.fresh.get(threadId);
-    const current = fresh ?? (await this.options.history.resumeIdle(threadId, cwd, {
-      discussion: discussionContinuation?.record,
-      drafting: mode === "drafting",
-    }));
-    await verifyAssignment({ cwd, folder, fresh: Boolean(fresh) }, current);
-    if (mode !== "implementing") {
-      return { threadId };
-    }
-    const collaborationMode = implementationMode(model ?? current.chat.model, effort ?? current.chat.reasoningEffort, Boolean(ciScope));
-    return { collaborationMode, threadId };
-  }
-
-  private async startThread({
-    discussion, folder, model, mode,
-  }: DeepReadonly<Pick<Context, "discussion" | "folder" | "mode"> & { model?: string }>): Promise<string> {
-    if (discussion?.fork) {
-      const fresh = await forkDiscussion(this.options.transport, { folder, fork: discussion.fork, model });
-      this.options.conversation.fresh.set(fresh.chat.id, fresh);
-      return fresh.chat.id;
-    }
-    return this.options.history.startEmpty({
-      ashtray: mode === "drafting",
-      developerInstructions: discussion && discussionInstructions,
-      folder,
-      model,
-    });
   }
 
   private publishFreshChat(threadId: string, { input, clientId, attempt, discussion, permissions }: DeepReadonly<Context>): void {

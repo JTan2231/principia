@@ -14,9 +14,10 @@ const ProjectGroup = ({
   deleteChat,
   deleteDisabled,
   toggleProject,
+  openProjectInstructions,
   openTelete,
   collapsedProjects,
-}: Pick<HistoryProps, "feeds" | "navigation" | "ciAttention" | "deleteChat" | "toggleProject" | "openTelete" | "collapsedProjects"> & {
+}: Pick<HistoryProps, "feeds" | "navigation" | "ciAttention" | "deleteChat" | "toggleProject" | "openProjectInstructions" | "openTelete" | "collapsedProjects"> & {
   readonly deleteDisabled: boolean;
   readonly folder: ProjectFolder;
 }): React.ReactNode => {
@@ -27,6 +28,7 @@ const ProjectGroup = ({
       <ProjectHeading
         folder={folder}
         navigation={navigation}
+        openProjectInstructions={openProjectInstructions}
         openTelete={openTelete}
         toggleProject={toggleProject}
         projectId={projectId}

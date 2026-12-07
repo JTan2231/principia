@@ -1,11 +1,11 @@
 import type { AshtrayChat, PermissionMode, ProjectFolder } from "#src/shared/rpc";
 import type { DiscussionContinuation, DiscussionSeed } from "./draft-discussion";
+import type { Params, ProjectInstructions } from "./service-types";
 import { nullable, optional } from "./protocol-fields";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { ImageInput } from "./ashtray-input";
 import type { LiveTranscript } from "./transcript";
 import type { ManagedCiScope } from "#src/shared/managed-ci";
-import type { Params } from "./service-types";
 import { realpath } from "node:fs/promises";
 import { verifyProjectCwd } from "./projects";
 
@@ -16,6 +16,7 @@ interface Context {
   readonly imageInputs?: readonly ImageInput[];
   readonly clientId: string;
   readonly folder: ProjectFolder | undefined;
+  readonly instructions: ProjectInstructions | null;
   readonly cwd: string;
   readonly mode: TurnMode;
   readonly attempt: AshtrayChat | undefined;

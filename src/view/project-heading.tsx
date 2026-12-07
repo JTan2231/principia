@@ -7,11 +7,12 @@ import React from "react";
 const ProjectHeading = ({
   folder,
   navigation,
+  openProjectInstructions,
   openTelete,
   toggleProject,
   projectId,
   expanded,
-}: Pick<HistoryProps, "navigation" | "openTelete" | "toggleProject"> & {
+}: Pick<HistoryProps, "navigation" | "openProjectInstructions" | "openTelete" | "toggleProject"> & {
   readonly folder: ProjectFolder;
   readonly projectId?: string | null;
   readonly expanded: boolean;
@@ -33,7 +34,7 @@ const ProjectHeading = ({
   return (
     <div className={`project-heading${projectState}`}>
       {projectName}
-      <ProjectActions folder={folder} navigation={navigation} openTelete={openTelete} />
+      <ProjectActions folder={folder} navigation={navigation} openProjectInstructions={openProjectInstructions} openTelete={openTelete} />
     </div>
   );
 };

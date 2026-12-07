@@ -18,10 +18,11 @@ interface SidebarProps {
   readonly addProjectFolder: () => void;
   readonly deleteChat: (chat: ChatSummary) => void;
   readonly openGuidelines: () => void;
+  readonly openProjectInstructions: (projectId: string) => void;
   readonly openTelete: (projectId: string) => void;
 }
 
-type HistoryProps = Pick<SidebarProps, "navigation" | "feeds" | "ciAttention" | "busy" | "addProjectFolder" | "deleteChat" | "openTelete"> & {
+type HistoryProps = Pick<SidebarProps, "navigation" | "feeds" | "ciAttention" | "busy" | "addProjectFolder" | "deleteChat" | "openProjectInstructions" | "openTelete"> & {
   readonly ready: boolean;
   readonly collapsedProjects: ReadonlySet<string>;
   readonly toggleProject: (projectId: string) => void;

@@ -3,6 +3,7 @@ import type { JobReportState, ManagedCiAction, ManagedCiOptions, ManagedCiScope,
 import type { TeleteAttentionDismissal, TeleteDashboardSnapshot, TeleteDashboardUpdate } from "./telete-dashboard";
 import type { TeleteConfigDocument, TeleteConfigFile, TeleteConfigSaveResult, TeleteDryRun } from "./telete-configuration";
 import type { DeepReadonly } from "./readonly";
+import type { ProjectInstructions } from "./project-instructions";
 import type { RPCSchema } from "electrobun/view";
 
 type TurnStatus = "inProgress" | "completed" | "interrupted" | "failed";
@@ -169,6 +170,8 @@ interface AppRequests {
   listModels: Request<undefined, ModelOption[]>;
   listProjects: Request<undefined, ProjectFolder[]>;
   addProjectFolder: Request<undefined, ProjectFolder | null>;
+  getProjectInstructions: Request<{ projectId: string; }, ProjectInstructions | null>;
+  setProjectInstructions: Request<ProjectInstructions & { projectId: string; }, void>;
   openChatLink: Request<{ url: string; }, void>;
   copyMessageText: Request<{ text: string; }, void>;
   listChats: Request<{ cursor?: string; }, Page<ChatSummary>>;

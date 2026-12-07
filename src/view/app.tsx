@@ -42,6 +42,8 @@ const App = ({ bridge }: { readonly bridge: AppBridge }): React.ReactNode => {
   const dialog = useChatConfirmation(workspace);
   const guidelines = useGuidelinesDialog();
   const telete = useTeleteEditors();
+  const [instructionProjectId, setInstructionProjectId] = React.useState("");
+  const closeProjectInstructions = React.useCallback(() => { setInstructionProjectId(""); }, []);
   const commands = chatCommands(workspace, dialog);
   const statusText = accountStatus(workspace.connection);
 
@@ -59,6 +61,7 @@ const App = ({ bridge }: { readonly bridge: AppBridge }): React.ReactNode => {
         addProjectFolder={commands.addProjectFolder}
         deleteChat={commands.confirmDeleteChat}
         openGuidelines={guidelines.openGuidelines}
+        openProjectInstructions={setInstructionProjectId}
         openTelete={telete.open}
       />
       <WorkspaceMain
@@ -72,6 +75,8 @@ const App = ({ bridge }: { readonly bridge: AppBridge }): React.ReactNode => {
         dialog={dialog}
         commands={commands}
         guidelines={guidelines}
+        instructionProjectId={instructionProjectId}
+        closeProjectInstructions={closeProjectInstructions}
         telete={telete}
       />
     </div></ImageBridge>

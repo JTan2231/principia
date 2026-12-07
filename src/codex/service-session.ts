@@ -27,6 +27,7 @@ class CodexSession extends ServiceComponents {
   private disconnect(error: Readonly<Error>): void {
     this.recovery.cancel();
     this.conversation.fresh.clear();
+    this.history.projectThreads.clear();
     this.ashtrayApprovals.clear();
     this.account.disconnect();
     const generations = this.disconnectedGenerations();

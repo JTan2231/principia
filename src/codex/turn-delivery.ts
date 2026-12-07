@@ -150,5 +150,4 @@ class TurnDelivery {
   }
 }
 
-export { implementationMode } from "./turn-start";
 export { TurnDelivery, discardDiscussion };

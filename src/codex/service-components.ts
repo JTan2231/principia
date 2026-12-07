@@ -96,6 +96,7 @@ class ServiceComponents {
         this.conversation.update({ ashtrayRevisions });
       },
       readAshtrayGuidelines: this.options.readAshtrayGuidelines,
+      readProjectInstructions: this.options.readProjectInstructions,
       transport: this.transport,
     });
   }

@@ -36,6 +36,8 @@ class CodexService implements Omit<
   | "setNewChatDefaults"
   | "getAshtrayGuidelines"
   | "setAshtrayGuidelines"
+  | "getProjectInstructions"
+  | "setProjectInstructions"
   | "getManagedCiOptions"
   | "listManagedCi"
   | "managedCiAction"

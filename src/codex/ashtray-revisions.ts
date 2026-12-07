@@ -58,7 +58,7 @@ class AshtrayRevisions extends RevisionRegistry {
     if (this.attempts.get(attempt.threadId) !== attempt) {
       return;
     }
-    const { thread, cwd } = await this.forks.fork(attempt.threadId, context);
+    const { thread, cwd, model, reasoningEffort } = await this.forks.fork(attempt.threadId, context);
     this.recordFork(attempt, thread, cwd);
     const matches =
       !thread.ephemeral &&
@@ -71,7 +71,7 @@ class AshtrayRevisions extends RevisionRegistry {
     attempt.turnRequested = true;
     this.handleRevisionTurn(
       attempt,
-      await this.forks.start({ clientId: attempt.clientId, forkId: thread.id }, context, source),
+      await this.forks.start({ clientId: attempt.clientId, forkId: thread.id, model, reasoningEffort }, context, source),
     );
   }
   private recordFork(attempt: RevisionAttempt, thread: Readonly<{ forkedFromId: string | null; id: string }>, cwd: string): void {

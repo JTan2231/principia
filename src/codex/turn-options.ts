@@ -13,7 +13,7 @@ interface Options {
   readonly conversation: ConversationState;
   readonly settings: Pick<CodexServiceOptions, "ashtray" | "chatPermissions" | "cwd" | "draftDiscussions" | "images" | "managedCi" | "readAshtrayGuidelines">;
   readonly transport: CodexTransport;
-  readonly history: Pick<ChatHistory, "completedDraftTurn" | "discussionPosted" | "findClientTurn" | "findTurn" | "resumeIdle" | "startEmpty">;
+  readonly history: Pick<ChatHistory, "completedDraftTurn" | "discussionPosted" | "findClientTurn" | "findTurn" | "projectThreads" | "resumeIdle" | "startEmpty">;
   readonly projects: Pick<CodexProjects, "requireFolder">;
   readonly draftSaves: ReadonlyMap<string, Promise<AshtrayChat>>;
   readonly completeDraft: DraftSaves["complete"];

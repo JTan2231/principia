@@ -65,6 +65,7 @@ const labels = {
   preparingImages: "Preparing images…",
   principia: "Principia",
   projectFolder: "Project folder ",
+  projectInstructions: "Project instructions",
   projects: "Projects",
   references: "References",
   regenerateJobReport: "Regenerate report",

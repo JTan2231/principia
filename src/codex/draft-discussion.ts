@@ -1,4 +1,6 @@
+/* oxlint-disable import/max-dependencies -- Discussion forks need the project, thread, and existing Ashtray contracts. */
 import type { DraftDiscussion, ProjectFolder } from "#src/shared/rpc";
+import type { FreshChat, ProjectInstructions } from "./service-types";
 import { JSON_INDENT, draftFields } from "./ashtray-schema";
 import { PREVIEW_LENGTH, summarize } from "./transcript";
 import { checkProjectPath, verifyProjectCwd } from "./projects";
@@ -6,9 +8,9 @@ import type { AshtrayDraft } from "#src/shared/ashtray";
 import type { CodexTransport } from "./transport";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { DiscussionQuestion } from "./transcript";
-import type { FreshChat } from "./service-types";
 import { hasText } from "#src/shared/text";
 import { nullable } from "./protocol-fields";
+import { projectInstructionOverrides } from "./project-instructions";
 
 const discussionThreadSource = "principia-ashtray-discussion";
 const discussionInstructions =
@@ -65,16 +67,18 @@ const discussionSeed = (
 
 const forkDiscussion = async (
   transport: Readonly<Pick<CodexTransport, "request">>,
-  { folder, fork, model }: DeepReadonly<{ folder?: ProjectFolder; fork: DiscussionFork; model?: string }>,
+  { folder, fork, instructions, model }: DeepReadonly<{
+    folder?: ProjectFolder; fork: DiscussionFork; instructions: ProjectInstructions | null; model?: string;
+  }>,
 ): Promise<FreshChat> => {
   await checkProjectPath(fork.cwd);
   if (folder) {
     verifyProjectCwd(fork.cwd, folder);
   }
-  const { approvalPolicy, cwd, sandbox, thread } = await transport.request("thread/fork", {
+  const { approvalPolicy, cwd, model: effectiveModel, reasoningEffort, sandbox, thread } = await transport.request("thread/fork", {
     approvalPolicy: "never",
     cwd: fork.cwd,
-    developerInstructions: discussionInstructions,
+    ...projectInstructionOverrides(Boolean(folder), instructions, discussionInstructions),
     ephemeral: false,
     excludeTurns: true,
     lastTurnId: fork.turnId,
@@ -91,7 +95,7 @@ const forkDiscussion = async (
     }
     throw new Error("Codex could not start a read-only discussion in the draft’s working directory.");
   }
-  return { chat: summarize(thread), cwd };
+  return { chat: { ...summarize(thread), model: effectiveModel, reasoningEffort }, cwd };
 };
 
 export {

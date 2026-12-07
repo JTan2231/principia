@@ -10,11 +10,13 @@ import { desktopRpc } from "./desktop-rpc";
 import { desktopTelete } from "./desktop-telete";
 import { newChatDefaults } from "./new-chat-defaults";
 import nodePath from "node:path";
+import { projectInstructions } from "./project-instructions";
 
 const page = "views://main/index.html";
 const images = new ChatImages(nodePath.join(Utils.paths.userData, "codex"));
 const defaults = newChatDefaults(Utils.paths.userData);
 const guidelines = ashtrayGuidelines(Utils.paths.userData);
+const instructions = projectInstructions(Utils.paths.userData);
 const session: { startup?: Promise<AppState>; service?: CodexService } = {};
 let closing = false;
 let canQuit = false;
@@ -65,7 +67,7 @@ connection.activity = activity;
 const startup = {
   binaryDirectory: nodePath.resolve(VIEWS_FOLDER, "../codex"),
   dataDirectory: Utils.paths.userData,
-  host: { guidelines, images, isClosing: (): boolean => closing },
+  host: { guidelines, images, instructions, isClosing: (): boolean => closing },
   managedCi,
   openSignInUrl: (url: string): void => {
     if (!Utils.openExternal(url)) {
@@ -116,6 +118,7 @@ const rpc = desktopRpc({
   guidelines,
   images,
   initService,
+  instructions,
   isClosing: () => closing,
   managedCi,
   state: () => state,
@@ -167,7 +170,7 @@ Electrobun.events.on("before-quit", (event: ReturnType<typeof Electrobun.events.
       await session.service?.close();
       await reportsClosed;
     } finally {
-      await Promise.allSettled([defaults.flush(), guidelines.flush(), images.close(), activity.flushDismissals()]);
+      await Promise.allSettled([defaults.flush(), guidelines.flush(), instructions.flush(), images.close(), activity.flushDismissals()]);
       canQuit = true;
       Utils.quit();
     }

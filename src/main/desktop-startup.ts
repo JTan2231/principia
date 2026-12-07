@@ -12,7 +12,7 @@ import { verifyCodexPackage } from "./pin";
 interface Startup {
   readonly binaryDirectory: string;
   readonly dataDirectory: string;
-  readonly host: Pick<RpcHost, "guidelines" | "images" | "isClosing">;
+  readonly host: Pick<RpcHost, "guidelines" | "images" | "instructions" | "isClosing">;
   readonly managedCi: NonNullable<ConstructorParameters<typeof CodexService>[0]["managedCi"]>;
   readonly openSignInUrl: (url: string) => void;
   readonly publish: (event: DeepReadonly<AppEvent>) => void;
@@ -44,6 +44,7 @@ const connectService = async (startup: Startup): Promise<CodexService | undefine
           managedCi: startup.managedCi,
           openSignInUrl: startup.openSignInUrl,
           readAshtrayGuidelines: startup.host.guidelines.read,
+          readProjectInstructions: startup.host.instructions.read,
         },
         startup.publish,
       );

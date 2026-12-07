@@ -11,7 +11,7 @@ const paneId = "workspace-sidebar";
 
 const ChatSidebar = ({
   connection, navigation, feeds, ciAttention, busy, anyGenerating, statusText, accountAction, addProjectFolder, deleteChat, openGuidelines,
-  openTelete,
+  openProjectInstructions, openTelete,
 }: SidebarProps): React.ReactNode => {
   const { ready } = connection;
   const { newChat, sidebarOpen, setSidebarOpen, showSurface, surface } = navigation;
@@ -36,7 +36,7 @@ const ChatSidebar = ({
 
       <HistoryList navigation={navigation} feeds={feeds} ciAttention={ciAttention}
         busy={busy} ready={ready} addProjectFolder={addProjectFolder} deleteChat={deleteChat} openTelete={openTelete}
-        collapsedProjects={collapsedProjects} toggleProject={toggleProject} />
+        collapsedProjects={collapsedProjects} toggleProject={toggleProject} openProjectInstructions={openProjectInstructions} />
 
       <SidebarFooter connection={connection} openGuidelines={openGuidelines} busy={busy} anyGenerating={anyGenerating} statusText={statusText} accountAction={accountAction} />
     </>}

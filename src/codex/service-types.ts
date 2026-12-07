@@ -6,6 +6,7 @@ import type { DeepReadonly } from "#src/shared/readonly";
 import type { DraftDiscussionStorage } from "./draft-discussion";
 import type { IncomingMessage } from "./transport";
 import type { LiveTranscript } from "./transcript";
+import type { ProjectInstructions } from "#src/shared/project-instructions";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
 
 interface CodexServiceOptions {
@@ -22,6 +23,7 @@ interface CodexServiceOptions {
   readonly ashtray?: AshtrayStorage;
   readonly draftDiscussions?: DraftDiscussionStorage;
   readonly readAshtrayGuidelines?: () => Promise<string | null>;
+  readonly readProjectInstructions?: (projectId: string) => Promise<ProjectInstructions | null>;
   readonly managedCi?: {
     readonly begin: (
       request: DeepReadonly<{ threadId: string; clientId: string; cwd: string; scope: ManagedCiScope }>,
@@ -58,3 +60,5 @@ export {
   type ServerRequest,
   type Submission,
 };
+
+export type { ProjectInstructions } from "#src/shared/project-instructions";

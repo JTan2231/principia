@@ -1,14 +1,17 @@
+/* oxlint-disable import/max-dependencies -- Revisions use the existing Codex and Ashtray request contracts. */
 import type { AppRequests, AppState, AshtrayChat } from "#src/shared/rpc";
 import type { AshtrayConnectionComment, AshtrayDraft } from "#src/shared/ashtray";
+import type { CodexServiceOptions, ProjectInstructions } from "./service-types";
 import { ashtrayDeveloperInstructions, ashtrayOutputSchema, originalRequest } from "./ashtray";
-import type { CodexServiceOptions } from "./service-types";
+import { instructionMode, projectInstructionOverrides, projectTurnInstructions } from "./project-instructions";
+import { nullable, optional } from "./protocol-fields";
 import type { CodexTransport } from "./transport";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { ImageInput } from "./ashtray";
+import type { Methods } from "./rpc-methods";
 import type { Thread } from "./generated/v2/Thread";
 import type { Turn } from "./generated/v2/Turn";
 import { hasText } from "#src/shared/text";
-import { optional } from "./protocol-fields";
 
 const LAST_ITEM = -1;
 const revisionThreadSource = "principia-ashtray-revision";
@@ -17,6 +20,7 @@ interface ForkContext {
   readonly cwd: string;
   readonly guidelines: string | null | undefined;
   readonly lastTurnId: string;
+  readonly instructions: Readonly<ProjectInstructions> | null;
   readonly imageInputs: DeepReadonly<readonly ImageInput[]>;
 }
 const JSON_INDENT = 2;
@@ -26,6 +30,7 @@ interface RevisionOptions {
   readonly images: Pick<CodexServiceOptions["images"], "projector">;
   readonly ashtray?: CodexServiceOptions["ashtray"];
   readonly readAshtrayGuidelines?: () => Promise<string | null>;
+  readonly readProjectInstructions?: CodexServiceOptions["readProjectInstructions"];
   readonly findTurn: (threadId: string, clientId: string) => Promise<Turn | undefined>;
   readonly checkCwd: (source: Thread) => Promise<string>;
   readonly publish: (revisions: DeepReadonly<AppState["ashtrayRevisions"]>) => void;
@@ -108,16 +113,25 @@ class RevisionForks {
     if (turn.items.some((item) => item.type === "contextCompaction")) {
       ({ imageInputs } = originalRequest(turn, sourceClientId, thread.cwd));
     }
-    return { cwd: await this.options.checkCwd(thread), guidelines, imageInputs, lastTurnId: turn.id, source: thread };
+    const [cwd, instructions] = await Promise.all([
+      this.options.checkCwd(thread), this.projectInstructions(thread.projectId),
+    ]);
+    return { cwd, guidelines, imageInputs, instructions, lastTurnId: turn.id, source: thread };
+  }
+  private async projectInstructions(projectId: string | null): Promise<ProjectInstructions | null> {
+    if (hasText(projectId)) {
+      return nullable(await this.options.readProjectInstructions?.(projectId));
+    }
+    return nullable();
   }
   public async fork(
     threadId: string,
-    { source, cwd, lastTurnId }: ForkContext,
-  ): Promise<{ thread: Thread; cwd: string }> {
+    { source, cwd, instructions, lastTurnId }: ForkContext,
+  ): Promise<Methods["thread/fork"][1]> {
     return this.options.transport.request("thread/fork", {
       approvalPolicy: "never",
       cwd,
-      developerInstructions: ashtrayDeveloperInstructions,
+      ...projectInstructionOverrides(hasText(source.projectId), instructions, ashtrayDeveloperInstructions),
       ephemeral: false,
       excludeTurns: true,
       lastTurnId,
@@ -128,8 +142,8 @@ class RevisionForks {
     });
   }
   public async start(
-    target: Readonly<{ forkId: string; clientId: string }>,
-    { source, guidelines, imageInputs }: ForkContext,
+    target: Readonly<{ forkId: string; clientId: string; model: string; reasoningEffort: string | null }>,
+    { source, guidelines, imageInputs, instructions }: ForkContext,
     { draft, comments }: RevisionSource,
   ): Promise<Turn> {
     const prompt = [
@@ -141,12 +155,18 @@ class RevisionForks {
       "## Connection comments",
       JSON.stringify(comments, optional(), JSON_INDENT),
     ].join("\n\n");
+    const turnInstructions = instructions && projectTurnInstructions(instructions, ashtrayDeveloperInstructions);
+    let mode: Pick<Methods["turn/start"][0], "model" | "effort" | "collaborationMode"> = {
+      effort: optional(source.reasoningEffort), model: optional(source.model),
+    };
+    if (hasText(turnInstructions)) {
+      mode = { collaborationMode: instructionMode(target.model, source.reasoningEffort ?? target.reasoningEffort, turnInstructions) };
+    }
     const { turn } = await this.options.transport.request("turn/start", {
       approvalPolicy: "never",
       clientUserMessageId: target.clientId,
-      effort: optional(source.reasoningEffort),
+      ...mode,
       input: [{ text: prompt, text_elements: [], type: "text" }, ...imageInputs],
-      model: optional(source.model),
       outputSchema: ashtrayOutputSchema(guidelines),
       sandboxPolicy: { networkAccess: false, type: "readOnly" },
       summary: "auto",

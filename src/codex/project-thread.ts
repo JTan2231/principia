@@ -1,0 +1,125 @@
+import type { CodexServiceOptions, ProjectInstructions } from "./service-types";
+import { nullable, optional } from "./protocol-fields";
+import type { CodexTransport } from "./transport";
+import type { Methods } from "./rpc-methods";
+import { hasText } from "#src/shared/text";
+import { projectInstructionOverrides } from "./project-instructions";
+
+type Transport = Readonly<Pick<CodexTransport, "request">>;
+type ResumeParams = Readonly<Methods["thread/resume"][0]>;
+type Resumed = Methods["thread/resume"][1];
+const UNLOAD_WAIT_MS = 5000;
+const UNLOAD_POLL_MS = 50;
+
+/* oxlint-disable eslint/no-await-in-loop -- Wait for each Codex unload check or resume attempt before trying again. */
+const resetProjectThread = async (transport: Transport, threadId: string, empty: boolean): Promise<void> => {
+  // The pinned server persists a fresh paginated thread when a read includes its turns.
+  const { thread } = await transport.request("thread/read", { includeTurns: empty, threadId });
+  if (thread.status.type === "active") {
+    throw new Error("This chat already has an active turn.");
+  }
+  const deadline = Date.now() + UNLOAD_WAIT_MS;
+  do {
+    const { status } = await transport.request("thread/unsubscribe", { threadId });
+    if (status === "notLoaded") {
+      return;
+    }
+    await Bun.sleep(UNLOAD_POLL_MS);
+  } while (Date.now() < deadline);
+  throw new Error("Codex could not reload this chat's project instructions. Try sending the message again.");
+};
+
+const resumeProjectThread = async (
+  transport: Transport,
+  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The pinned request type contains recursive JSON.
+  params: ResumeParams,
+): Promise<Resumed> => {
+  const deadline = Date.now() + UNLOAD_WAIT_MS;
+  const closingMessages = new Set([
+    `thread ${params.threadId} is closing; retry thread/resume after the thread is closed`,
+    `thread ${params.threadId} is closing; retry after the thread is closed`,
+  ]);
+  for (;;) {
+    try {
+      return await transport.request("thread/resume", params);
+    } catch (error) {
+      // The load guard can remain set briefly after unsubscribe reports "notLoaded".
+      if (!(error instanceof Error) || !closingMessages.has(error.message) ||
+        Date.now() >= deadline) {
+        throw error;
+      }
+      await Bun.sleep(UNLOAD_POLL_MS);
+    }
+  }
+};
+
+/* oxlint-enable eslint/no-await-in-loop */
+
+class ProjectThreads {
+  private readonly applied = new Map<string, ProjectInstructions["mode"] | "default">();
+  private readonly transport: Transport;
+  private readonly read: CodexServiceOptions["readProjectInstructions"];
+
+  public constructor(transport: Transport, read: CodexServiceOptions["readProjectInstructions"]) {
+    this.transport = transport;
+    this.read = read;
+  }
+
+  public async instructions(projectId?: string | null): Promise<ProjectInstructions | null> {
+    if (hasText(projectId)) {
+      return nullable(await this.read?.(projectId));
+    }
+    return nullable();
+  }
+
+  public remember(threadId: string, instructions: Readonly<ProjectInstructions> | null): void {
+    this.applied.set(threadId, instructions?.mode ?? "default");
+  }
+
+  public forget(threadId: string): void {
+    this.applied.delete(threadId);
+  }
+
+  public clear(): void {
+    this.applied.clear();
+  }
+
+  public requiresReload(threadId: string, instructions: Readonly<ProjectInstructions> | null): boolean {
+    const applied = this.applied.get(threadId);
+    if (instructions) {
+      return applied !== instructions.mode;
+    }
+    return applied === "override" || applied === "checkout";
+  }
+
+  public async resume(threadId: string, {
+    cwd, fresh, instructions, linked, workflow,
+  }: Readonly<{
+    cwd?: string;
+    fresh?: Readonly<{ model: string | null; reasoningEffort: string | null }>;
+    instructions: Readonly<ProjectInstructions> | null;
+    linked: boolean;
+    workflow?: string;
+  }>): Promise<Resumed> {
+    const project = projectInstructionOverrides(linked, instructions, workflow);
+    const params: ResumeParams = {
+      approvalPolicy: "never",
+      cwd,
+      excludeTurns: true,
+      sandbox: "read-only",
+      threadId,
+      ...project,
+    };
+    if (!this.requiresReload(threadId, instructions)) {
+      return this.transport.request("thread/resume", params);
+    }
+    await resetProjectThread(this.transport, threadId, Boolean(fresh));
+    return resumeProjectThread(this.transport, {
+      ...params,
+      ...(fresh && { model: optional(fresh.model) }),
+      ...(hasText(fresh?.reasoningEffort) && { config: { ...project.config, model_reasoning_effort: fresh.reasoningEffort } }),
+    });
+  }
+}
+
+export { ProjectThreads };

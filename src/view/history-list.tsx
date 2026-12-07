@@ -12,7 +12,7 @@ const emptyHistoryMessage = (historyType: string, cursor?: string | null): strin
 };
 
 const HistoryList = ({ navigation, feeds, ciAttention, ready, busy, addProjectFolder, deleteChat, openTelete,
-  collapsedProjects, toggleProject }: HistoryProps): React.ReactNode => {
+  collapsedProjects, toggleProject, openProjectInstructions }: HistoryProps): React.ReactNode => {
   const { history, historyCursor, historyType, hasVisibleChats, listedChats, otherChats } = feeds;
   const loadMore = React.useCallback(() => { if (hasText(historyCursor)) { void history.load(historyCursor); } }, [history, historyCursor]);
 
@@ -27,7 +27,7 @@ const HistoryList = ({ navigation, feeds, ciAttention, ready, busy, addProjectFo
   return <div className="history-list" aria-busy={history.busy}>
     <ProjectHistory navigation={navigation} feeds={feeds} ciAttention={ciAttention}
       ready={ready} busy={busy} addProjectFolder={addProjectFolder} deleteChat={deleteChat} openTelete={openTelete}
-      collapsedProjects={collapsedProjects} toggleProject={toggleProject} />
+      collapsedProjects={collapsedProjects} toggleProject={toggleProject} openProjectInstructions={openProjectInstructions} />
     <ChatLinks items={otherChats} navigation={navigation} ciAttention={ciAttention}
       listedChats={listedChats} deleteChat={deleteChat} deleteDisabled={!ready || busy} />
     {history.busy && !hasVisibleChats && <output className="sidebar-note loading-chats">{labels.loadingChats}</output>}

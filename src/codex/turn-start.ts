@@ -1,4 +1,3 @@
-import { ashtrayImplementationInstructions, ashtrayManagedImplementationInstructions } from "./ashtray";
 import type { CollaborationMode } from "./generated/CollaborationMode";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { DiscussionRecord } from "./draft-discussion";
@@ -20,18 +19,6 @@ interface Dispatch {
   readonly outputSchema?: OutputSchema;
   readonly discussion?: DiscussionRecord;
 }
-
-const implementationMode = (model: string | null | undefined, effort: string | null, managed: boolean): CollaborationMode => {
-  if (!hasText(model)) {
-    throw new Error("Codex could not determine the draft's model.");
-  }
-  let developerInstructions = ashtrayImplementationInstructions;
-  if (managed) {
-    developerInstructions = ashtrayManagedImplementationInstructions;
-  }
-  // Resume leaves historical developer instructions in the conversation.
-  return { mode: "default", settings: { developer_instructions: developerInstructions, model, reasoning_effort: effort } };
-};
 
 const sandboxPolicyFor = (permissions: PermissionMode, cwd: string): SandboxPolicy => {
   if (permissions === "full-access") {
@@ -93,4 +80,4 @@ const startParams = (
 
 type StartedTurn = Methods["turn/start"][1];
 
-export { type Dispatch, type StartedTurn, implementationMode, startParams };
+export { type Dispatch, type StartedTurn, startParams };

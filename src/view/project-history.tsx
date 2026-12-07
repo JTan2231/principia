@@ -13,6 +13,7 @@ const ProjectHistory = ({
   busy,
   addProjectFolder,
   deleteChat,
+  openProjectInstructions,
   openTelete,
   collapsedProjects,
   toggleProject,
@@ -32,6 +33,7 @@ const ProjectHistory = ({
       deleteChat={deleteChat}
       deleteDisabled={!ready || busy}
       toggleProject={toggleProject}
+      openProjectInstructions={openProjectInstructions}
       openTelete={openTelete}
       collapsedProjects={collapsedProjects}
     />
