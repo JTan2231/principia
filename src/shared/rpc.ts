@@ -1,7 +1,7 @@
 import type { AshtrayCellComment, AshtrayDraft } from "./ashtray";
 import type { ManagedCiAction, ManagedCiOptions, ManagedCiScope, ManagedCiSummary } from "./managed-ci";
+import type { TeleteAttentionDismissal, TeleteDashboardSnapshot, TeleteDashboardUpdate } from "./telete-dashboard";
 import type { TeleteConfigDocument, TeleteConfigFile, TeleteConfigSaveResult, TeleteDryRun } from "./telete-configuration";
-import type { TeleteDashboardSnapshot, TeleteDashboardUpdate } from "./telete-dashboard";
 import type { DeepReadonly } from "./readonly";
 import type { RPCSchema } from "electrobun/view";
 
@@ -184,6 +184,7 @@ interface AppRequests {
   listManagedCi: Request<undefined, ManagedCiSummary[]>;
   openTeleteActivity: Request<{ subscriptionId: string; }, TeleteDashboardSnapshot>;
   closeTeleteActivity: Request<{ subscriptionId: string; }, void>;
+  dismissTeleteAttention: Request<TeleteAttentionDismissal, void>;
   listTeleteConfigs: Request<{ projectId: string; }, TeleteConfigFile[]>;
   loadTeleteConfig: Request<{ projectId: string; path: string; }, TeleteConfigDocument>;
   saveTeleteConfig: Request<TeleteConfigDocument & { projectId: string; }, TeleteConfigSaveResult>;

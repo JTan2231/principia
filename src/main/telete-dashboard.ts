@@ -1,10 +1,13 @@
 // oxlint-disable eslint/max-lines -- Keep subscription, refresh, and cache reconciliation in the activity controller.
 import { ActivityCache, linkedQueue } from "./telete-activity-cache";
 import type { ActivityOrigins, ActivitySeeds } from "./managed-dashboard";
+import type {
+  ActivityQueue, ActivityStatus, ActivityTiming, TeleteAttentionDismissal, TeleteDashboardSnapshot, TeleteDashboardUpdate,
+} from "#src/shared/telete-dashboard";
 import type { ActivityRecord, QueueRead } from "./telete-activity-record";
 import { ActivitySeedCatalog, observeSeedGroups } from "./telete-activity-seeds";
-import type { ActivityStatus, ActivityTiming, TeleteDashboardSnapshot, TeleteDashboardUpdate } from "#src/shared/telete-dashboard";
 import { observeActivity, prepareActivityAnchor } from "./telete-activity-command";
+import { ActivityDismissals } from "./telete-attention-dismissals";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { SeedGroup } from "./telete-activity-seeds";
 import { isDefined } from "#src/shared/optional";
@@ -52,6 +55,7 @@ class TeleteDashboard {
   private readonly options: DashboardOptions;
   private readonly subscribers = new Set<string>();
   private readonly cache = new ActivityCache();
+  private readonly dismissals: ActivityDismissals;
   private readonly queueErrors = new Set<string>();
   private readonly seeds = new ActivitySeedCatalog();
   private origins: ActivityOrigins = new Map();
@@ -64,18 +68,43 @@ class TeleteDashboard {
 
   public constructor(options: DashboardOptions) {
     this.options = options;
+    this.dismissals = new ActivityDismissals(options.dataDirectory);
   }
 
-  public open(id: string): TeleteDashboardSnapshot {
+  public async open(id: string): Promise<TeleteDashboardSnapshot> {
     this.subscribers.add(id);
-    if (!this.session) {
+    await this.dismissals.load().catch(() => {
+      // Observation remains available. A failed load is reported if a user tries to dismiss a row.
+    });
+    if (this.subscribers.has(id) && !this.session) {
       const session: ActivitySession = { controller: new AbortController(), discoveringSeeds: false, readingSeeds: false, seedsDirty: false };
       this.session = session;
       void this.account(session);
       this.seedsChanged();
       this.linksChanged();
     }
-    return { queues: [...this.cache.queues.values()].map((queue) => linkedQueue(queue, this.origins)), sequence: this.sequence, status: this.status };
+    return { queues: [...this.cache.queues.values()].map((queue) => this.visibleQueue(queue)), sequence: this.sequence, status: this.status };
+  }
+
+  public async dismissAttention(dismissal: DeepReadonly<TeleteAttentionDismissal>): Promise<void> {
+    const { jobId, kind, stateRoot } = dismissal;
+    const matches = (queue: DeepReadonly<ActivityQueue>): boolean => queue.stateRoot === stateRoot &&
+      queue.data?.attention.some((action) => action.jobId === jobId && action.kind === kind) === true;
+    if (!this.dismissals.has(stateRoot, dismissal) && ![...this.cache.queues.values()].some((queue) => matches(queue))) {
+      throw new Error("This Telete action no longer needs attention.");
+    }
+    await this.dismissals.save(dismissal);
+    if (this.session) {
+      for (const queue of this.cache.queues.values()) {
+        if (matches(queue)) {
+          this.emit({ queue });
+        }
+      }
+    }
+  }
+
+  public async flushDismissals(): Promise<void> {
+    return this.dismissals.flush();
   }
 
   public unsubscribe(id: string): void {
@@ -113,7 +142,7 @@ class TeleteDashboard {
     this.origins = origins;
     for (const queue of this.cache.queues.values()) {
       if (isDefined(queue.commonDir) && (old.has(queue.commonDir) || origins.has(queue.commonDir))) {
-        this.emit({ queue: linkedQueue(queue, origins) });
+        this.emit({ queue });
       }
     }
   }
@@ -151,9 +180,18 @@ class TeleteDashboard {
     }
   }
 
+  private visibleQueue(queue: DeepReadonly<ActivityQueue>): DeepReadonly<ActivityQueue> {
+    const linked = linkedQueue(queue, this.origins);
+    if (!linked.data) {
+      return linked;
+    }
+    const attention = linked.data.attention.filter((action) => !this.dismissals.has(linked.stateRoot, action));
+    return { ...linked, data: { ...linked.data, attention } };
+  }
+
   private emit(update: DeepReadonly<Omit<TeleteDashboardUpdate, "sequence">>): void {
     this.sequence += sequenceStep;
-    this.options.publish({ ...update, sequence: this.sequence });
+    this.options.publish({ ...update, queue: update.queue && this.visibleQueue(update.queue), sequence: this.sequence });
   }
 
   private publishStatus(): void {
@@ -185,7 +223,7 @@ class TeleteDashboard {
       }
     }
     if (removed || queue) {
-      this.emit({ queue: queue && linkedQueue(queue, this.origins), removed });
+      this.emit({ queue, removed });
     }
     return id;
   }

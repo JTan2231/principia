@@ -18,6 +18,17 @@
 
 Select **Chat** to return to the last chat or composer.
 
+## Dismiss an action
+
+1. Select **Telete** in the sidebar.
+2. Select **Dismiss** on the action in **Needs attention**.
+3. Read the error and select **Dismiss** again if the save fails.
+
+Principia saves the dismissal in its local profile. It keeps the action
+hidden across refreshes and app restarts. If Telete reports a different
+action for the same job, Principia shows it in **Needs attention**. Telete
+keeps the job and its records.
+
 ## Find older queues
 
 Telete reports queues from its local account catalog and shared scheduler

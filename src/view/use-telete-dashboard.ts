@@ -1,5 +1,5 @@
-import type { TeleteDashboardSnapshot, TeleteDashboardUpdate } from "#src/shared/telete-dashboard";
-import { useEffect, useState } from "react";
+import type { TeleteAttentionDismissal, TeleteDashboardSnapshot, TeleteDashboardUpdate } from "#src/shared/telete-dashboard";
+import { useCallback, useEffect, useState } from "react";
 import type { AppBridge } from "#src/shared/rpc";
 import type { DeepReadonly } from "#src/shared/readonly";
 import { messageFor } from "./feed";
@@ -75,10 +75,20 @@ const subscribe = (bridge: AppBridge, onResult: (result: DashboardResult) => voi
   };
 };
 
-const useTeleteDashboard = (bridge: AppBridge): DashboardResult => {
+const useTeleteDashboard = (bridge: AppBridge): DashboardResult & Pick<AppBridge, "dismissTeleteAttention"> => {
   const [result, setResult] = useState<DashboardResult>(() => ({ snapshot: snapshots.get(bridge) }));
   useEffect(() => subscribe(bridge, setResult), [bridge]);
-  return result;
+  const dismissTeleteAttention = useCallback(async (target: Readonly<TeleteAttentionDismissal>): Promise<void> => {
+    await bridge.dismissTeleteAttention(target);
+    const { jobId, kind, stateRoot } = target;
+    // The view can close its subscription while the dismissal saves.
+    const cached = snapshots.get(bridge);
+    if (cached?.queues.some(queue => queue.stateRoot === stateRoot &&
+      queue.data?.attention.some(action => action.jobId === jobId && action.kind === kind) === true) === true) {
+      snapshots.delete(bridge);
+    }
+  }, [bridge]);
+  return { ...result, dismissTeleteAttention };
 };
 
 export { useTeleteDashboard };

@@ -9,7 +9,7 @@ import type { ashtrayGuidelines } from "./ashtray-guidelines";
 import type { newChatDefaults } from "./new-chat-defaults";
 
 interface RpcHost {
-  readonly activity: Readonly<Pick<TeleteDashboard, "open" | "unsubscribe" | "seedsChanged">>;
+  readonly activity: Readonly<Pick<TeleteDashboard, "open" | "unsubscribe" | "seedsChanged" | "dismissAttention">>;
   readonly images: Readonly<ChatImages>;
   readonly editor: Readonly<Pick<TeleteEditor, "requests">>;
   readonly codex: () => CodexService;

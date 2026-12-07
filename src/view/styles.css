@@ -345,6 +345,7 @@ p, h1, h2 { margin: 0; }
 .telete-job-identity, .telete-job-status { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .telete-job-identity > span { color: var(--muted); font-size: 12px; }
 .telete-job-stale { color: var(--danger); font-size: 12px; }
+.telete-job-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .telete-job-link {
   display: flex;
   align-items: center;
@@ -357,7 +358,8 @@ p, h1, h2 { margin: 0; }
   font: inherit;
   font-weight: 650;
 }
-.telete-job-link:hover { text-decoration: underline; }
+.telete-job-link:enabled:hover { text-decoration: underline; }
+.telete-job-link:disabled { color: var(--quiet); }
 .telete-release-members { display: grid; gap: 4px; padding-inline-start: 16px; margin: 4px 0; color: var(--muted); font-size: 12px; }
 .telete-shared-slot, .telete-observation-details {
   display: grid;

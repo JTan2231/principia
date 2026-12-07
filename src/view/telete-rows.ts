@@ -1,4 +1,4 @@
-import type { ActivityAction, ActivityJob, ActivityReason, ActivityRelease } from "#src/shared/telete-dashboard";
+import type { ActivityAction, ActivityJob, ActivityReason, ActivityRelease, TeleteAttentionDismissal } from "#src/shared/telete-dashboard";
 import type { DeepReadonly } from "#src/shared/readonly";
 import { hasText } from "#src/shared/text";
 import { jobPhase } from "./ci-run-status";
@@ -11,6 +11,7 @@ interface TeleteRowData {
   readonly updatedAt?: number;
   readonly notes?: readonly string[];
   readonly members?: readonly string[];
+  readonly dismissal?: Readonly<TeleteAttentionDismissal>;
 }
 
 const actionLabels = new Map([
@@ -42,7 +43,8 @@ const displayReason = ({ kind, jobId, phase, stateRoot }: DeepReadonly<ActivityR
   [reasonLabels.get(kind) ?? phaseLabel(kind), jobId, hasText(phase) && phaseLabel(phase), stateRoot].filter(Boolean).join(" · ");
 const actionLabel = ({ kind }: DeepReadonly<ActivityAction>): string => actionLabels.get(kind) ?? phaseLabel(kind);
 
-const actionRow = (action: DeepReadonly<ActivityAction>): TeleteRowData => ({
+const actionRow = (action: DeepReadonly<ActivityAction>, stateRoot: string): TeleteRowData => ({
+  dismissal: { jobId: action.jobId, kind: action.kind, stateRoot },
   id: `${action.kind}/${action.jobId}`, status: actionLabel(action), threadId: action.threadId, title: action.jobId,
 });
 

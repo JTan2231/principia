@@ -37,6 +37,7 @@ class CodexService implements Omit<
   | "listTeleteConfigs"
   | "openTeleteActivity"
   | "closeTeleteActivity"
+  | "dismissTeleteAttention"
   | "loadTeleteConfig"
   | "saveTeleteConfig"
   | "startTeleteDryRun"

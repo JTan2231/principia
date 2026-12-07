@@ -165,7 +165,7 @@ Electrobun.events.on("before-quit", (event: ReturnType<typeof Electrobun.events.
       await editor.close();
       await session.service?.close();
     } finally {
-      await Promise.allSettled([defaults.flush(), guidelines.flush(), images.close()]);
+      await Promise.allSettled([defaults.flush(), guidelines.flush(), images.close(), activity.flushDismissals()]);
       canQuit = true;
       Utils.quit();
     }

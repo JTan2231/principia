@@ -4,6 +4,12 @@ interface ActivityAction {
   threadId?: string;
 }
 
+interface TeleteAttentionDismissal {
+  stateRoot: string;
+  jobId: string;
+  kind: string;
+}
+
 interface ActivityReason {
   kind: string;
   jobId?: string;
@@ -85,5 +91,5 @@ interface TeleteDashboardUpdate {
 
 export type {
   ActivityAction, ActivityJob, ActivityQueue, ActivityQueueData, ActivityReason, ActivityRelease, ActivitySlot,
-  ActivityStatus, ActivityTiming, TeleteDashboardSnapshot, TeleteDashboardUpdate,
+  ActivityStatus, ActivityTiming, TeleteAttentionDismissal, TeleteDashboardSnapshot, TeleteDashboardUpdate,
 };
