@@ -1,4 +1,4 @@
-import type { AshtrayCellComment, AshtrayDraft } from "./ashtray";
+import type { AshtrayConnectionComment, AshtrayDraft } from "./ashtray";
 import type { ManagedCiAction, ManagedCiOptions, ManagedCiScope, ManagedCiSummary } from "./managed-ci";
 import type { TeleteConfigDocument, TeleteConfigFile, TeleteConfigSaveResult, TeleteDryRun } from "./telete-configuration";
 import type { TeleteDashboardSnapshot, TeleteDashboardUpdate } from "./telete-dashboard";
@@ -200,7 +200,7 @@ interface AppRequests {
   reviseAshtrayDraft: Request<{
     threadId: string;
     draftName: string;
-    comments: readonly AshtrayCellComment[];
+    comments: readonly AshtrayConnectionComment[];
   }, void>;
   stopAshtrayRevision: Request<{ threadId: string; }, void>;
   retryAshtrayRevisionSave: Request<{ threadId: string; }, void>;

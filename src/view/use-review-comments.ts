@@ -1,20 +1,19 @@
-import type { AppState, AshtrayCellComment } from "./snapshots";
-import { ashtrayCellKey } from "#src/shared/ashtray";
+import type { AppState, AshtrayConnectionComment } from "./snapshots";
 import { hasText } from "#src/shared/text";
 import { useState } from "react";
 
-type Cells = Readonly<ReadonlyMap<string, AshtrayCellComment>>;
-interface CellComments { readonly draftName: string; readonly cells: Cells; }
-type AllComments = Readonly<ReadonlyMap<string, CellComments>>;
-const empty: Cells = new Map();
+type ConnectionComments = Readonly<ReadonlyMap<number, AshtrayConnectionComment>>;
+interface DraftComments { readonly draftName: string; readonly connections: ConnectionComments; }
+type AllComments = Readonly<ReadonlyMap<string, DraftComments>>;
+const empty: ConnectionComments = new Map();
 interface ReviewCommentsResult {
-  readonly cells: ReadonlyMap<string, AshtrayCellComment>;
+  readonly connections: ConnectionComments;
   readonly clearComments: (id: string) => void;
-  readonly onComment: (comment: AshtrayCellComment) => void;
+  readonly onComment: (comment: AshtrayConnectionComment) => void;
 }
 
-const activeCells = (stored: CellComments | undefined, draftName?: string): Cells => {
-  if (stored && stored.draftName === draftName) { return stored.cells; }
+const activeComments = (stored: DraftComments | undefined, draftName?: string): ConnectionComments => {
+  if (stored && stored.draftName === draftName) { return stored.connections; }
   return empty;
 };
 const clearCompleted = (previous: AllComments, revisions: AppState["ashtrayRevisions"]): AllComments => {
@@ -25,13 +24,6 @@ const clearCompleted = (previous: AllComments, revisions: AppState["ashtrayRevis
   }
   if (next.size === previous.size) { return previous; }
   return next;
-};
-const updatedCells = (cells: Cells, comment: AshtrayCellComment): Cells => {
-  const entries = new Map(cells);
-  const key = ashtrayCellKey(comment);
-  if (comment.text) { entries.set(key, comment); }
-  else { entries.delete(key); }
-  return entries;
 };
 const useReviewComments = (revisions: AppState["ashtrayRevisions"], threadId?: string, draftName?: string): ReviewCommentsResult => {
   const [comments, setComments] = useState<AllComments>(() => new Map());
@@ -45,16 +37,18 @@ const useReviewComments = (revisions: AppState["ashtrayRevisions"], threadId?: s
       return next;
     });
   };
-  const onComment = (comment: AshtrayCellComment): void => {
+  const onComment = (comment: AshtrayConnectionComment): void => {
     if (!hasText(threadId) || !hasText(draftName)) { return; }
     setComments(previous => {
-      const entries = updatedCells(activeCells(previous.get(threadId), draftName), comment);
+      const connections = new Map(activeComments(previous.get(threadId), draftName));
+      if (comment.text) { connections.set(comment.connectionId, comment); }
+      else { connections.delete(comment.connectionId); }
       const next = new Map(previous);
-      if (entries.size > 0) { next.set(threadId, { cells: entries, draftName }); }
+      if (connections.size > 0) { next.set(threadId, { connections, draftName }); }
       else { next.delete(threadId); }
       return next;
     });
   };
-  return { cells: activeCells(comments.get(threadId ?? ""), draftName), clearComments, onComment };
+  return { clearComments, connections: activeComments(comments.get(threadId ?? ""), draftName), onComment };
 };
 export { useReviewComments };

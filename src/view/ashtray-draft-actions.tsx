@@ -42,7 +42,7 @@ const AshtrayDraftActions = (actions: DraftActionProps): React.ReactNode => {
       onScopeChange={setScopeId} disabled={!canChooseAccess} />
     <ApprovalButtons actions={actions} scope={scope} />
     {permissions === "read-only" && <p id="ashtray-permissions-help">{labels.selectApprovalAccess}</p>}
-    {review.commentsTooLong && <p role="alert">{labels.cellCommentsLimit}</p>}
+    {review.commentsTooLong && <p role="alert">{labels.connectionCommentsLimit}</p>}
   </div>;
 };
 

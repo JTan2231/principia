@@ -1,5 +1,5 @@
 import type { AppRequests, AppState, AshtrayChat } from "#src/shared/rpc";
-import type { AshtrayCellComment, AshtrayDraft } from "#src/shared/ashtray";
+import type { AshtrayConnectionComment, AshtrayDraft } from "#src/shared/ashtray";
 import { ashtrayDeveloperInstructions, ashtrayOutputSchema, originalRequest } from "./ashtray";
 import type { CodexServiceOptions } from "./service-types";
 import type { CodexTransport } from "./transport";
@@ -7,7 +7,6 @@ import type { DeepReadonly } from "#src/shared/readonly";
 import type { ImageInput } from "./ashtray";
 import type { Thread } from "./generated/v2/Thread";
 import type { Turn } from "./generated/v2/Turn";
-import { ashtrayCellKey } from "#src/shared/ashtray";
 import { hasText } from "#src/shared/text";
 import { optional } from "./protocol-fields";
 
@@ -34,30 +33,28 @@ interface RevisionOptions {
 const checkedText = (text: string): string => {
   const trimmed = text.trim();
   if (!trimmed) {
-    throw new Error("Enter a comment for each selected cell.");
+    throw new Error("Enter a comment for each selected connection.");
   }
   return trimmed;
 };
 const revisionComments = (
   draft: DeepReadonly<AshtrayDraft>,
-  comments: DeepReadonly<readonly AshtrayCellComment[]>,
-): AshtrayCellComment[] => {
-  const cells = new Set<string>();
+  comments: DeepReadonly<readonly AshtrayConnectionComment[]>,
+): AshtrayConnectionComment[] => {
   if (comments.length === 0) {
-    throw new Error("Enter at least one cell comment.");
+    throw new Error("Enter at least one connection comment.");
   }
-  return comments.map(({ layer, kind, pair, text }) => {
-    const [first, second] = pair.toSorted();
-    if (!draft.layers.includes(layer) || !draft.systems.includes(first) || !draft.systems.includes(second)) {
-      throw new Error("A comment refers to a cell outside the current draft.");
+  const connections = new Set(draft.changes.map(({ id }) => id));
+  const commented = new Set<number>();
+  return comments.map(({ connectionId, text }) => {
+    if (!connections.has(connectionId)) {
+      throw new Error("A comment refers to a connection outside the current draft.");
     }
-    const key = ashtrayCellKey({ kind, layer, pair });
-    if (cells.has(key)) {
-      throw new Error("A draft cell has more than one comment.");
+    if (commented.has(connectionId)) {
+      throw new Error("A draft connection has more than one comment.");
     }
-    cells.add(key);
-    const trimmed = checkedText(text);
-    return { kind, layer, pair: [first, second], text: trimmed };
+    commented.add(connectionId);
+    return { connectionId, text: checkedText(text) };
   });
 };
 
@@ -65,7 +62,7 @@ interface RevisionSource {
   readonly threadId: string;
   readonly draft: DeepReadonly<AshtrayDraft>;
   readonly sourceClientId: string;
-  readonly comments: DeepReadonly<AshtrayCellComment[]>;
+  readonly comments: DeepReadonly<AshtrayConnectionComment[]>;
 }
 class RevisionForks {
   private readonly options: RevisionOptions;
@@ -92,9 +89,9 @@ class RevisionForks {
     if (ashtray.draft.name !== draftName) {
       throw new Error("The draft changed. Review the current draft before revising.");
     }
-    const cells = revisionComments(ashtray.draft, comments);
+    const checkedComments = revisionComments(ashtray.draft, comments);
     await this.eligibility(threadId, ashtray);
-    return { comments: cells, draft: ashtray.draft, sourceClientId: ashtray.clientId, threadId };
+    return { comments: checkedComments, draft: ashtray.draft, sourceClientId: ashtray.clientId, threadId };
   }
   public async context({ threadId, sourceClientId }: RevisionSource): Promise<ForkContext> {
     const [{ thread }, turn, guidelines] = await Promise.all([
@@ -134,11 +131,12 @@ class RevisionForks {
     { draft, comments }: RevisionSource,
   ): Promise<Turn> {
     const prompt = [
-      "Revise the Ashtray draft using the cell comments below.",
+      "Revise the Ashtray draft using the connection comments below.",
+      "Match each comment's connectionId to the id of a change in the current draft.",
       "Use the current draft as the baseline. Return the complete revised draft.",
       "## Current Ashtray draft",
       JSON.stringify(draft, optional(), JSON_INDENT),
-      "## Cell comments",
+      "## Connection comments",
       JSON.stringify(comments, optional(), JSON_INDENT),
     ].join("\n\n");
     const { turn } = await this.options.transport.request("turn/start", {
