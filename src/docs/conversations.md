@@ -61,6 +61,15 @@ Open a saved chat to read the activity that Codex kept with its turns. The
 latest Ashtray revision activity stays in its **Chat log** for the current
 app session.
 
+## Resize the navigation sidebar
+
+In a narrow window, select **Toggle sidebar** to open the sidebar.
+
+Drag the right edge of the sidebar. To use the keyboard, focus the divider
+and press **Left Arrow** or **Right Arrow**.
+
+Principia keeps your selected width for the current app session.
+
 ## Project folders
 
 1. Select **Add folder** under **Projects** in the sidebar. Choose an existing local folder.
