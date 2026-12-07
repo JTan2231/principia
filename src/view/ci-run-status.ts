@@ -29,17 +29,18 @@ const phaseLabels: Record<ManagedCiSummary["phase"], string> = {
 const jobPhase = (job: DeepReadonly<Pick<ManagedCiJob, "phase" | "releasePhase">>): string =>
   (job.releasePhase ?? job.phase).replaceAll("_", " ").replace(/^./u, char => char.toUpperCase());
 
-interface CiRunStatus {
-  readonly label: string;
-  readonly tone: "attention" | "in-progress" | "neutral" | "success";
-}
+type CiStatusTone = "attention" | "in-progress" | "neutral" | "success";
 
-const runTone = (run: DeepReadonly<ManagedCiSummary>, succeeded: boolean): CiRunStatus["tone"] => {
-  if (ciNeedsAttention(run)) {
+const ciStatusTone = ({ phase, attention = false, skipped = false, succeeded = phase === "succeeded" }: {
+  readonly phase?: string;
+  readonly attention?: boolean;
+  readonly skipped?: boolean;
+  readonly succeeded?: boolean;
+}): CiStatusTone => {
+  if (attention || phase === "failed" || phase === "blocked") {
     return "attention";
   }
-  const phase = run.job?.releasePhase ?? run.job?.phase;
-  if (run.phase === "skipped" || phase === "cancelled") {
+  if (skipped || phase === "cancelled") {
     return "neutral";
   }
   if (succeeded) {
@@ -48,9 +49,15 @@ const runTone = (run: DeepReadonly<ManagedCiSummary>, succeeded: boolean): CiRun
   return "in-progress";
 };
 
+interface CiRunStatus {
+  readonly label: string;
+  readonly tone: CiStatusTone;
+}
+
 const runStatus = (run: DeepReadonly<ManagedCiSummary>): CiRunStatus => {
   const { job } = run;
-  const succeeded = job?.phase === "succeeded" && (job.releasePhase ?? job.phase) === "succeeded";
+  const phase = job?.releasePhase ?? job?.phase;
+  const succeeded = job?.phase === "succeeded" && phase === "succeeded";
   let label = phaseLabels[run.phase];
   if (succeeded) {
     label = successLabels[run.endpoint];
@@ -60,7 +67,7 @@ const runStatus = (run: DeepReadonly<ManagedCiSummary>): CiRunStatus => {
   if (run.unavailable === true) {
     label = `Last observed · ${label}`;
   }
-  return { label, tone: runTone(run, succeeded) };
+  return { label, tone: ciStatusTone({ attention: ciNeedsAttention(run), phase, skipped: run.phase === "skipped", succeeded }) };
 };
 
-export { type CiActionHandler, actionLabels, jobPhase, runStatus };
+export { type CiActionHandler, type CiStatusTone, actionLabels, ciStatusTone, jobPhase, runStatus };

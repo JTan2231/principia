@@ -1,4 +1,5 @@
 interface ActivityAction {
+  dismissed?: boolean;
   kind: string;
   jobId: string;
   threadId?: string;

@@ -18,6 +18,9 @@
 
 Select **Chat** to return to the last chat or composer.
 
+Job and release status labels use the same colors as
+[CI status](../managed-ci/operation.md#read-the-result).
+
 ## Dismiss an action
 
 1. Select **Telete** in the sidebar.

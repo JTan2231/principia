@@ -185,7 +185,8 @@ class TeleteDashboard {
     if (!linked.data) {
       return linked;
     }
-    const attention = linked.data.attention.filter((action) => !this.dismissals.has(linked.stateRoot, action));
+    const attention = linked.data.attention.map((action) =>
+      this.dismissals.has(linked.stateRoot, action) ? { ...action, dismissed: true } : action);
     return { ...linked, data: { ...linked.data, attention } };
   }
 

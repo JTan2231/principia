@@ -57,7 +57,7 @@ const TeleteJobRow = ({ row, repository, stale, showDate, openSourceChat, dismis
   readonly stale: boolean;
   readonly showDate: boolean;
 }): React.JSX.Element => {
-  const { dismissal, members = [], notes = [], status, threadId, title, updatedAt } = row;
+  const { dismissal, members = [], notes = [], status, threadId, title, tone, updatedAt } = row;
   const { dismiss, error, label, pending } = useDismissal(dismissal, dismissTeleteAttention);
   const open = React.useCallback((): void => {
     if (hasText(threadId)) { openSourceChat(threadId); }
@@ -66,7 +66,7 @@ const TeleteJobRow = ({ row, repository, stale, showDate, openSourceChat, dismis
     {openChatLabel} <Icon name="chevron" size={14} />
   </button>;
   const dismissButton = dismissal && <button className="telete-job-link" type="button" disabled={pending} onClick={dismiss}
-    aria-label={`${label} ${status ?? "attention"} for ${title}`}>
+    aria-label={`${label} ${status} for ${title}`}>
     {label}
   </button>;
   return <div className="telete-job-row">
@@ -78,7 +78,7 @@ const TeleteJobRow = ({ row, repository, stale, showDate, openSourceChat, dismis
       {notes.map(note => <span key={note}>{note}</span>)}
     </div>
     <div className="telete-job-status">
-      {hasText(status) && <span>{status}</span>}
+      {hasText(status) && <span data-ci-status={tone}>{status}</span>}
       {stale && <span className="telete-job-stale">{staleLabel}</span>}
       {hasText(error) && <span className="telete-dashboard-error" role="alert">{error}</span>}
     </div>

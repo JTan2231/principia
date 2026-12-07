@@ -35,6 +35,16 @@ Select a layer. Select **Add**, **Modify**, or **Remove** to see that type of
 change. The matrix shows a change within one system on the diagonal. It
 shows a change that involves two systems in the cell for that pair.
 
+## Resize the chat sidebar
+
+Drag the divider between the draft and the sidebar. To use the keyboard,
+focus the divider. Press **Left Arrow** or **Right Arrow** when the sidebar
+is beside the draft. Press **Up Arrow** or **Down Arrow** when the sidebar
+is below the draft.
+
+The **Chat log** and **Draft discussion** share the same sidebar. Principia
+keeps your selected width and height for the current app session.
+
 ## Discuss a draft
 
 1. Open a saved draft. Select **Discuss draft** in the **Chat log** sidebar.
