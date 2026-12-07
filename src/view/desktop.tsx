@@ -29,6 +29,7 @@ const bridge: AppBridge = {
   cancelLogin: request.cancelLogin,
   cancelTeleteDryRun: request.cancelTeleteDryRun,
   closeTeleteActivity: request.closeTeleteActivity,
+  copyMessageText: request.copyMessageText,
   deleteChat: request.deleteChat,
   dismissTeleteAttention: request.dismissTeleteAttention,
   getAshtrayGuidelines: request.getAshtrayGuidelines,

@@ -1,4 +1,4 @@
-import { commentaryLabel, displayActivity, mcpLabel, message } from "./activity-message";
+import { displayActivity, mcpLabel, message } from "./activity-message";
 import type { ActivityMessage } from "#src/shared/rpc";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { ProjectImage } from "./transcript-images";
@@ -64,8 +64,8 @@ class TurnActivity {
         }
         return this.store(entry);
       }
-      if (!entry && completed && previous?.activity.label === commentaryLabel) {
-        return this.store(message({ id: item.id }, [commentaryLabel, "Writing an update"], "completed"));
+      if (!entry && completed && previous?.activity.commentary) {
+        return this.store({ ...previous, activity: { ...previous.activity, status: "completed" }, text: "" });
       }
     }
     // oxlint-disable-next-line eslint/no-undefined -- Filtered or repeated items produce no transcript update.
@@ -127,7 +127,7 @@ class TurnActivity {
     if (
       method === "item/agentMessage/delta" &&
       this.structured &&
-      entry?.activity.label === commentaryLabel &&
+      entry?.activity.commentary &&
       typeof delta === "string"
     ) {
       return this.store({ ...entry, text: entry.text + delta });

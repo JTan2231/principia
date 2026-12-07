@@ -2,7 +2,7 @@ import type React from "react";
 
 type IconName = "brand" | "plus" | "message" | "matrix" | "chevron" | "more" |
   "edit" | "trash" | "arrow-up" | "stop" | "branch" | "revert" |
-  "regenerate" | "sidebar" | "close" | "account" | "alert" | "folder" | "settings";
+  "regenerate" | "sidebar" | "close" | "account" | "alert" | "folder" | "settings" | "copy";
 
 const iconPaths: Record<IconName, React.ReactNode> = {
   account: <><circle cx="12" cy="8" r="3.5" /><path d="M5 20v-1a7 7 0 0 1 14 0v1" /></>,
@@ -12,6 +12,7 @@ const iconPaths: Record<IconName, React.ReactNode> = {
   brand: <><path d="M12 2.5v19M2.5 12h19M5.3 5.3l13.4 13.4m0-13.4L5.3 18.7" /><circle cx="12" cy="12" r="4.5" fill="currentColor" stroke="none" /></>,
   chevron: <path d="m9 6 6 6-6 6" />,
   close: <path d="m6 6 12 12M18 6 6 18" />,
+  copy: <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></>,
   edit: <path d="m14.5 5.5 4 4M5 19l4.5-1 10-10a2.8 2.8 0 0 0-4-4l-10 10L5 19Z" />,
   folder: <path d="M4 18V6a1 1 0 0 1 1-1h5l2 2h7a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z" />,
   matrix: <><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M4 10h16M10 4v16" /></>,

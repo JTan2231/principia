@@ -102,6 +102,7 @@ interface MessageContent {
 type ActivityMessage = MessageContent & {
   kind: "activity";
   activity: {
+    commentary?: true;
     label: string;
     runningLabel: string;
     status: "running" | "completed" | "failed" | "declined" | "interrupted";
@@ -169,6 +170,7 @@ interface AppRequests {
   listProjects: Request<undefined, ProjectFolder[]>;
   addProjectFolder: Request<undefined, ProjectFolder | null>;
   openChatLink: Request<{ url: string; }, void>;
+  copyMessageText: Request<{ text: string; }, void>;
   listChats: Request<{ cursor?: string; }, Page<ChatSummary>>;
   listDraftDiscussions: Request<{ threadId: string; }, DraftDiscussion[]>;
   readChat: Request<{ threadId: string; cursor?: string; }, ChatPage>;

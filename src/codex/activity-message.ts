@@ -14,7 +14,6 @@ type FileUpdateChange = DeepReadonly<FileUpdateChangePayload>;
 
 type Status = ActivityMessage["activity"]["status"];
 
-const commentaryLabel = "Codex update";
 const mcpLabel = "MCP tool";
 
 const commandActionLabels: Record<CommandAction["type"], [string, string]> = {
@@ -89,7 +88,8 @@ const commentary = (
     // oxlint-disable-next-line eslint/no-undefined -- Suppressed and non-commentary messages must not create a visible activity.
     return undefined;
   }
-  return message({ id: item.id, text: item.text }, [commentaryLabel, "Writing an update"], recorded);
+  const entry = message({ id: item.id, text: item.text }, ["Codex update", "Writing an update"], recorded);
+  return { ...entry, activity: { ...entry.activity, commentary: true } };
 };
 
 const searchDetail = (
@@ -286,4 +286,4 @@ const settleActivity = (entry: DeepReadonly<Message>, status: TurnStatus): Messa
   return entry;
 };
 
-export { commentaryLabel, displayActivity, mcpLabel, message, settleActivity, settleActivityMessage };
+export { displayActivity, mcpLabel, message, settleActivity, settleActivityMessage };

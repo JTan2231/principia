@@ -18,14 +18,13 @@ const TurnMessageActions = ({ selected, turnId, text, images, openConfirmation, 
   const edit = React.useCallback(() => { openConfirmation({ chat: selected, images, turnId, type: "branch" }, text); }, [images, openConfirmation, selected, text, turnId]);
   const regenerate = React.useCallback(() => { openConfirmation({ chat: selected, images, regenerate: true, turnId, type: "branch" }, text); }, [images, openConfirmation, selected, text, turnId]);
   const revert = React.useCallback(() => { openConfirmation({ chat: selected, turnId, type: "revert" }); }, [openConfirmation, selected, turnId]);
-  if (!editable && !revertible) { return false; }
-  return <div className="message-actions">
+  return <>
     {editable && <button type="button" className="icon-button" aria-label="Edit message in a new chat" title="Edit message in a new chat" onClick={edit}>
       <Icon name="branch" size={16} /></button>}
     {editable && hasResponse && <button type="button" className="icon-button" aria-label="Regenerate reply in a new chat" title="Regenerate reply in a new chat" onClick={regenerate}>
       <Icon name="regenerate" size={16} /></button>}
     {revertible && <button type="button" className="icon-button" aria-label="Remove this turn and later turns" title="Remove this turn and later turns" onClick={revert}>
       <Icon name="revert" size={16} /></button>}
-  </div>;
+  </>;
 };
 export { TurnMessageActions };

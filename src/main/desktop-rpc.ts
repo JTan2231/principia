@@ -165,6 +165,16 @@ const desktopRpc = (host: RpcHost): ReturnType<typeof BrowserView.defineRPC<Desk
   BrowserView.defineRPC<DesktopRPC>({
     handlers: {
       requests: {
+        copyMessageText: (params: unknown): void => {
+          if (!isJsonObject(params) || typeof params.text !== "string") {
+            throw new TypeError("Copy requires message text.");
+          }
+          // Electrobun's clipboard interface uses a null-terminated string.
+          if (params.text.includes("\0")) {
+            throw new Error("The text contains a null character.");
+          }
+          Utils.clipboardWriteText(params.text);
+        },
         ...chatActions(host),
         ...draftActions(host),
         ...imageActions(host),

@@ -31,6 +31,7 @@ class CodexService implements Omit<
   | "subscribe"
   | "addProjectFolder"
   | "openChatLink"
+  | "copyMessageText"
   | "getNewChatDefaults"
   | "setNewChatDefaults"
   | "getAshtrayGuidelines"
