@@ -58,7 +58,7 @@ const renderSections = (queues: Queues, stopped: boolean, actions: TeleteJobActi
   const source = { ...actions, queues, stopped };
   return [
     activitySection({ ...source, id: "telete-attention-title", title: "Needs attention" }, (data, stateRoot) =>
-      data.attention.filter(action => !action.dismissed).map(action => actionRow(action, stateRoot))),
+      data.attention.filter(action => action.dismissed !== true).map(action => actionRow(action, stateRoot))),
     activitySection({ ...source, id: "telete-running-title", title: "Running" }, data => data.running.map(job => jobRow(job, data.attention))),
     activitySection({ ...source, id: "telete-waiting-title", title: "Waiting" }, data => data.waiting.map(job => jobRow(job, data.attention))),
     activitySection({ ...source, id: "telete-outcomes-title", orderByUpdate: true, title: "Recent outcomes" }, data => data.recentOutcomes.map(job => jobRow(job, data.attention))),

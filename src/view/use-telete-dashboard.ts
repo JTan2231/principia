@@ -84,7 +84,7 @@ const useTeleteDashboard = (bridge: AppBridge): DashboardResult & Pick<AppBridge
     // The view can close its subscription while the dismissal saves.
     const cached = snapshots.get(bridge);
     if (cached?.queues.some(queue => queue.stateRoot === stateRoot &&
-      queue.data?.attention.some(action => !action.dismissed && action.jobId === jobId && action.kind === kind) === true) === true) {
+      queue.data?.attention.some(action => action.dismissed !== true && action.jobId === jobId && action.kind === kind) === true) === true) {
       snapshots.delete(bridge);
     }
   }, [bridge]);
