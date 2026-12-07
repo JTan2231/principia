@@ -1,8 +1,10 @@
 # Principia
 
-Principia is a local desktop chat application for Apple silicon Macs. It runs
-a bundled Codex App Server and lets you start chats in local project folders.
-It can submit changes from approved drafts to Telete for managed CI.
+I've been getting tired of manually instructing agents to use
+various tools I've put together for them. They often forget,
+I often forget, and things slip into the nether. If it's precise
+enough to be code, it should be code. Principia is thus an
+instantiation of my SDLC workflows in an agentic era.
 
 - [Use Principia](src/README.md)
 - [Use managed CI in the desktop app](src/docs/managed-ci/README.md)
