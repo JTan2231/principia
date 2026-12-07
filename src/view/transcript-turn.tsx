@@ -1,7 +1,9 @@
+import { ActivityGroup } from "./activity-group";
 import type { ChatTurn } from "./snapshots";
 import type React from "react";
 import { TranscriptMessage } from "./transcript-message";
 import type { TranscriptProps } from "./chat-transcript-types";
+import { groupActivity } from "./conversation";
 import { labels } from "./labels";
 
 const TranscriptTurn = ({ turn, workspace, openConfirmation }: TranscriptProps & { readonly turn: ChatTurn }): React.ReactNode => {
@@ -14,9 +16,13 @@ const TranscriptTurn = ({ turn, workspace, openConfirmation }: TranscriptProps &
   const revertible = canChangeTurn && activeChat?.historyMode === "paginated";
   const editable = canChangeTurn && canCompose;
   const hasResponse = turn.messages.some(message => message.kind === "assistant" || (message.kind === "activity" && (message.images?.length ?? 0) > 0));
-  const messages = turn.messages.map(message => <TranscriptMessage key={message.id} message={message}
-    workspace={workspace} openConfirmation={openConfirmation} editable={editable} revertible={revertible}
-    hasResponse={hasResponse} turnId={turn.id} />);
+  const messages = groupActivity(turn.messages).map(entry => {
+    if (entry.kind === "activityGroup") {
+      return <ActivityGroup key={entry.id} group={entry} copyMessageText={workspace.bridge.copyMessageText} />;
+    }
+    return <TranscriptMessage key={entry.id} message={entry} workspace={workspace} openConfirmation={openConfirmation}
+      editable={editable} revertible={revertible} hasResponse={hasResponse} turnId={turn.id} />;
+  });
   return <article className="turn" aria-label="Conversation turn">
     {messages}
     {turn.status === "interrupted" && <p className="turn-state">{labels.responseStopped}</p>}

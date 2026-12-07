@@ -83,34 +83,78 @@ const mergeTurns = (pages: readonly ChatPage[], generation: Generation | undefin
   }
   return [...turns.values()];
 };
-const runningActivity = (messages?: readonly Message[]): string => {
+interface ActivityFeedback {
+  readonly label: string;
+  readonly grouped?: boolean;
+}
+
+const isGroupedActivity = (message: ActivityMessage): boolean => message.activity.commentary !== true;
+
+type GroupedMessages = [ActivityMessage, ...ActivityMessage[]];
+
+interface ActivityGroupEntry {
+  readonly id: string;
+  readonly kind: "activityGroup";
+  readonly messages: Readonly<GroupedMessages>;
+}
+
+const groupActivity = <Item extends Message>(messages: readonly Item[]): readonly (Item | ActivityGroupEntry)[] => {
+  const entries: (Item | (ActivityGroupEntry & { readonly messages: GroupedMessages }))[] = [];
+  for (const message of messages) {
+    if (message.kind === "activity" && isGroupedActivity(message)) {
+      const previous = entries.at(lastIndex);
+      if (previous?.kind === "activityGroup") {
+        previous.messages.push(message);
+      } else {
+        entries.push({ id: message.id, kind: "activityGroup", messages: [message] });
+      }
+    } else {
+      entries.push(message);
+    }
+  }
+  return entries;
+};
+
+const runningActivity = (messages?: readonly Message[]): ActivityMessage | false => {
   const current = messages?.findLast(message => message.kind === "activity" && message.activity.status === "running");
-  if (current?.kind === "activity") { return `${current.activity.runningLabel}…`; }
-  return "";
+  if (current?.kind === "activity") { return current; }
+  return false;
 };
 
-const revisionActivity = (review: RevisionControls): string => {
-  if (review.stopping) { return "Stopping revision…"; }
-  if (review.revision?.phase === "saving") { return "Saving revised draft…"; }
-  return runningActivity(review.revision?.activity) || "Revising draft…";
+const runningFeedback = (message: ActivityMessage, grouped: boolean): ActivityFeedback => ({
+  grouped, label: `${message.activity.runningLabel}…`,
+});
+
+const revisionActivity = (review: RevisionControls, showRevision: boolean): ActivityFeedback => {
+  if (review.stopping) { return { label: "Stopping revision…" }; }
+  if (review.revision?.phase === "saving") { return { label: "Saving revised draft…" }; }
+  const current = runningActivity(review.revision?.activity);
+  if (current !== false) { return runningFeedback(current, showRevision && isGroupedActivity(current)); }
+  return { label: "Revising draft…" };
 };
 
-const messageActivity = (live?: Generation): string => {
-  const activity = runningActivity(live?.messages);
-  if (hasText(activity)) { return activity; }
+const hasGroupedActivity = (turns: readonly ChatTurn[], id: string, turnId?: string | null): boolean =>
+  turns.some(turn => (!hasText(turnId) || turn.id === turnId) && turn.messages.some(message =>
+    message.id === id && message.kind === "activity" && message.activity.status === "running" && isGroupedActivity(message)));
+
+const messageActivity = (turns: readonly ChatTurn[], live?: Generation): ActivityFeedback | false => {
+  const current = runningActivity(live?.messages);
+  if (current !== false) {
+    return runningFeedback(current, hasGroupedActivity(turns, current.id, live?.turnId));
+  }
   const latest = live?.messages.at(lastIndex);
   if (latest?.kind === "assistant") {
-    if (latest.phase === "commentary") { return "Sharing an update…"; }
-    return "Writing a reply…";
+    if (latest.phase === "commentary") { return { label: "Sharing an update…" }; }
+    return { label: "Writing a reply…" };
   }
-  return "";
+  return false;
 };
 
-const liveActivity = (live?: Generation): string => {
-  if (live?.phase === "stopping") { return "Stopping…"; }
-  if (live?.phase === "saving") { return "Saving Ashtray draft…"; }
-  if (((live?.approvals?.length ?? 0) > 0)) { return "Waiting for approval…"; }
-  return messageActivity(live);
+const liveActivity = (turns: readonly ChatTurn[], live?: Generation): ActivityFeedback | false => {
+  if (live?.phase === "stopping") { return { label: "Stopping…" }; }
+  if (live?.phase === "saving") { return { label: "Saving Ashtray draft…" }; }
+  if (((live?.approvals?.length ?? 0) > 0)) { return { label: "Waiting for approval…" }; }
+  return messageActivity(turns, live);
 };
 
 const workLabel = (implementing: boolean, ashtray: boolean, running: boolean): string => {
@@ -120,18 +164,19 @@ const workLabel = (implementing: boolean, ashtray: boolean, running: boolean): s
   return "Waiting for Codex…";
 };
 
-const currentActivity = ({ live, generating, ashtray, implementing, review }: {
+const currentActivity = ({ live, generating, ashtray, implementing, review, turns }: {
   readonly live?: Generation;
   readonly generating: boolean;
   readonly ashtray: boolean;
   readonly implementing: boolean;
   readonly review: RevisionControls;
-}): string => {
-  if (review.revising) { return revisionActivity(review); }
-  if (!generating) { return ""; }
-  const detail = liveActivity(live);
-  if (detail !== "") { return detail; }
-  return workLabel(implementing, ashtray, live?.phase === "running");
+  readonly turns: readonly ChatTurn[];
+}): ActivityFeedback => {
+  if (review.revising) { return revisionActivity(review, implementing); }
+  if (!generating) { return { label: "" }; }
+  const detail = liveActivity(turns, live);
+  if (detail !== false) { return detail; }
+  return { label: workLabel(implementing, ashtray, live?.phase === "running") };
 };
 
 const displayName = (chat?: ChatSummary): string => {
@@ -142,4 +187,4 @@ const displayName = (chat?: ChatSummary): string => {
   return preview;
 };
 
-export { currentActivity, displayName, generationFor, mergeTurns, upsertLateActivity, type LateActivity };
+export { type ActivityGroupEntry, currentActivity, displayName, generationFor, groupActivity, mergeTurns, upsertLateActivity, type LateActivity };

@@ -707,6 +707,21 @@ p, h1, h2 { margin: 0; }
 .activity-label { color: var(--ink); font-weight: 640; }
 .activity-detail { margin-top: 2px; white-space: pre-wrap; }
 
+.activity-group { min-width: 0; }
+.activity-group > summary {
+  width: fit-content;
+  margin-inline-start: 42px;
+  border-radius: 4px;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 640;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.activity-group > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.activity-group-rows { display: grid; gap: 19px; margin-block-start: 12px; }
+
 .markdown {
   min-width: 0;
   overflow-wrap: anywhere;

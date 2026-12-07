@@ -17,7 +17,8 @@ interface ImplementationAccessResult {
 type WorkspaceConversationResult = ReturnType<typeof conversationLayout> &
   ReturnType<typeof generationStatus> &
   ReturnType<typeof useImplementationReview> & {
-    readonly activityLabel: ReturnType<typeof currentActivity>;
+    readonly activityGrouped: boolean;
+    readonly activityLabel: string;
     readonly anyGenerating: boolean;
     readonly ashtrayDraft: AshtrayDraft | null | undefined;
     readonly turns: ReturnType<typeof mergeTurns>;
@@ -202,17 +203,19 @@ const useWorkspaceConversation = (sources: {
   const { review } = implementation;
   const ashtrayDraft = review.draft;
   const layout = conversationLayout(sources, Boolean(ashtrayDraft));
-  const activityLabel = currentActivity({
+  const { label: activityLabel, grouped: activityGrouped = false } = currentActivity({
     ashtray: layout.isAshtray,
     generating: status.generating,
     implementing: Boolean(ashtrayDraft),
     live,
     review: review.controls,
+    turns,
   });
   return {
     ...layout,
     ...status,
     ...implementation,
+    activityGrouped,
     activityLabel,
     anyGenerating: status.active || review.anyRevising,
     ashtrayDraft,

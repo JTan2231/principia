@@ -52,8 +52,9 @@ pixels. If a selection exceeds a limit, resize the image or select fewer
 files. Your existing draft stays in the composer.
 
 To receive a generated image, ask Codex to create one. For example, enter
-“Create an image of a red bicycle.” The conversation shows generation
-progress and then the image or the reason generation failed.
+“Create an image of a red bicycle.” Open the activity group to see generation
+progress, the image, or the reason generation failed. See
+[Follow Codex activity](#follow-codex-activity).
 
 Select an image to open a larger view. Principia can display an image file
 up to 20 MiB and 32 million pixels. Open the chat in **History** to see
@@ -62,15 +63,19 @@ image is unavailable, attach a local copy or ask Codex to create it again.
 
 ## Follow Codex activity
 
-Read Codex activity in the conversation. The activity can include reasoning
-summaries, plan updates, commands, file changes, searches, tool calls, and
-delegated work. Each entry shows its state and the details available from
-Codex. The status below the latest turn shows the current activity when
-Codex reports it.
+Principia groups consecutive Codex activities in each turn. Each group
+starts closed. Its label shows the latest activity in the group. User
+messages, Codex updates, and Codex replies stay visible in the conversation.
 
-The activity appears in regular chats and in the **Chat log** for Ashtray
-drafting, revision, and implementation. Activity entries provide information.
-Use the approval prompt to respond to an approval request.
+Select the label to show the activities in order. Each entry shows its state
+and the details available from Codex. Activities can include reasoning
+summaries, plan updates, commands, file changes, searches, tool calls,
+delegated work, and image generation. Select the label again to close the
+group.
+
+Activity groups appear in regular chats, the Ashtray **Chat log**, and
+**Draft discussion**. Use the approval prompt to respond to an approval
+request.
 
 Open a saved chat to read the activity that Codex kept with its turns. The
 latest Ashtray revision activity stays in its **Chat log** for the current

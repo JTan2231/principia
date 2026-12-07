@@ -12,7 +12,7 @@ const TranscriptRegion = ({ workspace, openConfirmation, labelId }: TranscriptPr
   const settleImageLayout = React.useCallback(() => { restorePosition(busy); }, [restorePosition, busy]);
   return <section className="transcript" ref={transcript} aria-labelledby={labelId}
     aria-label={optionalAttribute(!hasText(labelId), "Chat messages")} tabIndex={optionalAttribute(hasText(labelId), 0)}
-    onScroll={updateFollowing} onLoadCapture={settleImageLayout}>
+    onScroll={updateFollowing} onToggle={updateFollowing} onLoadCapture={settleImageLayout}>
     <TranscriptContent workspace={workspace} openConfirmation={openConfirmation} />
   </section>;
 };

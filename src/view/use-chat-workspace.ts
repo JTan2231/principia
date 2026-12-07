@@ -35,7 +35,7 @@ const useWorkspaceLayout = ({
   const { sizeComposer, restorePosition } = viewport;
   const { draftKey, selectedId, lateActivity } = navigation;
   const { chat, live } = feeds;
-  const { canCompose, activityLabel, review, sendingDraft } = conversation;
+  const { canCompose, activityGrouped, activityLabel, review, sendingDraft } = conversation;
   const { busy, pages } = chat;
   const { revision } = review.controls;
 
@@ -47,7 +47,7 @@ const useWorkspaceLayout = ({
   useEffect(() => {
     if (visible) { restorePosition(busy); }
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Restore scrolling after the transcript content changes.
-  }, [activityLabel, busy, lateActivity, live, pages, restorePosition, revision, selectedId, sendingDraft, visible]);
+  }, [activityGrouped, activityLabel, busy, lateActivity, live, pages, restorePosition, revision, selectedId, sendingDraft, visible]);
 };
 
 interface WorkspaceOptions {

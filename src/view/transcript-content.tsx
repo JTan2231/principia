@@ -8,7 +8,7 @@ import { labels } from "./labels";
 
 const TranscriptContent = ({ workspace, openConfirmation }: TranscriptProps): React.ReactNode => {
   const {
-    conversation: { ashtrayDraft, turns, activityLabel },
+    conversation: { ashtrayDraft, turns, activityGrouped, activityLabel },
     navigation: { selected },
     connection: { ready },
     feeds: { chat, chatCursor, live },
@@ -51,7 +51,7 @@ const TranscriptContent = ({ workspace, openConfirmation }: TranscriptProps): Re
       )}
       <TranscriptTurns workspace={workspace} openConfirmation={openConfirmation} />
       <GenerationNotices workspace={workspace} />
-      <ActivityStatus label={activityLabel} />
+      <ActivityStatus label={activityLabel} announcementOnly={activityGrouped} />
     </div>
   );
 };
