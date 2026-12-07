@@ -1162,7 +1162,7 @@ p, h1, h2 { margin: 0; }
   font-size: 12px;
   font-weight: 650;
 }
-.ashtray-approval-comments textarea, .ashtray-cell-review textarea {
+.ashtray-approval-comments textarea, .ashtray-connection-comment {
   width: 100%;
   max-height: 110px;
   padding: 7px 8px;
@@ -1185,6 +1185,15 @@ p, h1, h2 { margin: 0; }
 .ashtray-approval-actions .settings-picker { flex-basis: 100%; max-width: 100%; }
 .ashtray-approval > p { margin-top: 8px; }
 .ashtray-revision-controls { display: grid; justify-items: end; }
+
+.ashtray-reference-toggle {
+  display: flex;
+  align-self: flex-end;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
 
 .ashtray-tabs {
   display: flex;
@@ -1256,15 +1265,14 @@ p, h1, h2 { margin: 0; }
 .ashtray-matrix > tbody > tr > td { color: var(--ink); font-size: 13px; line-height: 1.5; }
 .ashtray-matrix .ashtray-mirrored-cell { background: #faf8fc; }
 .ashtray-matrix .ashtray-same-system { background: #fdfbff; }
-.ashtray-matrix td[data-reviewable] { cursor: pointer; }
-.ashtray-matrix td[data-reviewable]:hover { background: var(--primary-light); }
-.ashtray-cell-review { display: grid; justify-items: start; gap: 5px; }
-.ashtray-changes + .ashtray-cell-review { margin-top: 8px; }
-.ashtray-cell-review .text-button { padding: 0; font-size: 12px; }
-
 .ashtray-changes { padding: 0; margin: 0; list-style: none; }
+.ashtray-changes > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
 .ashtray-changes > li + li { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); }
-.ashtray-change-id { color: var(--quiet); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ashtray-changes > li[data-reviewable] { cursor: pointer; }
+.ashtray-changes > li[data-reviewable]:hover { background: var(--primary-light); }
+.ashtray-comment-button.icon-button { width: 26px; height: 26px; margin-inline-start: 4px; }
+.ashtray-comment-button[data-commented] { background: var(--primary-light); color: var(--primary-dark); }
+.ashtray-connection-comment { grid-column: 1 / -1; margin-top: 5px; }
 .ashtray-references { margin: 7px 0 0; font-size: 12px; color: var(--muted); }
 .ashtray-references dt { font-weight: 650; }
 .ashtray-references dd { margin: 2px 0 0; }

@@ -1,4 +1,4 @@
-import type { AppState, AshtrayCellComment, AshtrayDraft, AshtrayRevision } from "./snapshots";
+import type { AppState, AshtrayConnectionComment, AshtrayDraft, AshtrayRevision } from "./snapshots";
 import type { AppBridge } from "#src/shared/rpc";
 import { hasText } from "#src/shared/text";
 import { settleRequest } from "./settle-request";
@@ -31,9 +31,9 @@ interface AshtrayReviewResult {
 type ReportError = (threadId: string, error?: string) => void;
 
 interface DraftReview {
-  readonly comments?: ReadonlyMap<string, AshtrayCellComment>;
+  readonly comments?: ReadonlyMap<number, AshtrayConnectionComment>;
   readonly disabled: boolean;
-  readonly onComment: (comment: AshtrayCellComment) => void;
+  readonly onComment: (comment: AshtrayConnectionComment) => void;
 }
 
 interface RevisionControls {
@@ -105,7 +105,7 @@ const revisionControls = (input: ReviewInput, session: ReviewSession): RevisionC
   const revising = requests.inFlight || isRevising(revision);
   const stopping = stops.inFlight || revision?.phase === "stopping";
   const retrying = revision?.canRetrySave === true;
-  const submitted = [...comments.cells.values()].filter(comment => Boolean(comment.text.trim()));
+  const submitted = [...comments.connections.values()].filter(comment => Boolean(comment.text.trim()));
   const commentsTooLong = submitted.reduce((length, comment) => length + comment.text.length, 0) > maximumCommentLength;
   const canRevise = canReview && ready && !busy && draftCanSubmit && !revising && (retrying || submitted.length > 0 && !commentsTooLong);
   return {
@@ -129,7 +129,7 @@ const reviewEditor = (input: ReviewInput, session: ReviewSession, revising: bool
   if (!input.canReview || !session.draft) { return {}; }
   return {
     editor: {
-      comments: session.comments.cells, disabled: revising || session.revision?.canRetrySave === true || input.busy,
+      comments: session.comments.connections, disabled: revising || session.revision?.canRetrySave === true || input.busy,
       onComment: session.comments.onComment,
     }
   };

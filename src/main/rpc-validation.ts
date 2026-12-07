@@ -2,7 +2,6 @@ import type { ManagedCiScope } from "#src/shared/managed-ci";
 import { isDefined } from "#src/shared/optional";
 import { isJsonObject } from "./private-json";
 
-const pairSize = 2;
 const maxMessageLength = 65_536;
 const maxIdentifierLength = 128;
 const maxLabelLength = 256;
@@ -77,30 +76,26 @@ const validateApprovalDecision = (decision: unknown): void => {
 const commentLength = (comment: unknown): number => {
   if (
     !isJsonObject(comment) ||
-    !Array.isArray(comment.pair) ||
-    comment.pair.length !== pairSize ||
-    (comment.kind !== "addition" && comment.kind !== "modification" && comment.kind !== "removal")
+    typeof comment.connectionId !== "number" ||
+    !Number.isSafeInteger(comment.connectionId) ||
+    comment.connectionId <= 0
   ) {
-    throw new Error("Select a valid draft cell.");
+    throw new Error("Select a valid draft connection.");
   }
-  text(comment.layer, "layer", maxSettingLength);
-  for (const system of comment.pair) {
-    text(system, "system", maxSettingLength);
-  }
-  text(comment.text, "cell comment", maxMessageLength);
+  text(comment.text, "connection comment", maxMessageLength);
   return comment.text.length;
 };
 
-const validateCellComments = (value: unknown): void => {
+const validateConnectionComments = (value: unknown): void => {
   if (!Array.isArray(value) || value.length === 0) {
-    throw new Error("Enter at least one cell comment.");
+    throw new Error("Enter at least one connection comment.");
   }
   let length = 0;
   const comments: unknown[] = value;
   for (const comment of comments) {
     length += commentLength(comment);
     if (length > maxMessageLength) {
-      throw new Error("Use at most 65,536 characters across all cell comments.");
+      throw new Error("Use at most 65,536 characters across all connection comments.");
     }
   }
 };
@@ -113,10 +108,10 @@ export {
   maxSettingLength,
   text,
   validateApprovalDecision,
-  validateCellComments,
   validateChatDefaults,
   validateChatType,
   validateCiScope,
+  validateConnectionComments,
   validatePage,
   validatePermissions,
   validateThread,

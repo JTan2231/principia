@@ -5,7 +5,6 @@ import React from "react";
 import { labels } from "./labels";
 
 type AshtrayChange = AshtrayDraft["changes"][number];
-type Operation = AshtrayChange["kind"];
 
 const groupByPair = (changes: readonly AshtrayChange[]): ReadonlyMap<string, readonly AshtrayChange[]> => {
   const byPair = new Map<string, AshtrayChange[]>();
@@ -18,19 +17,19 @@ const groupByPair = (changes: readonly AshtrayChange[]): ReadonlyMap<string, rea
   return byPair;
 };
 
-const DraftMatrix = ({ systems, changes, layer, operation, openLink, review }: {
+const DraftMatrix = ({ systems, changes, layer, showReferences, openLink, review }: {
   readonly systems: readonly string[];
   readonly changes: readonly AshtrayChange[];
   readonly layer: string;
-  readonly operation: Operation;
+  readonly showReferences: boolean;
   readonly openLink: (url: string) => void;
   readonly review?: DraftReview;
 }): React.ReactNode => {
-  const [openCell, setOpenCell] = React.useState("");
-  const toggle = React.useCallback((key: string) => {
-    setOpenCell(previous => {
-      if (previous === key) { return ""; }
-      return key;
+  const [openConnection, setOpenConnection] = React.useState<number | false>(false);
+  const toggle = React.useCallback((connectionId: number) => {
+    setOpenConnection(previous => {
+      if (previous === connectionId) { return false; }
+      return connectionId;
     });
   }, []);
   if (systems.length === 0) { return <p className="ashtray-empty">{labels.noSystemsInThisDraft}</p>; }
@@ -42,8 +41,8 @@ const DraftMatrix = ({ systems, changes, layer, operation, openLink, review }: {
     {systems.map((column, columnIndex) => {
       // Ashtray pairs are unordered. Show each one where the system names appear in ascending order.
       if (rowIndex > columnIndex) { return <td key={column} className="ashtray-mirrored-cell" aria-hidden="true" />; }
-      return <DraftCell key={column} row={row} column={column} layer={layer} operation={operation}
-        entries={byPair.get(`${row}:${column}`)} openLink={openLink} review={review} openCell={openCell} toggle={toggle} />;
+      return <DraftCell key={column} sameSystem={row === column} entries={byPair.get(`${row}:${column}`)}
+        showReferences={showReferences} openLink={openLink} review={review} openConnection={openConnection} toggle={toggle} />;
     })}
   </tr>);
   const header = <thead><tr><th scope="col">{labels.systems}</th>{headings}</tr></thead>;

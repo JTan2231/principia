@@ -7,9 +7,9 @@ import {
   maxSettingLength,
   text,
   validateApprovalDecision,
-  validateCellComments,
   validateChatDefaults,
   validateCiScope,
+  validateConnectionComments,
   validatePage,
   validatePermissions,
   validateThread,
@@ -85,7 +85,7 @@ const draftActions = (
   reviseAshtrayDraft: async (params): Reply<"reviseAshtrayDraft"> => {
     validateThread(params);
     text(params.draftName, "draft name", maxSettingLength);
-    validateCellComments(params.comments);
+    validateConnectionComments(params.comments);
     return host.codex().reviseAshtrayDraft(params);
   },
   stopAshtrayRevision: async (params): Reply<"stopAshtrayRevision"> => {

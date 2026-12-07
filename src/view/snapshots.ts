@@ -13,7 +13,7 @@ import type {
   ProjectFolder as ProjectFolderRecord,
 } from "#src/shared/rpc";
 import type {
-  AshtrayCellComment as AshtrayCellCommentRecord,
+  AshtrayConnectionComment as AshtrayConnectionCommentRecord,
   AshtrayDraft as AshtrayDraftRecord,
 } from "#src/shared/ashtray";
 import type {
@@ -25,8 +25,8 @@ import type { DeepReadonly } from "#src/shared/readonly";
 // Views read snapshots received from the desktop bridge.
 type ActivityMessage = DeepReadonly<ActivityMessageRecord>;
 type AppState = DeepReadonly<AppStateRecord>;
-type AshtrayCellComment = DeepReadonly<AshtrayCellCommentRecord>;
 type AshtrayChat = DeepReadonly<AshtrayChatRecord>;
+type AshtrayConnectionComment = DeepReadonly<AshtrayConnectionCommentRecord>;
 type AshtrayDraft = DeepReadonly<AshtrayDraftRecord>;
 type AshtrayRevision = DeepReadonly<AshtrayRevisionRecord>;
 type ChatPage = DeepReadonly<ChatPageRecord>;
@@ -43,8 +43,8 @@ type ProjectFolder = DeepReadonly<ProjectFolderRecord>;
 export type {
   ActivityMessage,
   AppState,
-  AshtrayCellComment,
   AshtrayChat,
+  AshtrayConnectionComment,
   AshtrayDraft,
   AshtrayRevision,
   ChatPage,

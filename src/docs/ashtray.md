@@ -35,6 +35,10 @@ Select a layer. Select **Add**, **Modify**, or **Remove** to see that type of
 change. The matrix shows a change within one system on the diagonal. It
 shows a change that involves two systems in the cell for that pair.
 
+Turn on **Show references** to see references below each connection. The
+toggle starts off when you open a draft. The setting applies to all layers
+and types of change in that draft.
+
 ## Resize the chat sidebar
 
 Drag the divider between the draft and the sidebar. To use the keyboard,
@@ -64,16 +68,16 @@ activity.
 ## Revise a draft
 
 1. Open a draft and select the layer and type of change.
-2. Select a cell to open its comment field. Select an empty cell to ask for a
-   change that is missing.
-3. Enter a comment. Repeat for each cell that you want to revise.
+2. Select a connection or its comment icon to open its comment field.
+3. Enter a comment. Repeat for each connection that you want to revise.
 4. Select **Revise** at the bottom of the **Chat log** sidebar to send the
    comments to Codex together.
 5. Review the new draft after it saves. Repeat these steps to make more changes.
 
-Principia keeps cell comments in memory while the app is open. Clear a field to
-remove its comment. Selecting **Revise** sends the current draft and the comments
-in a fork of the original conversation. The fork uses **Read-only** access.
+Principia keeps connection comments in memory while the app is open. Clear a
+field to remove its comment. You can send up to 65,536 characters across all
+comments. Select **Revise** to send the current draft and the comments in a
+fork of the original conversation. The fork uses **Read-only** access.
 Follow the [revision activity](conversations.md#follow-codex-activity) in the
 source **Chat log**. After the new draft saves, Principia displays it and
 clears the submitted comments.
