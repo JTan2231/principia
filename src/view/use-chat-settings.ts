@@ -19,6 +19,7 @@ interface SettingsInput {
   readonly account: AppState["account"];
   readonly ready: boolean;
   readonly signedIn: boolean;
+  readonly discussion?: boolean;
   readonly selectedId?: string;
   readonly activeChat?: ChatSummary;
   readonly ashtrayPermissions?: PermissionMode;
@@ -32,16 +33,23 @@ const isPermissionMode = (value: string): value is PermissionMode =>
 type ChatSettingsResult = ModelSettings & ReturnType<typeof useModelCatalog> &
   Pick<ReturnType<typeof useNewChatDefaults>, "defaultsError" | "newChatDefaults" | "retryDefaults"> & {
     readonly choosePermissions: (value: string) => void;
+    readonly newChatReady: boolean;
     readonly newChatType: ChatType;
     readonly permissionValue: PermissionMode;
+    readonly permissionsLocked: boolean;
     readonly setOptions: (key: string, value?: ChatOptions) => void;
     readonly updateChatSettings: (changes: NewChatDefaults) => void;
   };
-const permissionFor = (settings: SettingsInput, options?: ChatOptions, newOptions?: NewChatDefaults): PermissionMode => {
-  if (hasText(settings.selectedId)) {
-    return options?.permissions ?? settings.ashtrayPermissions ?? settings.activeChat?.permissions ?? "read-only";
+const permissionSettings = (settings: SettingsInput, options?: ChatOptions, newOptions?: NewChatDefaults): Pick<ChatSettingsResult, "permissionValue" | "permissionsLocked"> => {
+  const permissionsLocked = settings.discussion === true || Boolean(settings.activeChat?.draftDiscussion);
+  let permissionValue: PermissionMode = "read-only";
+  if (!permissionsLocked) {
+    permissionValue = newOptions?.permissions ?? "read-only";
+    if (hasText(settings.selectedId)) {
+      permissionValue = options?.permissions ?? settings.ashtrayPermissions ?? settings.activeChat?.permissions ?? "read-only";
+    }
   }
-  return newOptions?.permissions ?? "read-only";
+  return { permissionValue, permissionsLocked };
 };
 const useSettingsActions = (input: SettingsInput, current: ReturnType<typeof useChatOptions>, defaults: ReturnType<typeof useNewChatDefaults>): {
   readonly updateChatSettings: (changes: NewChatDefaults) => void; readonly choosePermissions: (value: string) => void;
@@ -60,6 +68,11 @@ const useSettingsActions = (input: SettingsInput, current: ReturnType<typeof use
   return { choosePermissions, updateChatSettings };
 };
 
+const chatTypeFor = (discussion?: boolean, options?: NewChatDefaults): ChatType => {
+  if (discussion === true) { return "chat"; }
+  return options?.type ?? "chat";
+};
+
 const useChatSettings = (input: SettingsInput): ChatSettingsResult => {
   const { account, activeChat, bridge, ready, recoveredOptions, selectedId, signedIn } = input;
   const defaults = useNewChatDefaults(bridge);
@@ -70,7 +83,9 @@ const useChatSettings = (input: SettingsInput): ChatSettingsResult => {
   const actions = useSettingsActions(input, chat, defaults);
   return {
     ...actions, ...catalog, ...model, defaultsError: defaults.defaultsError, newChatDefaults: defaults.newChatDefaults,
-    newChatType: newOptions?.type ?? "chat", permissionValue: permissionFor(input, chat.options, newOptions),
+    newChatReady: Boolean(defaults.newChatDefaults) || input.discussion === true,
+    newChatType: chatTypeFor(input.discussion, newOptions),
+    ...permissionSettings(input, chat.options, newOptions),
     retryDefaults: defaults.retryDefaults, setOptions: chat.setOptions,
   };
 };

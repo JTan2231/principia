@@ -1,6 +1,6 @@
 import type { AshtrayChat, ModelOption, PermissionMode } from "#src/shared/rpc";
-import type { ImageInput, OriginalRequest } from "./ashtray-input";
-import { ashtrayApprovalPrompt, finalDraftText } from "./ashtray";
+import type { DiscussionSeed, ImageInput, OriginalRequest } from "./ashtray";
+import { ashtrayApprovalPrompt, checkImageLimits, discussionSeed, finalDraftText, originalRequest } from "./ashtray";
 import { nullable, optional } from "./protocol-fields";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { Options } from "./turn-options";
@@ -8,7 +8,6 @@ import type { Params } from "./service-types";
 import type { Thread } from "./generated/v2/Thread";
 import { hasText } from "#src/shared/text";
 import { isDefined } from "#src/shared/optional";
-import { originalRequest } from "./ashtray-input";
 
 const LAST = -1;
 
@@ -26,6 +25,7 @@ interface Request {
   readonly input: TurnInput;
   readonly imageInputs?: readonly ImageInput[];
   readonly ashtray?: DeepReadonly<AshtrayChat>;
+  readonly discussion?: DiscussionSeed;
   readonly ciScope?: ApprovalInput["ciScope"];
 }
 
@@ -79,10 +79,7 @@ class TurnRequests {
     return thread;
   }
 
-  private async imageInputs(images: TurnInput["images"], model?: string): Promise<Request["imageInputs"]> {
-    if (!images || images.length === 0) {
-      return optional();
-    }
+  private async imageModel(model?: string, useFallback = false): Promise<string> {
     const catalog = await this.options.listModels();
     const selected = catalog.find((entry: DeepReadonly<ModelOption>) => {
       if (hasText(model)) {
@@ -90,9 +87,23 @@ class TurnRequests {
       }
       return entry.isDefault;
     });
-    if (selected?.inputModalities.includes("image") !== true) {
-      throw new Error("Choose a model that accepts images before sending this message.");
+    if (selected?.inputModalities.includes("image") === true) {
+      return selected.model;
     }
+    if (useFallback) {
+      const fallback = catalog.find((entry: DeepReadonly<ModelOption>) => entry.inputModalities.includes("image"));
+      if (fallback) {
+        return fallback.model;
+      }
+    }
+    throw new Error("Choose a model that accepts images before sending this message.");
+  }
+
+  private async imageInputs(images: TurnInput["images"], model?: string): Promise<Request["imageInputs"]> {
+    if (!images || images.length === 0) {
+      return optional();
+    }
+    await this.imageModel(model);
     return this.options.settings.images.inputs(images);
   }
 
@@ -103,15 +114,84 @@ class TurnRequests {
     if (!input.text.trim() && (input.images?.length ?? 0) === 0) {
       throw new Error("Enter a message or attach an image.");
     }
+    if (input.draftDiscussion) {
+      return this.discussion(input, input.draftDiscussion.threadId);
+    }
+    return this.regularMessage(input);
+  }
+
+  private async regularMessage(input: TurnInput): Promise<Request> {
     const { drafting, projectId, model } = await this.sendSettings(input);
     if (drafting && !this.options.settings.ashtray) {
       throw new Error("Ashtray drafting is unavailable.");
     }
     const imageInputs = await this.imageInputs(input.images, model);
-    return { imageInputs, input: { ...input, projectId }, ...(drafting && { ashtray: { draft: nullable() } }) };
+    const permissions = await this.messagePermissions(input);
+    return { imageInputs, input: { ...input, permissions, projectId }, ...(drafting && { ashtray: { draft: nullable() } }) };
   }
 
-  private async approvalSource(threadId: string, clientId: string): Promise<OriginalRequest & { thread: Thread }> {
+  private async messagePermissions({ permissions, threadId }: TurnInput): Promise<PermissionMode | undefined> {
+    if (!hasText(threadId)) {
+      return permissions;
+    }
+    const discussion = await this.options.settings.draftDiscussions?.read(threadId);
+    if (!discussion) {
+      return permissions;
+    }
+    if (!await this.options.history.discussionPosted(discussion)) {
+      throw new Error("The first question was not delivered. Start a discussion from the saved draft.");
+    }
+    return "read-only";
+  }
+
+  private async discussion(input: TurnInput, threadId: string): Promise<Request> {
+    const { clientId, draft } = await this.discussionDraft(threadId);
+    const { original, imageInputs: originalImages, thread } = await this.draftSource(threadId, clientId);
+    const { imageInputs, model } = await this.discussionImages(input, originalImages, optional(thread.model));
+    let { effort } = input;
+    if (!hasText(effort) && model === thread.model) {
+      effort = optional(thread.reasoningEffort);
+    }
+    return {
+      discussion: discussionSeed(threadId, original, draft),
+      imageInputs,
+      input: {
+        ...input,
+        effort,
+        model,
+        permissions: "read-only",
+        projectId: optional(thread.projectId),
+      },
+    };
+  }
+
+  private async discussionDraft(threadId: string): Promise<ApprovedDraft> {
+    if (!this.options.settings.draftDiscussions) {
+      throw new Error("Draft discussions are unavailable.");
+    }
+    const ashtray = await this.options.settings.ashtray?.read(threadId);
+    if (!ashtray?.draft || !hasText(ashtray.clientId)) {
+      throw new Error("Open a saved Ashtray draft before starting a discussion.");
+    }
+    return { ...ashtray, clientId: ashtray.clientId, draft: ashtray.draft };
+  }
+
+  private async discussionImages(
+    input: TurnInput,
+    originalImages: readonly Readonly<ImageInput>[],
+    sourceModel?: string,
+  ): Promise<{ imageInputs: readonly ImageInput[]; model?: string }> {
+    const images = input.images ?? [];
+    let model = input.model ?? sourceModel;
+    if (images.length > 0 || originalImages.length > 0) {
+      model = await this.imageModel(model, !hasText(input.model));
+    }
+    const imageInputs = [...await this.options.settings.images.inputs(images), ...originalImages];
+    checkImageLimits(imageInputs, "Reduce the new attachments. The discussion includes images from the original request.");
+    return { imageInputs, model };
+  }
+
+  private async draftSource(threadId: string, clientId: string): Promise<OriginalRequest & { thread: Thread }> {
     const [{ thread }, turn] = await Promise.all([
       this.options.transport.request("thread/read", { threadId }),
       this.options.history.completedDraftTurn(threadId, clientId),
@@ -126,7 +206,7 @@ class TurnRequests {
     const ashtray = approvedDraft(await this.options.settings.ashtray?.read(threadId), draftName);
     const selectedPermissions = implementationPermissions(ashtray, permissions);
     await this.checkPreviousImplementation(threadId, ashtray);
-    const { original, imageInputs, thread } = await this.approvalSource(threadId, ashtray.clientId);
+    const { original, imageInputs, thread } = await this.draftSource(threadId, ashtray.clientId);
     if (ciScope && (!hasText(thread.projectId) || !this.options.settings.managedCi)) {
       throw new Error("Select a project folder with a Telete workflow.");
     }

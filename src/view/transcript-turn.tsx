@@ -9,7 +9,7 @@ const TranscriptTurn = ({ turn, workspace, openConfirmation }: TranscriptProps &
   const { selected } = workspace.navigation;
   const { activeChat } = workspace.feeds;
 
-  const canChangeTurn = !isAshtray && Boolean(selected) && Boolean(activeChat) && workspace.connection.ready &&
+  const canChangeTurn = !isAshtray && Boolean(selected) && Boolean(activeChat) && !activeChat?.draftDiscussion && workspace.connection.ready &&
     !generating && !workspace.actions.busy && turn.status !== "inProgress" && turn.id !== "starting";
   const revertible = canChangeTurn && activeChat?.historyMode === "paginated";
   const editable = canChangeTurn && canCompose;

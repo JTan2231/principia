@@ -157,7 +157,8 @@ const completeAshtrayDraft = async (
   }
 };
 
-export { type ImageInput, type OriginalRequest, originalRequest } from "./ashtray-input";
+export { type ImageInput, type OriginalRequest, checkImageLimits, originalRequest } from "./ashtray-input";
+export { type DiscussionSeed, discussionSeed } from "./draft-discussion";
 export { AshtrayOutputError, ashtrayOutputSchema } from "./ashtray-schema";
 export { saveAshtrayDraft } from "./ashtray-storage";
 export {

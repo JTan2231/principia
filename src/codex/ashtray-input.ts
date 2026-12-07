@@ -11,7 +11,10 @@ interface OriginalRequest {
   readonly imageInputs: readonly ImageInput[];
 }
 
-const checkImageLimits = (images: DeepReadonly<readonly ImageInput[]>): void => {
+const checkImageLimits = (
+  images: DeepReadonly<readonly ImageInput[]>,
+  message = "The saved request exceeds the attachment limit. Start a draft with fewer or smaller images.",
+): void => {
   let encodedLength = 0;
   for (const part of images) {
     if ("url" in part) {
@@ -19,7 +22,7 @@ const checkImageLimits = (images: DeepReadonly<readonly ImageInput[]>): void => 
     }
   }
   if (images.length > maxChatImages || encodedLength > maxImageDataLength) {
-    throw new Error("The saved request exceeds the attachment limit. Start a draft with fewer or smaller images.");
+    throw new Error(message);
   }
 };
 
@@ -55,4 +58,4 @@ const originalRequest = (turn: Turn | undefined, clientId: string, cwd: string):
   throw new Error("Could not find the original Ashtray request.");
 };
 
-export { type ImageInput, type OriginalRequest, originalRequest };
+export { type ImageInput, type OriginalRequest, checkImageLimits, originalRequest };

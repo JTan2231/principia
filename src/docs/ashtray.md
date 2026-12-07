@@ -35,6 +35,22 @@ Select a layer. Select **Add**, **Modify**, or **Remove** to see that type of
 change. The matrix shows a change within one system on the diagonal. It
 shows a change that involves two systems in the cell for that pair.
 
+## Discuss a draft
+
+1. Open a saved draft. Select **Discuss draft** in the **Chat log** sidebar.
+2. Enter a question and select **Send message**. Principia starts a separate
+   chat in the draft's project. The matrix stays visible.
+3. Select **Chat log** to return to the source conversation.
+
+A discussion uses the draft version that was saved when you sent the first
+question. It also uses the initial request and its image attachments. In
+**Saved discussions**, select an earlier discussion to continue with its saved
+context. Select **New discussion** to use a later revision.
+
+Discussions use **Read-only** access. You can ask questions while Codex
+revises or implements the draft. The source chat keeps its own messages and
+activity.
+
 ## Revise a draft
 
 1. Open a draft and select the layer and type of change.

@@ -111,7 +111,10 @@ const useSubmissionResult = ({ openChat, current, setNavigation }: Pick<ReturnTy
     const active = current.current;
     if (active.kind !== "first-send") { return; }
     const generation = generationFor(state, active.clientId);
-    if (hasText(generation?.threadId)) { resolveFirstSend(active.clientId, generation.threadId, generation.chat); }
+    // A failed discussion start can remove the provisional thread before it accepts a turn.
+    if (hasText(generation?.threadId) && (!generation.chat?.draftDiscussion || hasText(generation.turnId))) {
+      resolveFirstSend(active.clientId, generation.threadId, generation.chat);
+    }
   }, [current, resolveFirstSend]);
 
   const failFirstSend = useCallback((clientId: string, hasGeneration: boolean) => {

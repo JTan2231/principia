@@ -1,9 +1,9 @@
-import { ASHTRAY_APPROVAL_LABEL, LiveTranscript } from "./transcript";
+import { ASHTRAY_APPROVAL_LABEL, LiveTranscript, PREVIEW_LENGTH } from "./transcript";
 import type { AshtrayChat, Message, ProjectFolder } from "#src/shared/rpc";
 import type { Context, TurnMode } from "./submission-context";
 import type { Params, Submission } from "./service-types";
+import { TurnDelivery, implementationMode } from "./turn-delivery";
 import { draftAttempt, submissionMode, verifyAssignment } from "./submission-context";
-import { implementationMode, startParams } from "./turn-start";
 import { nullable, optional } from "./protocol-fields";
 import { CodexConnectionError } from "./connection-error";
 import type { CollaborationMode } from "./generated/CollaborationMode";
@@ -16,8 +16,6 @@ import { ashtrayOutputSchema } from "./ashtray";
 import { checkProjectPath } from "./projects";
 import { hasText } from "#src/shared/text";
 import { settleActivity } from "./activity-message";
-
-const PREVIEW_LENGTH = 200;
 
 type TurnInput = Params<"send">;
 type ApprovalInput = Params<"approveAshtrayDraft">;
@@ -36,12 +34,14 @@ const failure = (error: unknown): { phase: "failed" | "unknown"; error: string }
 };
 
 class TurnSubmission {
+  private readonly delivery: TurnDelivery;
   private readonly options: Options;
   private readonly requests: TurnRequests;
 
   // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The service shares live session state with its owner.
   public constructor(options: Options) {
     this.options = options;
+    this.delivery = new TurnDelivery(options);
     this.requests = new TurnRequests(options);
   }
 
@@ -53,7 +53,7 @@ class TurnSubmission {
     return this.submitTurn(await this.requests.approval(input));
   }
 
-  private async context({ input, ashtray, ciScope, imageInputs }: DeepReadonly<Request>): Promise<Context> {
+  private async context({ input, ashtray, ciScope, discussion, imageInputs }: DeepReadonly<Request>): Promise<Context> {
     const { projectId, clientId = crypto.randomUUID() } = input;
     const folder = await this.requireFolder(projectId);
     const permissions = input.permissions ?? "read-only";
@@ -62,6 +62,7 @@ class TurnSubmission {
       ciScope,
       clientId,
       cwd: folder?.path ?? this.options.settings.cwd,
+      discussion,
       folder,
       imageInputs,
       input,
@@ -85,7 +86,7 @@ class TurnSubmission {
     try {
       const prepared = await this.prepare(context);
       managed.worktree = await this.beginManagedImplementation(prepared.threadId, context);
-      return await this.dispatch(submission, context, { ...prepared, ...managed });
+      return await this.delivery.start(context, { dispatch: { ...prepared, ...managed }, submission });
     } catch (error) {
       this.failSubmission(submission, error, Boolean(managed.worktree));
       throw error;
@@ -94,6 +95,15 @@ class TurnSubmission {
 
   private async prepare(context: DeepReadonly<Context>): Promise<Dispatch> {
     const thread = await this.prepareThread(context);
+    if (context.discussion) {
+      const discussion = await this.delivery.registerDiscussion(thread.threadId, {
+        clientId: context.clientId,
+        input: context.input,
+        seed: context.discussion,
+      });
+      this.publishFreshChat(thread.threadId, context);
+      return { ...thread, discussion, imageInputs: context.imageInputs };
+    }
     this.publishFreshChat(thread.threadId, context);
     const outputSchema = await this.prepareDispatch(thread.threadId, context);
     return { ...thread, imageInputs: context.imageInputs, outputSchema };
@@ -172,10 +182,18 @@ class TurnSubmission {
     cwd,
     mode,
     ciScope,
+    discussion,
   }: DeepReadonly<Context>): Promise<{ threadId: string; collaborationMode?: CollaborationMode }> {
     const { threadId, model, effort } = input;
     if (!hasText(threadId)) {
-      return { threadId: await this.options.history.startEmpty({ ashtray: mode === "drafting", folder, model }) };
+      return {
+        threadId: await this.options.history.startEmpty({
+          ashtray: mode === "drafting",
+          developerInstructions: discussion?.instructions,
+          folder,
+          model,
+        }),
+      };
     }
     const fresh = this.options.conversation.fresh.get(threadId);
     const current = fresh ?? (await this.options.history.resumeIdle(threadId, cwd, mode === "drafting"));
@@ -187,7 +205,7 @@ class TurnSubmission {
     return { collaborationMode, threadId };
   }
 
-  private publishFreshChat(threadId: string, { input, clientId, attempt, permissions }: DeepReadonly<Context>): void {
+  private publishFreshChat(threadId: string, { input, clientId, attempt, discussion, permissions }: DeepReadonly<Context>): void {
     const fresh = this.options.conversation.fresh.get(threadId);
     if (!fresh) {
       return;
@@ -196,6 +214,7 @@ class TurnSubmission {
     fresh.chat = {
       ...fresh.chat,
       preview: (text.trim() || (input.images?.[0]?.name ?? "")).slice(0, PREVIEW_LENGTH),
+      ...(discussion && { draftDiscussion: { draftName: discussion.draftName } }),
       ...(hasText(effort) && { reasoningEffort: effort }),
       ...((Boolean(input.permissions) || Boolean(attempt)) && { permissions }),
     };
@@ -240,34 +259,6 @@ class TurnSubmission {
     }
     const { worktree } = await managedCi.begin({ clientId, cwd: folder.path, scope, threadId });
     return worktree;
-  }
-
-  private cancelBeforeDispatch(threadId: string, clientId: string, worktree: string | undefined): void {
-    if (hasText(worktree)) {
-      this.options.settings.managedCi?.finish(threadId, clientId, false);
-    }
-    this.options.conversation.patchGeneration(clientId, { phase: "interrupted" });
-    this.options.conversation.submissions.delete(clientId);
-  }
-
-  private async dispatch(
-    submission: Submission,
-    context: DeepReadonly<Context>,
-    // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Pass the recursive output schema through to the transport.
-    options: Dispatch,
-  ): Promise<{ threadId: string }> {
-    const { threadId, worktree } = options;
-    if (this.options.conversation.getGeneration(context.clientId)?.phase === "stopping") {
-      this.cancelBeforeDispatch(threadId, context.clientId, worktree);
-      return { threadId };
-    }
-    submission.transcript = new LiveTranscript(context.mode, this.options.settings.images.projector(threadId, worktree ?? context.cwd));
-    submission.turnRequested = true;
-    const { turn } = await this.options.transport.request("turn/start", startParams(context, options));
-    if (this.options.conversation.submissions.get(context.clientId) === submission) {
-      await this.options.handleTurn(threadId, turn);
-    }
-    return { threadId };
   }
 
   private failSubmission(submission: Submission, error: unknown, managed: boolean): void {

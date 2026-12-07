@@ -3,6 +3,7 @@ import type { ImageFile } from "./stage-images";
 import type { MessageDraft } from "./message-draft";
 import React from "react";
 import { emptyDraft } from "./message-draft";
+import { hasText } from "#src/shared/text";
 import { messageFor } from "./feed";
 import { stageImages } from "./stage-images";
 
@@ -13,9 +14,10 @@ interface ComposerImages {
   readonly supportsImages: boolean;
 }
 
-const useComposerImages = ({ bridge, delivery: { drafts, setDraft }, navigation: { draftKey }, settings }: ChatWorkspace): ComposerImages => {
+const useComposerImages = ({ bridge, delivery: { drafts, setDraft }, discussionSourceId, navigation: { draftKey, selectedId }, settings }: ChatWorkspace): ComposerImages => {
   const draft = drafts[draftKey] ?? emptyDraft;
-  const supportsImages = settings.selectedModel?.inputModalities.includes("image") !== false;
+  const supportsImages = (hasText(discussionSourceId) && !hasText(selectedId)) ||
+    settings.selectedModel?.inputModalities.includes("image") !== false;
   const reportError = React.useCallback((imageError: string) => {
     setDraft(draftKey, previous => ({ ...previous, imageError, staging: false }));
   }, [draftKey, setDraft]);

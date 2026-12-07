@@ -63,7 +63,7 @@ const useFollowScroll = (): Pick<WorkspaceViewportResult, "follow" | "following"
 
   const updateFollowing = (): void => {
     const el = transcript.current;
-    if (!el) { return; }
+    if (!el || el.clientHeight === 0) { return; }
     scrollToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < followThresholdPixels;
     setFollowing(scrollToBottom.current);
   };
@@ -93,7 +93,7 @@ const useWorkspaceViewport = (): WorkspaceViewportResult => {
 
   const restorePosition = useCallback((busy: boolean) => {
     const el = transcript.current;
-    if (!el) { return; }
+    if (!el || el.clientHeight === 0) { return; }
     const earlier = earlierPosition.current;
     if (earlier !== false && !busy) {
       el.scrollTo({ top: earlier.top + el.scrollHeight - earlier.height });

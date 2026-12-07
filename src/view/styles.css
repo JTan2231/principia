@@ -1023,13 +1023,53 @@ p, h1, h2 { margin: 0; }
   flex: none;
   justify-content: space-between;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   min-height: 42px;
   padding: 8px var(--chat-sidebar-inset);
   border-bottom: 1px solid var(--line);
 }
 
 .ashtray-log-heading h2 { font-size: 14px; }
+
+.ashtray-sidebar-panel:not([hidden]) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.ashtray-log-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-inline: var(--chat-sidebar-inset);
+}
+
+.draft-discussion-controls {
+  display: grid;
+  gap: 6px;
+  padding: 8px var(--chat-sidebar-inset);
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.draft-discussion-controls:empty { display: none; }
+.draft-discussion-controls > label { display: grid; gap: 4px; }
+.draft-discussion-controls .settings-picker { width: 100%; max-width: none; }
+
+.draft-discussion-composer {
+  flex: none;
+  max-height: 60%;
+  padding: 8px var(--chat-sidebar-inset) 12px;
+  overflow: auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.draft-discussion-composer > p { margin-bottom: 6px; }
+.draft-discussion-composer > .text-button { display: block; margin: 0 0 4px auto; }
+.ashtray-sidebar-panel .workspace-notice { margin-inline: var(--chat-sidebar-inset); }
 .ashtray-chat-sidebar .transcript { flex: 1; overscroll-behavior: auto; }
 .ashtray-chat-sidebar .transcript-content { width: auto; margin-inline: var(--chat-sidebar-inset); padding: 12px 0 16px; }
 

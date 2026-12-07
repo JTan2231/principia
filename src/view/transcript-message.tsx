@@ -19,7 +19,7 @@ const TranscriptMessage = ({ message, workspace, openConfirmation, editable, rev
       <div className="message-role">{labels.you}</div>
       {message.text && <Markdown variant="user" text={message.text} openLink={openChatLink} lineBreaks />}
       <MessageImages images={message.images} />
-      {selected && <TurnMessageActions editable={editable} revertible={revertible} hasResponse={hasResponse}
+      {selected && openConfirmation && <TurnMessageActions editable={editable} revertible={revertible} hasResponse={hasResponse}
         selected={selected} turnId={turnId} text={message.text} images={message.images} openConfirmation={openConfirmation} />}
     </div>;
     return <div className="message message-user">{content}</div>;

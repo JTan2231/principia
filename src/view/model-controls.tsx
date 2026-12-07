@@ -10,7 +10,7 @@ const effortLabel = (effort: string): string => {
 };
 
 const ModelControls = ({ settings, selectedId, disabled }: { readonly settings: ChatWorkspace["settings"]; readonly selectedId?: string; readonly disabled: boolean }): React.ReactNode => {
-  const { efforts, effortValue, permissionValue, updateChatSettings, choosePermissions } = settings;
+  const { efforts, effortValue, permissionValue, permissionsLocked, updateChatSettings, choosePermissions } = settings;
   const handlePermissions = React.useCallback((event: React.ChangeEvent<HTMLSelectElement>) => { choosePermissions(event.currentTarget.value); }, [choosePermissions]);
 
   const handleReasoningEffort = React.useCallback((event: React.ChangeEvent<HTMLSelectElement>) => { updateChatSettings({ effort: event.target.value }); }, [updateChatSettings]);
@@ -25,7 +25,7 @@ const ModelControls = ({ settings, selectedId, disabled }: { readonly settings: 
       {efforts.map(effort => <option key={effort} value={effort}>{effortLabel(effort)}</option>)}
     </select>
     <select className="settings-picker" aria-label="Permissions" title="Permissions" value={permissionValue}
-      disabled={disabled} onChange={handlePermissions}>
+      disabled={disabled || permissionsLocked} onChange={handlePermissions}>
       {Object.entries(permissionLabels).map(([value, label]: readonly [string, string]) => <option key={value} value={value}>{label}</option>)}
     </select>
   </>;

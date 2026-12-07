@@ -1,23 +1,24 @@
 import type { AshtrayChat, ChatPage, ChatSummary, Generation, Page, ProjectFolder } from "#src/shared/rpc";
 import type { CodexServiceOptions, FreshChat, Params } from "./service-types";
 import { PAGE_SIZE, TurnHistory } from "./turn-history";
+import { PREVIEW_LENGTH, displayTurn, matchesClient, summarize } from "./transcript";
 import { ashtrayDeveloperInstructions, finalDraftText } from "./ashtray";
-import { displayTurn, matchesClient, summarize } from "./transcript";
 import { nullable, optional } from "./protocol-fields";
 import type { AshtrayApprovals } from "./ashtray-approvals";
 import type { CodexProjects } from "./projects";
 import type { CodexTransport } from "./transport";
 import type { ConversationState } from "./conversation-state";
 import type { DeepReadonly } from "#src/shared/readonly";
+import type { DiscussionRecord } from "./draft-discussion";
 import type { Turn } from "./generated/v2/Turn";
 import { hasText } from "#src/shared/text";
-import { verifyProjectCwd } from "./projects";
+import { verifyThreadFolder } from "./projects";
 
 interface Options {
   readonly ashtrayApprovals: Readonly<Pick<AshtrayApprovals, "forget" | "isApproved">>;
   readonly conversation: ConversationState;
   readonly transport: CodexTransport;
-  readonly settings: Pick<CodexServiceOptions, "ashtray" | "chatPermissions" | "cwd" | "images" | "managedCi">;
+  readonly settings: Pick<CodexServiceOptions, "ashtray" | "chatPermissions" | "cwd" | "draftDiscussions" | "images" | "managedCi">;
   readonly projects: Pick<CodexProjects, "requireFolder">;
   readonly draftSaves: ReadonlyMap<string, Promise<AshtrayChat>>;
   readonly clearRevision: (threadId: string) => void;
@@ -26,19 +27,6 @@ interface Options {
 
 const inProgress = (generation: DeepReadonly<Generation | undefined>): boolean =>
   generation?.phase === "sending" || generation?.phase === "running" || generation?.phase === "stopping" || generation?.phase === "saving";
-
-const verifyFolder = (
-  { cwd, projectId }: Readonly<{ cwd: string; projectId: string | null }>,
-  folder: DeepReadonly<ProjectFolder> | undefined,
-  mismatch: string,
-): void => {
-  if (folder) {
-    verifyProjectCwd(cwd, folder);
-    if (projectId !== folder.id) {
-      throw new Error(mismatch);
-    }
-  }
-};
 
 const defaultCwd = (projectId: string | null, cwd: string): string | undefined => {
   if (hasText(projectId)) {
@@ -101,12 +89,13 @@ class ChatHistory extends TurnHistory {
   }
 
   public async readChat({ threadId, cursor }: Params<"readChat">): Promise<ChatPage> {
+    const discussion = await this.options.settings.draftDiscussions?.read(threadId);
     const fresh = this.options.conversation.fresh.get(threadId);
     if (fresh) {
       const ashtray =
         (await this.options.settings.ashtray?.read(threadId)) ?? this.options.conversation.findGeneration(threadId)?.[1].ashtray;
       return {
-        chat: await this.withChatMetadata(fresh.chat, ashtray),
+        chat: await this.withChatMetadata(fresh.chat, ashtray, discussion),
         data: [],
         nextCursor: nullable(),
         ...(ashtray && { ashtray }),
@@ -120,11 +109,15 @@ class ChatHistory extends TurnHistory {
     const projectImage = this.options.settings.images.projector(threadId, thread.cwd);
     const ashtray = await this.resolveDraft({ cursor, data, stored, threadId });
     return {
-      chat: await this.withChatMetadata(summarize(thread, Boolean(ashtray)), ashtray),
-      data: data.toReversed().map((turn) => displayTurn(turn, ashtray, projectImage)),
+      chat: await this.withChatMetadata(summarize(thread, Boolean(ashtray)), ashtray, discussion),
+      data: data.toReversed().map((turn) => displayTurn(turn, { ashtray, discussion, projectImage })),
       nextCursor,
       ...(ashtray && { ashtray }),
     };
+  }
+
+  public async discussionPosted(record: DiscussionRecord): Promise<boolean> {
+    return record.posted || Boolean(await this.findClientTurn(record.threadId, record.firstClientId));
   }
 
   private async resolveDraft({
@@ -172,10 +165,17 @@ class ChatHistory extends TurnHistory {
     this.options.conversation.historyChanged(threadId);
   }
 
-  public async branchChat({ threadId, beforeTurnId }: Params<"branchChat">): Promise<{ threadId: string }> {
+  private async checkEditable(threadId: string, ashtrayMessage: string): Promise<void> {
     if (await this.options.settings.ashtray?.read(threadId)) {
-      throw new Error("Start a new chat to make another Ashtray draft.");
+      throw new Error(ashtrayMessage);
     }
+    if (await this.options.settings.draftDiscussions?.read(threadId)) {
+      throw new Error("Start another discussion from the saved draft.");
+    }
+  }
+
+  public async branchChat({ threadId, beforeTurnId }: Params<"branchChat">): Promise<{ threadId: string }> {
+    await this.checkEditable(threadId, "Start a new chat to make another Ashtray draft.");
     const folder = await this.parentFolder(threadId);
     const previous = await this.previousTurn(threadId, beforeTurnId);
     if (!previous) {
@@ -190,15 +190,13 @@ class ChatHistory extends TurnHistory {
       sandbox: "read-only",
       threadId,
     });
-    verifyFolder({ cwd, projectId: thread.projectId }, folder, "Codex did not copy the project to the new chat.");
+    verifyThreadFolder({ cwd, projectId: thread.projectId }, folder, "Codex did not copy the project to the new chat.");
     this.options.conversation.historyChanged(thread.id);
     return { threadId: thread.id };
   }
 
   public async revertChat({ threadId, beforeTurnId }: Params<"revertChat">): Promise<void> {
-    if (await this.options.settings.ashtray?.read(threadId)) {
-      throw new Error("Ashtray drafting chats do not support removing turns.");
-    }
+    await this.checkEditable(threadId, "Ashtray drafting chats do not support removing turns.");
     const { thread } = await this.options.transport.request("thread/read", { threadId });
     if (thread.historyMode !== "paginated") {
       throw new Error("This saved chat does not support removing later turns.");
@@ -215,6 +213,7 @@ class ChatHistory extends TurnHistory {
     await Promise.allSettled([
       this.options.settings.ashtray?.remove?.(threadId),
       this.options.settings.chatPermissions?.remove(threadId),
+      this.options.settings.draftDiscussions?.remove(threadId),
       this.options.settings.managedCi?.remove(threadId),
     ]);
     this.options.conversation.fresh.delete(threadId);
@@ -226,16 +225,23 @@ class ChatHistory extends TurnHistory {
   private async withChatMetadata(
     chat: DeepReadonly<ChatSummary>,
     ashtray: DeepReadonly<AshtrayChat | null | undefined>,
+    discussion?: DiscussionRecord,
   ): Promise<ChatSummary> {
     if (ashtray) {
       const approved = await this.options.ashtrayApprovals.isApproved(chat.id, ashtray);
       return { ...chat, ...(ashtray.permissions && { permissions: ashtray.permissions }), approved };
     }
-    const permissions = await this.options.settings.chatPermissions?.read(chat.id);
-    if (permissions) {
-      return { ...chat, permissions };
+    const savedDiscussion = discussion ?? await this.options.settings.draftDiscussions?.read(chat.id);
+    if (savedDiscussion) {
+      return {
+        ...chat,
+        draftDiscussion: { draftName: savedDiscussion.draftName },
+        permissions: "read-only",
+        preview: (savedDiscussion.question.trim() || "Draft discussion").slice(0, PREVIEW_LENGTH),
+      };
     }
-    return chat;
+    const permissions = await this.options.settings.chatPermissions?.read(chat.id);
+    return { ...chat, ...(permissions && { permissions }) };
   }
 
   private async parentFolder(threadId: string): Promise<ProjectFolder | undefined> {
@@ -252,17 +258,19 @@ class ChatHistory extends TurnHistory {
     model,
     ashtray = false,
     folder,
-  }: DeepReadonly<{ model?: string; ashtray?: boolean; folder?: ProjectFolder }>): Promise<string> {
+    developerInstructions,
+  }: DeepReadonly<{ model?: string; ashtray?: boolean; folder?: ProjectFolder; developerInstructions?: string }>): Promise<string> {
+    const instructions = (ashtray && ashtrayDeveloperInstructions) || developerInstructions;
     const { thread, cwd } = await this.options.transport.request("thread/start", {
       approvalPolicy: "never",
       cwd: folder?.path ?? this.options.settings.cwd,
-      ...(ashtray && { developerInstructions: ashtrayDeveloperInstructions }),
+      developerInstructions: instructions,
       ephemeral: false,
       model,
       projectId: folder?.id,
       sandbox: "read-only",
     });
-    verifyFolder({ cwd, projectId: thread.projectId }, folder, "Codex could not assign the new chat to the project.");
+    verifyThreadFolder({ cwd, projectId: thread.projectId }, folder, "Codex could not assign the new chat to the project.");
     this.options.conversation.fresh.set(thread.id, { chat: summarize(thread, ashtray), cwd });
     return thread.id;
   }

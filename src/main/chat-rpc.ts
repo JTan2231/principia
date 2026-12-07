@@ -15,11 +15,12 @@ import {
   validateThread,
 } from "./rpc-validation";
 import { isDefined } from "#src/shared/optional";
+import { isJsonObject } from "./private-json";
 import { maxChatImages } from "#src/shared/image-limits";
 
 const chatActions = (
   host: RpcHost,
-): RequestHandlers<"branchChat" | "deleteChat" | "listChats" | "readChat" | "renameChat" | "revertChat" | "stop"> => ({
+): RequestHandlers<"branchChat" | "deleteChat" | "listChats" | "listDraftDiscussions" | "readChat" | "renameChat" | "revertChat" | "stop"> => ({
   branchChat: async (params): Reply<"branchChat"> => {
     validateThread(params);
     text(params.beforeTurnId, "turn ID", maxIdentifierLength);
@@ -32,6 +33,10 @@ const chatActions = (
   listChats: async (params): Reply<"listChats"> => {
     validatePage(params.cursor);
     return host.codex().listChats(params);
+  },
+  listDraftDiscussions: async (params): Reply<"listDraftDiscussions"> => {
+    validateThread(params);
+    return host.codex().listDraftDiscussions(params);
   },
   readChat: async (params): Reply<"readChat"> => {
     validateThread(params);
@@ -114,6 +119,21 @@ const validateMessage = (params: { readonly text: string; readonly images?: read
   }
 };
 
+const validateDiscussion = ({ draftDiscussion, projectId, threadId, type }: Readonly<{
+  draftDiscussion?: unknown;
+  projectId?: string;
+  threadId?: string;
+  type?: string;
+}>): void => {
+  if (!isDefined(draftDiscussion)) {
+    return;
+  }
+  if (!isJsonObject(draftDiscussion) || isDefined(projectId) || isDefined(threadId) || type === "ashtray") {
+    throw new Error("Select a saved draft before starting a discussion.");
+  }
+  text(draftDiscussion.threadId, "draft chat ID", maxIdentifierLength);
+};
+
 const sessionActions = (
   host: RpcHost,
 ): RequestHandlers<"cancelLogin" | "getState" | "listModels" | "login" | "logout" | "reconnect" | "respondToApproval" | "send"> => ({
@@ -134,6 +154,7 @@ const sessionActions = (
     }
     validateDestination(params);
     validateChatDefaults(params);
+    validateDiscussion(params);
     validateMessage(params);
     return host.codex().send(params);
   },

@@ -13,6 +13,7 @@ interface ChatWorkspaceResult {
   readonly bridge: AppBridge;
   readonly connection: ReturnType<typeof useWorkspaceConnection>;
   readonly conversation: ReturnType<typeof useWorkspaceConversation>;
+  readonly discussionSourceId?: string;
   readonly delivery: ReturnType<typeof useChatDelivery>;
   readonly feeds: ReturnType<typeof useChatFeeds>;
   readonly navigation: ReturnType<typeof useWorkspaceNavigation>;
@@ -49,7 +50,15 @@ const useWorkspaceLayout = ({
   }, [activityLabel, busy, lateActivity, live, pages, restorePosition, revision, selectedId, sendingDraft, visible]);
 };
 
-const useChatWorkspace = (bridge: AppBridge): ChatWorkspaceResult => {
+interface WorkspaceOptions {
+  readonly discussionSourceId?: string;
+  readonly visible?: boolean;
+}
+
+const useChatWorkspace = (
+  bridge: AppBridge,
+  { discussionSourceId, visible = true }: WorkspaceOptions = {},
+): ChatWorkspaceResult => {
   const actions = useWorkspaceActions(bridge);
   const viewport = useWorkspaceViewport();
   const navigation = useWorkspaceNavigation(viewport, actions.setActionError);
@@ -60,6 +69,7 @@ const useChatWorkspace = (bridge: AppBridge): ChatWorkspaceResult => {
     activeChat: feeds.activeChat,
     ashtrayPermissions: feeds.ashtray?.permissions,
     bridge,
+    discussion: Boolean(discussionSourceId),
     ready: connection.ready,
     recoveredOptions: navigation.recoveredOptions,
     selectedId: navigation.selectedId,
@@ -82,9 +92,9 @@ const useChatWorkspace = (bridge: AppBridge): ChatWorkspaceResult => {
     feeds,
     navigation,
     viewport,
-    visible: navigation.surface === "chat",
+    visible: visible && navigation.surface === "chat",
   });
-  return { actions, bridge, connection, conversation, delivery, feeds, navigation, settings, viewport };
+  return { actions, bridge, connection, conversation, delivery, discussionSourceId, feeds, navigation, settings, viewport };
 };
 
 type ChatWorkspace = ReturnType<typeof useChatWorkspace>;

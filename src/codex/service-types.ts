@@ -3,6 +3,7 @@ import type { ManagedCiScope, ManagedCiSummary } from "#src/shared/managed-ci";
 import type { AshtrayStorage } from "./ashtray";
 import type { ChatImages } from "#src/main/chat-images";
 import type { DeepReadonly } from "#src/shared/readonly";
+import type { DraftDiscussionStorage } from "./draft-discussion";
 import type { IncomingMessage } from "./transport";
 import type { LiveTranscript } from "./transcript";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
@@ -19,6 +20,7 @@ interface CodexServiceOptions {
     readonly remove: (threadId: string) => Promise<void>;
   };
   readonly ashtray?: AshtrayStorage;
+  readonly draftDiscussions?: DraftDiscussionStorage;
   readonly readAshtrayGuidelines?: () => Promise<string | null>;
   readonly managedCi?: {
     readonly begin: (

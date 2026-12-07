@@ -4,9 +4,10 @@ import { Icon } from "./icon";
 import React from "react";
 import { hasText } from "#src/shared/text";
 import { labels } from "./labels";
+import { optionalAttribute } from "./optional-attribute";
 
 const WorkspaceNotices = ({ workspace }: { readonly workspace: ChatWorkspace }): React.ReactNode => {
-  const { actions, connection, delivery, navigation, settings } = workspace;
+  const { actions, connection, delivery, discussionSourceId, navigation, settings } = workspace;
   const { actionError, setActionError } = actions;
   const { selectedId } = navigation;
   const handleDismissError = React.useCallback(() => {
@@ -16,7 +17,9 @@ const WorkspaceNotices = ({ workspace }: { readonly workspace: ChatWorkspace }):
 
   const { defaultsError, retryDefaults } = settings;
   const responseError = delivery.responseErrors.get(selectedId ?? "");
-  const blockingNotice = [actionError, responseError, connection.appState.error].find(message => hasText(message));
+  const blockingNotice = [
+    actionError, responseError, optionalAttribute(!hasText(discussionSourceId), connection.appState.error ?? ""),
+  ].find(message => hasText(message));
   const workspaceNotice = hasText(blockingNotice) && <div className="workspace-notice" role="alert">
     <Icon name="alert" size={18} />
     <span>{blockingNotice}</span>
@@ -25,7 +28,7 @@ const WorkspaceNotices = ({ workspace }: { readonly workspace: ChatWorkspace }):
       <Icon name="close" size={16} />
     </button>}
   </div>;
-  const workspaceNoticeContent = hasText(defaultsError) && <div className="workspace-notice" role="alert">
+  const workspaceNoticeContent = !hasText(discussionSourceId) && hasText(defaultsError) && <div className="workspace-notice" role="alert">
     <Icon name="alert" size={18} />
     <span>{defaultsError}</span>
     <button type="button" className="text-button" onClick={retryDefaults}>{labels.retry}</button>
@@ -33,7 +36,7 @@ const WorkspaceNotices = ({ workspace }: { readonly workspace: ChatWorkspace }):
   return <>
     {workspaceNotice}
     {workspaceNoticeContent}
-    <ApprovalNotice workspace={workspace} />
+    {!hasText(discussionSourceId) && <ApprovalNotice workspace={workspace} />}
   </>;
 };
 

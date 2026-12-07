@@ -47,6 +47,12 @@ interface AshtrayRevision {
   revisedDraft?: AshtrayDraft;
 }
 
+interface DraftDiscussion {
+  readonly threadId: string;
+  readonly draftName: string;
+  readonly createdAt: number;
+}
+
 interface ChatSummary {
   id: string;
   name: string | null;
@@ -56,6 +62,7 @@ interface ChatSummary {
   model: string | null;
   reasoningEffort: string | null;
   type?: ChatType;
+  draftDiscussion?: Pick<DraftDiscussion, "draftName">;
   approved?: boolean;
   permissions?: PermissionMode;
   projectId?: string | null;
@@ -155,6 +162,7 @@ interface AppRequests {
   addProjectFolder: Request<undefined, ProjectFolder | null>;
   openChatLink: Request<{ url: string; }, void>;
   listChats: Request<{ cursor?: string; }, Page<ChatSummary>>;
+  listDraftDiscussions: Request<{ threadId: string; }, DraftDiscussion[]>;
   readChat: Request<{ threadId: string; cursor?: string; }, ChatPage>;
   readImage: Request<{ id: string; }, string>;
   readMarkdownImage: Request<{ threadId: string; path: string; }, string>;
@@ -167,6 +175,7 @@ interface AppRequests {
     text: string;
     model?: string;
     effort?: string;
+    draftDiscussion?: { readonly threadId: string; };
     permissions?: PermissionMode;
     type?: ChatType;
   }, { threadId: string; }>;
@@ -232,6 +241,7 @@ export type {
   ChatTurn,
   ChatType,
   DesktopRPC,
+  DraftDiscussion,
   Generation,
   Message,
   ModelOption,

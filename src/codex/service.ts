@@ -4,6 +4,7 @@ import type {
   AppState,
   ChatPage,
   ChatSummary,
+  DraftDiscussion,
   ModelOption,
   Page,
   ProjectFolder,
@@ -14,6 +15,7 @@ import type { DeepReadonly } from "#src/shared/readonly";
 import type { ManagedCiSummary } from "#src/shared/managed-ci";
 import { finalDraftText } from "./ashtray";
 import { hasText } from "#src/shared/text";
+import { optional } from "./protocol-fields";
 
 const ACCOUNT_OPERATION = Symbol("account operation");
 const PROJECT_OPERATION = Symbol("project operation");
@@ -85,6 +87,24 @@ class CodexService implements Omit<
 
   public async readChat(params: Params<"readChat">): Promise<ChatPage> {
     return this.session.history.readChat(params);
+  }
+
+  public async listDraftDiscussions({ threadId }: Params<"listDraftDiscussions">): Promise<DraftDiscussion[]> {
+    const { history, options } = this.session;
+    const records = (await options.draftDiscussions?.list(threadId)) ?? [];
+    const checked = await Promise.allSettled(records.map(async (record): Promise<DraftDiscussion | undefined> => {
+      if (await history.discussionPosted(record)) {
+        return { createdAt: record.createdAt, draftName: record.draftName, threadId: record.threadId };
+      }
+      return optional();
+    }));
+    const listed = checked.flatMap((result: Readonly<PromiseSettledResult<DraftDiscussion | undefined>>) => {
+      if (result.status === "fulfilled" && result.value) {
+        return [result.value];
+      }
+      return [];
+    });
+    return listed.toSorted((left, right) => right.createdAt - left.createdAt);
   }
 
   public async readMarkdownImage({ threadId, path }: Params<"readMarkdownImage">): Promise<string> {

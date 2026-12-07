@@ -12,7 +12,7 @@ interface TurnMessageActionsProps {
   readonly turnId: string;
   readonly text: string;
   readonly images?: readonly ChatImage[];
-  readonly openConfirmation: TranscriptProps["openConfirmation"];
+  readonly openConfirmation: NonNullable<TranscriptProps["openConfirmation"]>;
 }
 const TurnMessageActions = ({ selected, turnId, text, images, openConfirmation, editable, revertible, hasResponse }: TurnMessageActionsProps): React.ReactNode => {
   const edit = React.useCallback(() => { openConfirmation({ chat: selected, images, turnId, type: "branch" }, text); }, [images, openConfirmation, selected, text, turnId]);

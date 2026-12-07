@@ -49,7 +49,7 @@ const conversationLayout = (
   {
     navigation: { view, selected, selectedId },
     feeds: { activeChat, ashtray },
-    settings: { newChatDefaults, newChatType },
+    settings: { newChatReady, newChatType },
     connection: { ready, signedIn },
   }: ConversationSources,
   hasDraft: boolean
@@ -65,7 +65,7 @@ const conversationLayout = (
     signedIn &&
     !hasDraft &&
     ashtray?.canRetrySave !== true &&
-    ((Boolean(selected) && Boolean(activeChat)) || (!selected && Boolean(newChatDefaults)));
+    ((Boolean(selected) && Boolean(activeChat)) || (!selected && newChatReady));
   const showComposer =
     !hasDraft && ashtray?.canRetrySave !== true && (!isAshtray || !hasText(selectedId) || Boolean(ashtray));
   return { canCompose, isAshtray, isNewChat, isTranscript, showComposer };

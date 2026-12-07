@@ -1,6 +1,7 @@
 import type { AshtrayChat, PermissionMode, ProjectFolder } from "#src/shared/rpc";
 import { nullable, optional } from "./protocol-fields";
 import type { DeepReadonly } from "#src/shared/readonly";
+import type { DiscussionSeed } from "./draft-discussion";
 import type { ImageInput } from "./ashtray-input";
 import type { LiveTranscript } from "./transcript";
 import type { ManagedCiScope } from "#src/shared/managed-ci";
@@ -20,6 +21,7 @@ interface Context {
   readonly attempt: AshtrayChat | undefined;
   readonly permissions: PermissionMode;
   readonly ciScope: ManagedCiScope | undefined;
+  readonly discussion: DiscussionSeed | undefined;
 }
 
 const draftAttempt = (

@@ -9,13 +9,15 @@ import { useComposerImages } from "./use-composer-images";
 import { useComposerInput } from "./use-composer-input";
 import { useImageEvents } from "./use-image-events";
 
-const placeholderFor = (online: boolean, ashtray: boolean): string => {
+const placeholderFor = (online: boolean, ashtray: boolean, discussion: boolean): string => {
   if (!online) { return "Codex is offline"; }
   if (ashtray) { return "Describe the changes you want to draft"; }
+  if (discussion) { return "Ask about the draft"; }
   return "Message Codex";
 };
 const ComposerForm = ({ workspace }: { readonly workspace: ChatWorkspace }): React.ReactNode => {
-  const { conversation, viewport, connection } = workspace;
+  const { conversation, viewport, connection, discussionSourceId } = workspace;
+  const inputId = React.useId();
   const { canCompose, isAshtray, generating } = conversation;
   const { draft, attach, remove, supportsImages } = useComposerImages(workspace);
   const incompatible = Boolean(draft.images?.length) && !supportsImages;
@@ -30,9 +32,9 @@ const ComposerForm = ({ workspace }: { readonly workspace: ChatWorkspace }): Rea
     {incompatible && <p className="composer-image-status" role="alert">{labels.selectImageModel}</p>}
     {Boolean(draft.imageError) && !incompatible && <p className="composer-image-status" role="alert">{draft.imageError}</p>}
     <AttachmentPicker attach={attach} supportsImages={supportsImages} disabled={inputDisabled || draft.staging === true || !supportsImages} />
-    <label className="visually-hidden" htmlFor="compose-message">{labels.messageCodex}</label>
-    <textarea id="compose-message" ref={viewport.composer} rows={1} value={draft.text} onKeyDown={keyDown} onChange={change}
-      placeholder={placeholderFor(connection.online, isAshtray)} disabled={inputDisabled} maxLength={65_536} />
+    <label className="visually-hidden" htmlFor={inputId}>{labels.messageCodex}</label>
+    <textarea id={inputId} ref={viewport.composer} rows={1} value={draft.text} onKeyDown={keyDown} onChange={change}
+      placeholder={placeholderFor(connection.online, isAshtray, Boolean(discussionSourceId))} disabled={inputDisabled} maxLength={65_536} />
     <ComposerSendButton workspace={workspace} canSend={canSend} />
   </form>;
 };

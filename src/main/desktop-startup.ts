@@ -4,6 +4,7 @@ import type { DeepReadonly } from "#src/shared/readonly";
 import type { RpcHost } from "./rpc-host";
 import { ashtrayChats } from "./ashtray-chats";
 import { chatPermissions } from "./chat-permissions";
+import { draftDiscussions } from "./draft-discussions";
 import { isMissingFile } from "./private-json";
 import { prepareProfile } from "./profile";
 import { verifyCodexPackage } from "./pin";
@@ -38,6 +39,7 @@ const connectService = async (startup: Startup): Promise<CodexService | undefine
           ashtray: ashtrayChats(startup.dataDirectory),
           binary,
           chatPermissions: chatPermissions(startup.dataDirectory),
+          draftDiscussions: draftDiscussions(startup.dataDirectory),
           images: startup.host.images,
           managedCi: startup.managedCi,
           openSignInUrl: startup.openSignInUrl,

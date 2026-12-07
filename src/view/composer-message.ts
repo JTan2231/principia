@@ -20,10 +20,13 @@ const modelOptions = (
 };
 
 const composerMessage = (
-  { navigation, settings }: Pick<ChatWorkspace, "navigation" | "settings">,
+  { discussionSourceId, navigation, settings }: Pick<ChatWorkspace, "discussionSourceId" | "navigation" | "settings">,
   { text, images }: MessageDraft
 ): Parameters<AppBridge["send"]>[0] => {
   const { selected, composerProjectId } = navigation;
+  if (!selected && hasText(discussionSourceId)) {
+    return { draftDiscussion: { threadId: discussionSourceId }, images, permissions: "read-only", text };
+  }
   const message: Parameters<AppBridge["send"]>[0] = {
     ...modelOptions(settings, Boolean(selected)),
     images,

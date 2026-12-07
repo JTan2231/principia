@@ -1,5 +1,6 @@
 import type { AshtrayChat, ChatSummary, ChatTurn, Message } from "#src/shared/rpc";
 import { displayActivity, settleActivity } from "./activity-message";
+import { nullable, optional } from "./protocol-fields";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { ProjectImage } from "./transcript-images";
 import type { Thread } from "./generated/v2/Thread";
@@ -7,12 +8,12 @@ import type { ThreadItem } from "./generated/v2/ThreadItem";
 import type { Turn } from "./generated/v2/Turn";
 import { TurnActivity } from "./activity";
 import { hasText } from "#src/shared/text";
-import { nullable } from "./protocol-fields";
 import { projectItemImages } from "./transcript-images";
 
 type AgentMessage = Extract<ThreadItem, { type: "agentMessage" }>;
 
 const NO_MATCH = -1;
+const PREVIEW_LENGTH = 200;
 const ASHTRAY_APPROVAL_LABEL = "Approved Ashtray draft.";
 
 const summarize = (thread: Thread, ashtray = false): ChatSummary => ({
@@ -29,6 +30,17 @@ const summarize = (thread: Thread, ashtray = false): ChatSummary => ({
 
 type TranscriptMode = "chat" | "drafting" | "implementing";
 
+interface DiscussionQuestion {
+  readonly question: string;
+  readonly imageCount: number;
+  readonly firstClientId: string;
+}
+
+interface Presentation {
+  readonly projectImage?: ProjectImage;
+  readonly discussion?: DiscussionQuestion;
+}
+
 const userText = (content: DeepReadonly<Extract<ThreadItem, { type: "userMessage" }>["content"]>, mode: TranscriptMode): string => {
   if (mode === "implementing") {
     return ASHTRAY_APPROVAL_LABEL;
@@ -39,7 +51,11 @@ const userText = (content: DeepReadonly<Extract<ThreadItem, { type: "userMessage
     .join("\n");
 };
 
-const displayMessage = (item: ThreadItem, mode: TranscriptMode = "chat", projectImage?: ProjectImage): Message | undefined => {
+const displayMessage = (
+  item: ThreadItem,
+  mode: TranscriptMode = "chat",
+  { discussion, projectImage }: Presentation = {},
+): Message | undefined => {
   if (item.type === "agentMessage") {
     if (mode === "drafting") {
       return displayActivity(item, true, projectImage);
@@ -47,11 +63,15 @@ const displayMessage = (item: ThreadItem, mode: TranscriptMode = "chat", project
     return { id: item.id, kind: "assistant", ...(item.phase && { phase: item.phase }), text: item.text };
   }
   if (item.type === "userMessage") {
+    let firstQuestion = optional<DiscussionQuestion>();
+    if (discussion?.firstClientId === item.clientId) {
+      firstQuestion = discussion;
+    }
     return {
       id: item.id,
       kind: "user",
-      text: userText(item.content, mode),
-      ...(mode !== "implementing" && projectItemImages(item, projectImage)),
+      text: firstQuestion?.question ?? userText(item.content, mode),
+      ...(mode !== "implementing" && projectItemImages(item, projectImage, firstQuestion?.imageCount)),
       ...(hasText(item.clientId) && { clientId: item.clientId }),
     };
   }
@@ -71,11 +91,14 @@ const transcriptMode = (turn: Turn, ashtray: DeepReadonly<AshtrayChat | null | u
   return "drafting";
 };
 
-const displayTurn = (turn: Turn, ashtray?: DeepReadonly<AshtrayChat | null>, projectImage?: ProjectImage): ChatTurn => {
+const displayTurn = (
+  turn: Turn,
+  { ashtray, ...presentation }: Presentation & { readonly ashtray?: DeepReadonly<AshtrayChat | null> },
+): ChatTurn => {
   const mode = transcriptMode(turn, ashtray);
   const messages: Message[] = [];
   for (const item of turn.items) {
-    const message = displayMessage(item, mode, projectImage);
+    const message = displayMessage(item, mode, presentation);
     if (message) {
       messages.push(settleActivity(message, turn.status));
     }
@@ -101,17 +124,17 @@ const upsert = (messages: DeepReadonly<readonly Message[]>, message: DeepReadonl
 
 class LiveTranscript {
   private readonly mode: TranscriptMode;
-  private readonly projectImage?: ProjectImage;
+  private readonly presentation: Presentation;
 
   public readonly draftItems?: Map<string, AgentMessage>;
   private readonly completedItems = new Set<string>();
   private readonly activity: TurnActivity;
 
-  public constructor(mode: TranscriptMode, projectImage?: ProjectImage) {
+  public constructor(mode: TranscriptMode, presentation: Presentation = {}) {
     this.mode = mode;
-    this.projectImage = projectImage;
+    this.presentation = presentation;
 
-    this.activity = new TurnActivity(mode === "drafting", projectImage);
+    this.activity = new TurnActivity(mode === "drafting", presentation.projectImage);
     if (mode === "drafting") {
       this.draftItems = new Map();
     }
@@ -148,7 +171,7 @@ class LiveTranscript {
     item: ThreadItem,
     completed: boolean,
   ): Message | undefined {
-    const entry = displayMessage(item, this.mode, this.projectImage);
+    const entry = displayMessage(item, this.mode, this.presentation);
     if (completed) {
       return entry;
     }
@@ -190,4 +213,4 @@ class LiveTranscript {
   }
 }
 
-export { ASHTRAY_APPROVAL_LABEL, LiveTranscript, displayMessage, displayTurn, matchesClient, summarize, upsert };
+export { ASHTRAY_APPROVAL_LABEL, type DiscussionQuestion, LiveTranscript, PREVIEW_LENGTH, displayMessage, displayTurn, matchesClient, summarize, upsert };

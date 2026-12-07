@@ -46,6 +46,19 @@ const verifyProjectCwd = (actual: string, folder: DeepReadonly<ProjectFolder>): 
   }
 };
 
+const verifyThreadFolder = (
+  { cwd, projectId }: Readonly<{ cwd: string; projectId: string | null }>,
+  folder: DeepReadonly<ProjectFolder> | undefined,
+  mismatch: string,
+): void => {
+  if (folder) {
+    verifyProjectCwd(cwd, folder);
+    if (projectId !== folder.id) {
+      throw new Error(mismatch);
+    }
+  }
+};
+
 const checkProjectPath = async (path: string): Promise<void> => {
   if ((await resolveDirectory(path)) !== path) {
     throw unavailableFolder(path);
@@ -106,4 +119,4 @@ class CodexProjects {
   }
 }
 
-export { CodexProjects, checkProjectPath, resolveDirectory, verifyProjectCwd };
+export { CodexProjects, checkProjectPath, resolveDirectory, verifyProjectCwd, verifyThreadFolder };

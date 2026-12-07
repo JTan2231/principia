@@ -35,6 +35,7 @@ const bridge: AppBridge = {
   getNewChatDefaults: request.getNewChatDefaults,
   getState: request.getState,
   listChats: request.listChats,
+  listDraftDiscussions: request.listDraftDiscussions,
   listManagedCi: request.listManagedCi,
   listModels: request.listModels,
   listProjects: request.listProjects,

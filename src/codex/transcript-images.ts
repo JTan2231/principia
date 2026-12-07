@@ -148,11 +148,11 @@ const imageSources = (item: ThreadItem): TranscriptImageSource[] => {
   return toolSources(item);
 };
 
-const projectItemImages = (item: ThreadItem, projectImage?: ProjectImage): Pick<Message, "images"> => {
+const projectItemImages = (item: ThreadItem, projectImage?: ProjectImage, count?: number): Pick<Message, "images"> => {
   if (!projectImage) {
     return {};
   }
-  const images = imageSources(item).map((source, index) => projectImage(item.id, index, source));
+  const images = imageSources(item).slice(0, count).map((source, index) => projectImage(item.id, index, source));
   if (images.length > 0) {
     return { images };
   }
