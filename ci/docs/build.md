@@ -42,9 +42,10 @@ verification. Rebuild the app to replace an invalid packaged copy.
 `scripts/telete-commit` selects the exact Telete commit. The build uses a
 matching commit from `~/rust/telete` when available. Set
 `PRINCIPIA_TELETE_SOURCE` to a Git checkout or remote that contains the pin
-to use another source. The default remote build fetches the upstream base
-commit and the managed CI commit from the incremental Git bundle in
-`scripts/telete-source`.
+to use another source. The default remote build fetches the activity-reporting
+base from upstream Telete. It fetches the commits for source worktrees,
+submission receipts, configuration validation, and dry runs from the
+incremental Git bundle in `scripts/telete-source`.
 
 `telete:prepare` builds for Apple silicon with the pinned source's Rust
 toolchain and Cargo lock file. It signs the executable and records its

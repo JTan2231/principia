@@ -1,10 +1,12 @@
 import type { AshtrayChange, AshtrayDraft } from "#src/shared/ashtray";
 import type { ManagedCiJob, ManagedCiSummary } from "#src/shared/managed-ci";
+import { isJsonObject, isMissingFile } from "./private-json";
+import { readFile, readdir } from "node:fs/promises";
 import type { AshtrayChat } from "#src/shared/rpc";
 import type { Attempt } from "./managed-attempt";
 import type { ProjectScope } from "./telete-project";
 import { isDefined } from "#src/shared/optional";
-import { isJsonObject } from "./private-json";
+import nodePath from "node:path";
 
 type Fields = Readonly<Record<string, unknown>>;
 
@@ -105,4 +107,29 @@ const savedAttempt = (value: unknown): value is Attempt =>
   optionalFields(value, ["prepared", "submissionStarted", "preparationFailed", "cleanupComplete"], "boolean") &&
   (!isDefined(value.env) || (isJsonObject(value.env) && Object.values(value.env).every((field) => typeof field === "string")));
 
-export { savedAttempt, savedChat };
+const attemptId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u;
+
+const attemptPaths = (directory: string, id: string): Readonly<{ config: string; observer: string; record: string }> => ({
+  config: nodePath.join(directory, `${id}.config.json`),
+  observer: nodePath.join(directory, `${id}.observer.json`),
+  record: nodePath.join(directory, `${id}.json`),
+});
+
+const readAttempts = async (directory: string): Promise<(readonly [string, Attempt])[]> => {
+  const files = await readdir(directory).catch((error: unknown) => {
+    if (!isMissingFile(error)) {
+      throw error;
+    }
+    return [];
+  });
+  const ids = files.filter((file) => file.endsWith(".json")).map((file) => nodePath.basename(file, ".json"));
+  return Promise.all(ids.filter((id) => attemptId.test(id)).map(async (id) => {
+    const record: unknown = JSON.parse(await readFile(attemptPaths(directory, id).record, "utf8"));
+    if (!savedAttempt(record)) {
+      throw new Error("The saved managed CI attempt has an invalid format.");
+    }
+    return [id, record] as const;
+  }));
+};
+
+export { attemptId, attemptPaths, readAttempts, savedChat };

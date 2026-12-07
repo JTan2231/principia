@@ -3,11 +3,13 @@ import type { ChatImages } from "./chat-images";
 import type { CodexService } from "#src/codex/service";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { ManagedCi } from "./managed-ci";
+import type { TeleteDashboard } from "./telete-dashboard";
 import type { TeleteEditor } from "./telete-editor";
 import type { ashtrayGuidelines } from "./ashtray-guidelines";
 import type { newChatDefaults } from "./new-chat-defaults";
 
 interface RpcHost {
+  readonly activity: Readonly<Pick<TeleteDashboard, "open" | "unsubscribe" | "seedsChanged">>;
   readonly images: Readonly<ChatImages>;
   readonly editor: Readonly<Pick<TeleteEditor, "requests">>;
   readonly codex: () => CodexService;
@@ -16,7 +18,7 @@ interface RpcHost {
   readonly state: () => AppState;
   readonly defaults: Readonly<ReturnType<typeof newChatDefaults>>;
   readonly guidelines: Readonly<ReturnType<typeof ashtrayGuidelines>>;
-  readonly managedCi: Readonly<Pick<ManagedCi, "options" | "list" | "action" | "dashboard">>;
+  readonly managedCi: Readonly<Pick<ManagedCi, "options" | "list" | "action">>;
 }
 
 type RequestHandlers<Method extends keyof AppRequests> = {

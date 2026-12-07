@@ -1,9 +1,9 @@
 import type { AshtrayCellComment, AshtrayDraft } from "./ashtray";
 import type { ManagedCiAction, ManagedCiOptions, ManagedCiScope, ManagedCiSummary } from "./managed-ci";
 import type { TeleteConfigDocument, TeleteConfigFile, TeleteConfigSaveResult, TeleteDryRun } from "./telete-configuration";
+import type { TeleteDashboardSnapshot, TeleteDashboardUpdate } from "./telete-dashboard";
 import type { DeepReadonly } from "./readonly";
 import type { RPCSchema } from "electrobun/view";
-import type { TeleteDashboardSnapshot } from "./telete-dashboard";
 
 type TurnStatus = "inProgress" | "completed" | "interrupted" | "failed";
 
@@ -135,6 +135,7 @@ type AppEvent =
   | { type: "chatActivity"; threadId: string; turnId: string; message: ActivityMessage; }
   | { type: "projectsChanged"; }
   | { type: "managedCiChanged"; summary: ManagedCiSummary; }
+  | { type: "teleteActivityChanged"; update: TeleteDashboardUpdate; }
   | { type: "teleteDryRunChanged"; run: TeleteDryRun; };
 
 interface Request<Params, Response> { params: Params; response: Response; }
@@ -172,7 +173,8 @@ interface AppRequests {
   respondToApproval: Request<{ id: string; decision: "accept" | "decline"; }, void>;
   getManagedCiOptions: Request<{ projectId: string; }, ManagedCiOptions | null>;
   listManagedCi: Request<undefined, ManagedCiSummary[]>;
-  listTeleteQueues: Request<undefined, TeleteDashboardSnapshot>;
+  openTeleteActivity: Request<{ subscriptionId: string; }, TeleteDashboardSnapshot>;
+  closeTeleteActivity: Request<{ subscriptionId: string; }, void>;
   listTeleteConfigs: Request<{ projectId: string; }, TeleteConfigFile[]>;
   loadTeleteConfig: Request<{ projectId: string; path: string; }, TeleteConfigDocument>;
   saveTeleteConfig: Request<TeleteConfigDocument & { projectId: string; }, TeleteConfigSaveResult>;

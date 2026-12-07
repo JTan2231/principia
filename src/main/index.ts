@@ -1,16 +1,15 @@
-import type { AppEvent, AppState } from "#src/shared/rpc";
+import type { AppEvent, AppState, ProjectFolder } from "#src/shared/rpc";
 import { ChatImages, connectService, startupError } from "./desktop-startup";
 import Electrobun, { ApplicationMenu, BrowserWindow, Utils } from "electrobun/main";
 import type { CodexService } from "#src/codex/service";
 import type { DeepReadonly } from "#src/shared/readonly";
-import { ManagedCi } from "./managed-ci";
-import { TeleteEditor } from "./telete-editor";
+import type { TeleteDashboard } from "./telete-dashboard";
 import { VIEWS_FOLDER } from "electrobun/main/paths";
 import { ashtrayGuidelines } from "./ashtray-guidelines";
 import { desktopRpc } from "./desktop-rpc";
+import { desktopTelete } from "./desktop-telete";
 import { newChatDefaults } from "./new-chat-defaults";
 import nodePath from "node:path";
-import { teleteRuntime } from "./telete-runtime";
 
 const page = "views://main/index.html";
 const images = new ChatImages(nodePath.join(Utils.paths.userData, "codex"));
@@ -27,24 +26,41 @@ let state: AppState = {
   generations: {},
 };
 
-const connection: { rpc?: ReturnType<typeof desktopRpc> } = {};
+const connection: { activity?: TeleteDashboard; rpc?: ReturnType<typeof desktopRpc> } = {};
 const publish = (event: DeepReadonly<AppEvent>): void => {
   if (event.type === "state") {
+    const wasConnected = state.connection;
     ({ state } = event);
+    if (wasConnected !== state.connection) {
+      connection.activity?.seedsChanged();
+    }
+  }
+  if (event.type === "projectsChanged") {
+    connection.activity?.seedsChanged();
   }
   if (!closing && connection.rpc) {
     connection.rpc.send.appEvent(event);
   }
 };
 
-const bundledTelete = async (): Promise<string> => teleteRuntime(Utils.paths.userData, nodePath.resolve(VIEWS_FOLDER, "../telete"));
-const managedCi = new ManagedCi(
-  Utils.paths.userData,
-  (summary) => {
-    publish({ summary, type: "managedCiChanged" });
-  },
-  bundledTelete,
-);
+const codex = (): CodexService => {
+  if (closing) {
+    throw new Error("Principia is closing.");
+  }
+  if (!session.service || state.connection !== "ready") {
+    throw new Error("Codex is disconnected. Reconnect and try again.");
+  }
+  return session.service;
+};
+
+const { activity, editor, managedCi } = desktopTelete({
+  bundledDirectory: nodePath.resolve(VIEWS_FOLDER, "../telete"),
+  dataDirectory: Utils.paths.userData,
+  project: async (id): Promise<string> => codex().managedCiProjectPath(id),
+  projects: async (): Promise<ProjectFolder[]> => codex().listProjects(),
+  publish,
+});
+connection.activity = activity;
 const startup = {
   binaryDirectory: nodePath.resolve(VIEWS_FOLDER, "../codex"),
   dataDirectory: Utils.paths.userData,
@@ -91,24 +107,8 @@ const initService = (): Promise<AppState> => {
   return session.startup;
 };
 
-const codex = (): CodexService => {
-  if (closing) {
-    throw new Error("Principia is closing.");
-  }
-  if (!session.service || state.connection !== "ready") {
-    throw new Error("Codex is disconnected. Reconnect and try again.");
-  }
-  return session.service;
-};
-
-const editor = new TeleteEditor({
-  binary: bundledTelete,
-  project: async (projectId): Promise<string> => codex().managedCiProjectPath(projectId),
-  publish: (run): void => {
-    publish({ run, type: "teleteDryRunChanged" });
-  },
-});
 const rpc = desktopRpc({
+  activity,
   codex,
   defaults,
   editor,
@@ -158,6 +158,7 @@ Electrobun.events.on("before-quit", (event: ReturnType<typeof Electrobun.events.
     return;
   }
   closing = true;
+  activity.close();
   managedCi.close();
   void (async (): Promise<void> => {
     try {

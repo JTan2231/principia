@@ -1,23 +1,26 @@
+import type { ActivityOrigins, ActivitySeeds } from "./managed-dashboard";
 import type { ManagedCiAction, ManagedCiSummary } from "#src/shared/managed-ci";
+import { activityOrigins, activityRecordKey, readSavedSeeds } from "./managed-dashboard";
+import { attemptId, attemptPaths, readAttempts } from "./saved-records";
 import { createAttempt, createWorktree } from "./managed-worktree";
-import { isMissingFile, writePrivateJson } from "./private-json";
 import { message, updateStatus } from "./managed-attempt";
 import { performAction, pollInterval, readyToPoll } from "./managed-actions";
-import { readFile, readdir, rm } from "node:fs/promises";
 import type { Attempt } from "./managed-attempt";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { Implementation } from "./managed-worktree";
 import { ManagedJobs } from "./managed-jobs";
-import type { ProjectFolder } from "#src/shared/rpc";
-import type { TeleteDashboardQueue } from "#src/shared/telete-dashboard";
 import nodePath from "node:path";
 import { projectOptions } from "./telete-project";
-import { readManagedDashboard } from "./managed-dashboard";
-import { savedAttempt } from "./saved-records";
+import { rm } from "node:fs/promises";
+import { writePrivateJson } from "./private-json";
 
-const recordName = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u;
 const step = 1;
 const maxConcurrentJobs = 4;
+
+interface ManagedCiRuntime {
+  readonly binary: () => Promise<string>;
+  readonly activityChanged: () => void;
+}
 
 class ManagedCi {
   private readonly jobs: ManagedJobs;
@@ -25,23 +28,25 @@ class ManagedCi {
   private readonly records = new Map<string, Attempt>();
   private readonly working = new Map<string, Promise<void>>();
   private readonly removed = new Set<string>();
+  private readonly activityKeys = new Map<string, string>();
+  private activitySeedRead?: Promise<ActivitySeeds>;
   private readonly loaded: Promise<void>;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private closing = false;
   private started = false;
   private pollCursor = 0;
   private readonly publish: (summary: DeepReadonly<ManagedCiSummary>) => void;
-  private readonly binary: () => Promise<string>;
+  private readonly runtime: ManagedCiRuntime;
 
-  public constructor(dataDirectory: string, publish: (summary: DeepReadonly<ManagedCiSummary>) => void, binary: () => Promise<string>) {
+  public constructor(dataDirectory: string, publish: (summary: DeepReadonly<ManagedCiSummary>) => void, runtime: ManagedCiRuntime) {
     this.publish = publish;
-    this.binary = binary;
+    this.runtime = runtime;
     this.directory = nodePath.join(dataDirectory, "managed-ci");
     this.jobs = new ManagedJobs({
-      binary,
-      configPath: (id): string => this.configPath(id),
+      binary: runtime.binary,
+      configPath: (id): string => attemptPaths(this.directory, id).config,
       isActive: (threadId): boolean => !this.closing && !this.removed.has(threadId),
-      observerPath: (id): string => this.observerPath(id),
+      observerPath: (id): string => attemptPaths(this.directory, id).observer,
       save: async (record): Promise<void> => this.save(record),
     });
     this.loaded = this.load();
@@ -54,13 +59,27 @@ class ManagedCi {
     return [...this.records.values()].map((record: Attempt) => record.status);
   }
 
-  public async dashboard(projects?: readonly DeepReadonly<ProjectFolder>[]): Promise<TeleteDashboardQueue[]> {
+  public async activitySeeds(): Promise<ActivitySeeds> {
     await this.loaded;
-    return readManagedDashboard(projects, [...this.records.values()], {
-      binary: this.binary,
-      hasChat: (threadId) => !this.removed.has(threadId),
-      open: async (record, observerConfig) => this.jobs.queue(record, true, observerConfig),
-    });
+    if (this.activitySeedRead) {
+      return this.activitySeedRead;
+    }
+    const records = this.activityRecords().filter(({ prepared }) => prepared === true);
+    this.activitySeedRead = readSavedSeeds(records, async (record) => this.jobs.queueConfig(record, true));
+    try {
+      return await this.activitySeedRead;
+    } finally {
+      delete this.activitySeedRead;
+    }
+  }
+
+  public async activityOrigins(): Promise<ActivityOrigins> {
+    await this.loaded;
+    return activityOrigins(this.activityRecords());
+  }
+
+  private activityRecords(): Attempt[] {
+    return [...this.records.values()].filter(({ status }) => !this.removed.has(status.threadId));
   }
 
   public async pendingImplementations(): Promise<{ threadId: string; clientId: string }[]> {
@@ -72,7 +91,7 @@ class ManagedCi {
 
   public async begin(implementation: Implementation): Promise<{ worktree: string }> {
     await this.loaded;
-    if (this.closing || this.records.has(implementation.clientId) || !recordName.test(implementation.clientId)) {
+    if (this.closing || this.records.has(implementation.clientId) || !attemptId.test(implementation.clientId)) {
       throw new Error("This CI attempt is no longer available.");
     }
     const { record, config } = await createAttempt(implementation);
@@ -82,8 +101,8 @@ class ManagedCi {
 
   private async startImplementation(record: Attempt, config: Readonly<Record<string, unknown>>): Promise<{ worktree: string }> {
     try {
-      const binary = await this.binary();
-      record.base = await createWorktree(record, { binary, config: this.configPath(record.status.clientId) }, config);
+      const binary = await this.runtime.binary();
+      record.base = await createWorktree(record, { binary, config: attemptPaths(this.directory, record.status.clientId).config }, config);
       updateStatus(record, { phase: "implementing" });
       await this.save(record);
       return { worktree: record.status.worktree };
@@ -125,22 +144,19 @@ class ManagedCi {
   public async remove(threadId: string): Promise<void> {
     await this.loaded;
     this.removed.add(threadId);
-    await Promise.all(
-      [...this.records.entries()].map(async ([id, record]: readonly [string, Attempt]) => {
-        if (record.status.threadId !== threadId) {
-          return;
-        }
-        await Promise.resolve(this.working.get(id)).catch(() => {
-          /* Ignore the previous operation failure. */
-        });
-        await Promise.all([
-          rm(this.recordPath(id), { force: true }),
-          rm(this.configPath(id), { force: true }),
-          rm(this.observerPath(id), { force: true }),
-        ]);
-        this.records.delete(id);
-      }),
-    );
+    this.runtime.activityChanged();
+    await Promise.allSettled([this.activitySeedRead]);
+    const records = [...this.records.entries()].filter(([, record]: readonly [string, DeepReadonly<Attempt>]) => (
+      record.status.threadId === threadId));
+    await Promise.all(records.map(async ([id]: readonly [string, Attempt]) => {
+      await Promise.resolve(this.working.get(id)).catch(() => {
+        /* Ignore the previous operation failure. */
+      });
+      const paths = attemptPaths(this.directory, id);
+      await Promise.all(Object.values(paths).map(async (path) => rm(path, { force: true })));
+      this.records.delete(id);
+      this.activityKeys.delete(id);
+    }));
   }
 
   public async action({
@@ -171,43 +187,26 @@ class ManagedCi {
     }
   }
 
-  private configPath(id: string): string {
-    return nodePath.join(this.directory, `${id}.config.json`);
-  }
-
-  private observerPath(id: string): string {
-    return nodePath.join(this.directory, `${id}.observer.json`);
-  }
-
-  private recordPath(id: string): string {
-    return nodePath.join(this.directory, `${id}.json`);
-  }
-
   private async load(): Promise<void> {
-    const files = await readdir(this.directory).catch((error: unknown) => {
-      if (!isMissingFile(error)) {
-        throw error;
+    const attempts = await readAttempts(this.directory);
+    await Promise.all(attempts.map(async ([id, record]: readonly [string, Attempt]) => {
+      if (record.status.phase === "creating") {
+        updateStatus(record, { error: "Principia closed while Telete was creating the worktree.", phase: "failed" });
+        await this.save(record);
+      } else {
+        this.records.set(id, record);
+        this.activityKeys.set(id, activityRecordKey(record));
       }
-      return [];
-    });
-    await Promise.all(
-      files.map(async (file) => {
-        const id = nodePath.basename(file, ".json");
-        if (!file.endsWith(".json") || !recordName.test(id)) {
-          return;
-        }
-        const record: unknown = JSON.parse(await readFile(this.recordPath(id), "utf8"));
-        if (!savedAttempt(record)) {
-          throw new Error("The saved managed CI attempt has an invalid format.");
-        }
-        if (record.status.phase === "creating") {
-          updateStatus(record, { error: "Principia closed while Telete was creating the worktree.", phase: "failed" });
-          await this.save(record);
-        } else {
-          this.records.set(id, record);
-        }
-      }),
-    );
+    }));
+  }
+
+  private publishActivity(record: DeepReadonly<Attempt>): void {
+    const key = activityRecordKey(record);
+    const { clientId } = record.status;
+    if (this.activityKeys.get(clientId) !== key) {
+      this.activityKeys.set(clientId, key);
+      this.runtime.activityChanged();
+    }
   }
 
   private async save(record: Attempt): Promise<void> {
@@ -215,10 +214,11 @@ class ManagedCi {
     if (this.removed.has(threadId)) {
       return;
     }
-    await writePrivateJson(this.recordPath(clientId), record);
+    await writePrivateJson(attemptPaths(this.directory, clientId).record, record);
     this.records.set(clientId, record);
     if (!this.closing && !this.removed.has(threadId)) {
       this.publish(record.status);
+      this.publishActivity(record);
     }
   }
 

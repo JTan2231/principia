@@ -94,20 +94,25 @@ class ManagedJobs {
     this.host = host;
   }
 
-  public async queue(record: DeepReadonly<Attempt>, observer = false, observerConfig?: () => Promise<string>): Promise<TeleteQueue> {
+  public async queueConfig(record: DeepReadonly<Attempt>, observer: boolean): Promise<string> {
     const original = this.host.configPath(record.status.clientId);
-    const binary = await this.host.binary();
     try {
       await readConfig(original, record.common);
-      return { binary, config: original, env: record.env };
+      return original;
     } catch (error) {
       if (!observer || (await commonDirectory(record.primary)) !== record.common) {
         throw error;
       }
-      const config = await observerConfig?.() ?? this.host.observerPath(record.status.clientId);
+      const config = this.host.observerPath(record.status.clientId);
       await writeObserverConfig(original, config, record.primary);
-      return { binary, config, env: record.env };
+      return config;
     }
+  }
+
+  public async queue(record: DeepReadonly<Attempt>, observer = false): Promise<TeleteQueue> {
+    const binary = await this.host.binary();
+    const config = await this.queueConfig(record, observer);
+    return { binary, config, env: record.env };
   }
 
   private async persistPreparation(record: Attempt, revision: Revision): Promise<void> {

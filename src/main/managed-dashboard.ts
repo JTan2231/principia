@@ -1,146 +1,138 @@
-import type { RawTeleteDashboardJob, RawTeleteDashboardQueue, TeleteDashboardCandidate } from "./telete-dashboard";
-import type { TeleteDashboardJob, TeleteDashboardQueue } from "#src/shared/telete-dashboard";
-import { mkdtemp, rm } from "node:fs/promises";
+import { commonDirectory, projectQueueConfigs, projectRepository } from "./telete-project";
 import type { Attempt } from "./managed-attempt";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { ProjectFolder } from "#src/shared/rpc";
-import type { TeleteQueue } from "./telete-status";
 import { isDefined } from "#src/shared/optional";
-import { jobByReference } from "./telete-status";
-import nodePath from "node:path";
-import { readTeleteDashboardQueues } from "./telete-dashboard";
-import { tmpdir } from "node:os";
+import { message } from "./managed-attempt";
+import { readConfig } from "./telete-config";
+import { stat } from "node:fs/promises";
 
-interface Receipt {
-  readonly jobId: string;
-  readonly threadId: string;
+const seedConcurrency = 4;
+
+interface ActivitySeed {
+  readonly common: string;
+  readonly config: string;
+  readonly repository: string;
 }
 
-type OpenQueue = (attempt: DeepReadonly<Attempt>) => Promise<TeleteQueue>;
-
-interface DashboardOptions {
-  readonly binary: () => Promise<string>;
-  readonly hasChat: (threadId: string) => boolean;
-  readonly open: (attempt: DeepReadonly<Attempt>, observerConfig: () => Promise<string>) => Promise<TeleteQueue>;
+interface ActivitySeedError {
+  readonly path: string;
+  readonly error: string;
+  readonly common?: string;
 }
 
-const recoverReceipt = async (
-  attempt: DeepReadonly<Attempt>,
-  open: OpenQueue,
-): Promise<Receipt | undefined> => {
+interface ActivitySeeds {
+  readonly candidates: ActivitySeed[];
+  readonly errors: ActivitySeedError[];
+}
+
+interface SeedLookup {
+  readonly path: string;
+  readonly common?: string;
+  readonly read: () => Promise<ActivitySeeds>;
+}
+
+type SavedConfig = (record: DeepReadonly<Attempt>) => Promise<string>;
+type ActivityOrigins = Map<string, Map<string, string>>;
+type JobLinks = Pick<ReadonlyMap<string, string>, "get">;
+
+const mergeSeeds = (results: readonly DeepReadonly<ActivitySeeds>[]): ActivitySeeds => ({
+  candidates: results.flatMap(({ candidates }) => candidates),
+  errors: results.flatMap(({ errors }) => errors),
+});
+
+const readSeed = async ({ path, common, read }: SeedLookup): Promise<ActivitySeeds> => {
   try {
-    const job = await jobByReference(await open(attempt), attempt.status.clientId);
-    if (job) {
-      return { jobId: job.id, threadId: attempt.status.threadId };
-    }
-  } catch {
-    // The normal managed CI observer also checks for the receipt on its next poll.
+    return await read();
+  } catch (error) {
+    return { candidates: [], errors: [{ common, error: message(error), path }] };
   }
-  // oxlint-disable-next-line no-undefined -- The submission has no readable job receipt.
+};
+
+const readSeeds = async (lookups: readonly SeedLookup[]): Promise<ActivitySeeds> => {
+  const results: ActivitySeeds[] = [];
+  for (let offset = 0; offset < lookups.length; offset += seedConcurrency) {
+    // oxlint-disable-next-line no-await-in-loop -- Bound concurrent project and config inspections.
+    const batch = await Promise.all(lookups.slice(offset, offset + seedConcurrency).map(async (lookup) => readSeed(lookup)));
+    results.push(...batch);
+  }
+  return mergeSeeds(results);
+};
+
+const projectSeeds = async (path: string): Promise<ActivitySeeds> => {
+  await stat(path);
+  const repository = await projectRepository(path);
+  if (!isDefined(repository)) {
+    return { candidates: [], errors: [] };
+  }
+  const common = await commonDirectory(repository);
+  return readSeed({
+    common,
+    path: repository,
+    read: async () => {
+      const configs = await projectQueueConfigs(repository);
+      return mergeSeeds(await Promise.all(configs.map(async (config) => readSeed({
+        common,
+        path: config,
+        read: async () => {
+          await readConfig(config, common);
+          return { candidates: [{ common, config, repository }], errors: [] };
+        },
+      }))));
+    },
+  });
+};
+
+const readProjectSeeds = async (projects: readonly DeepReadonly<ProjectFolder>[]): Promise<ActivitySeeds> => {
+  const paths = new Set(projects.map(({ path }) => path));
+  return readSeeds([...paths].map((path) => ({ path, read: async () => projectSeeds(path) })));
+};
+
+const readSavedSeeds = async (
+  records: readonly DeepReadonly<Attempt>[],
+  configFor: SavedConfig,
+): Promise<ActivitySeeds> => readSeeds(records.map((record) => ({
+  common: record.common,
+  path: record.primary,
+  read: async () => ({
+    candidates: [{ common: record.common, config: await configFor(record), repository: record.primary }],
+    errors: [],
+  }),
+})));
+
+const recordJobIds = ({ status }: DeepReadonly<Attempt>): string[] => {
+  const ids = (status.previousJobs ?? []).map(({ id }) => id);
+  if (status.job) {
+    ids.push(status.job.id);
+  }
+  return ids;
+};
+
+const activityRecordKey = (record: DeepReadonly<Attempt>): string =>
+  JSON.stringify([record.common, record.prepared === true, ...recordJobIds(record)]);
+
+const activityOrigins = (records: readonly DeepReadonly<Attempt>[]): ActivityOrigins => {
+  const grouped = Map.groupBy(records, ({ common }) => common);
+  return new Map([...grouped].map(([common, attempts]: readonly [string, readonly DeepReadonly<Attempt>[]]) => [
+    common,
+    new Map(attempts.flatMap((record) => recordJobIds(record).map((id) => [id, record.status.threadId] as const))),
+  ]));
+};
+
+const sourceThread = (id: string, origins: Readonly<JobLinks>, retryParents: Readonly<JobLinks>): string | undefined => {
+  const visited = new Set<string>();
+  let candidate: string | undefined = id;
+  while (isDefined(candidate) && !visited.has(candidate)) {
+    const thread = origins.get(candidate);
+    if (isDefined(thread)) {
+      return thread;
+    }
+    visited.add(candidate);
+    candidate = retryParents.get(candidate);
+  }
+  // oxlint-disable-next-line no-undefined -- Telete can report jobs started outside Principia.
   return undefined;
 };
 
-const originMap = (attempts: readonly DeepReadonly<Attempt>[], recovered: readonly DeepReadonly<Receipt>[]): Map<string, string> => {
-  const origins = new Map<string, string>();
-  for (const { status } of attempts) {
-    for (const job of status.previousJobs ?? []) {
-      origins.set(job.id, status.threadId);
-    }
-    if (status.job) {
-      origins.set(status.job.id, status.threadId);
-    }
-  }
-  for (const { jobId, threadId } of recovered) {
-    origins.set(jobId, threadId);
-  }
-  return origins;
-};
-
-const sourceThread = (
-  { id, retryOf }: Readonly<RawTeleteDashboardJob>,
-  origins: Readonly<Pick<ReadonlyMap<string, string>, "get">>,
-  retryParents?: Readonly<Pick<ReadonlyMap<string, string>, "get">>,
-): string | undefined => {
-  let threadId = origins.get(id);
-  let parent = retryOf;
-  const visited = new Set([id]);
-  while (!isDefined(threadId) && isDefined(parent) && !visited.has(parent)) {
-    visited.add(parent);
-    threadId = origins.get(parent);
-    parent = retryParents?.get(parent);
-  }
-  return threadId;
-};
-
-const linkQueue = (
-  queue: DeepReadonly<RawTeleteDashboardQueue>,
-  attempts: readonly DeepReadonly<Attempt>[],
-  recovered: readonly DeepReadonly<Receipt>[],
-): TeleteDashboardQueue => {
-  const origins = originMap(attempts, recovered);
-  const linkJob = (job: Readonly<RawTeleteDashboardJob>): TeleteDashboardJob => ({
-    id: job.id,
-    phase: job.phase,
-    threadId: sourceThread(job, origins, queue.retryParents),
-  });
-  const { active, error, id, queued, repository } = queue;
-  return { active: active && linkJob(active), error, id, queued: queued.map((job) => linkJob(job)), repository };
-};
-
-const linkDashboard = async (
-  queues: readonly DeepReadonly<RawTeleteDashboardQueue>[],
-  records: readonly DeepReadonly<Attempt>[],
-  { hasChat, open }: Readonly<{ hasChat: DashboardOptions["hasChat"]; open: OpenQueue }>,
-): Promise<TeleteDashboardQueue[]> => {
-  const grouped = Map.groupBy(records, ({ common }) => common);
-  return Promise.all(queues.map(async (queue: DeepReadonly<RawTeleteDashboardQueue>) => {
-    const attempts = grouped.get(queue.id) ?? [];
-    const pending = attempts.filter(({ status, submissionStarted }) => submissionStarted === true && !status.job);
-    const jobs = [...queue.queued];
-    if (queue.active) {
-      jobs.push(queue.active);
-    }
-    const known = originMap(attempts, []);
-    let recovered: (Receipt | undefined)[] = [];
-    // Queue-wide status omits client references. Look up approvals still waiting for a receipt.
-    if (pending.length > 0 && jobs.some((job) => !isDefined(sourceThread(job, known, queue.retryParents)))) {
-      recovered = await Promise.all(pending.map(async (attempt) => recoverReceipt(attempt, open)));
-    }
-    return linkQueue(
-      queue,
-      attempts.filter(({ status }) => hasChat(status.threadId)),
-      recovered.filter((receipt) => isDefined(receipt)).filter(({ threadId }) => hasChat(threadId)),
-    );
-  }));
-};
-
-const readManagedDashboard = async (
-  projects: readonly DeepReadonly<ProjectFolder>[] | undefined,
-  records: readonly DeepReadonly<Attempt>[],
-  { binary, hasChat, open }: DashboardOptions,
-): Promise<TeleteDashboardQueue[]> => {
-  const scratch: { directory?: Promise<string> } = {};
-  // Read through a temporary config if the saved config points to a removed worktree.
-  const openQueue: OpenQueue = async (record) => open(record, async () => {
-    scratch.directory ??= mkdtemp(nodePath.join(tmpdir(), "principia-telete-dashboard-"));
-    return nodePath.join(await scratch.directory, `${record.status.clientId}.json`);
-  });
-  try {
-    const candidates = records.filter((record) => record.prepared === true).map((record): TeleteDashboardCandidate => ({
-      common: record.common,
-      open: async () => openQueue(record),
-      repository: record.primary,
-    }));
-    const queues = await readTeleteDashboardQueues(projects, candidates, binary);
-    return await linkDashboard(queues, records, { hasChat, open: openQueue });
-  } finally {
-    if (scratch.directory) {
-      const directory = await scratch.directory.catch(() => "");
-      if (directory) {
-        await rm(directory, { force: true, recursive: true });
-      }
-    }
-  }
-};
-
-export { readManagedDashboard };
+export { activityOrigins, activityRecordKey, readProjectSeeds, readSavedSeeds, sourceThread };
+export type { ActivityOrigins, ActivitySeed, ActivitySeedError, ActivitySeeds };
