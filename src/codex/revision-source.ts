@@ -11,6 +11,7 @@ import { hasText } from "#src/shared/text";
 import { optional } from "./protocol-fields";
 
 const LAST_ITEM = -1;
+const revisionThreadSource = "principia-ashtray-revision";
 interface ForkContext {
   readonly source: Thread;
   readonly cwd: string;
@@ -117,12 +118,13 @@ class RevisionForks {
       approvalPolicy: "never",
       cwd,
       developerInstructions: ashtrayDeveloperInstructions,
-      ephemeral: true,
+      ephemeral: false,
       excludeTurns: true,
       lastTurnId,
       model: optional(source.model),
       sandbox: "read-only",
       threadId,
+      threadSource: revisionThreadSource,
     });
   }
   public async start(
@@ -153,4 +155,4 @@ class RevisionForks {
     return turn;
   }
 }
-export { RevisionForks, type RevisionOptions, type RevisionRequest, type RevisionSource };
+export { RevisionForks, type RevisionOptions, type RevisionRequest, type RevisionSource, revisionThreadSource };

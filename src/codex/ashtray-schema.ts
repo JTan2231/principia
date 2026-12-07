@@ -85,6 +85,11 @@ const parseJson = (text: string): unknown => {
     throw new AshtrayOutputError("Codex did not return Ashtray draft JSON.");
   }
 };
+const threadDigest = (threadId: string): string =>
+  createHash("sha256").update(threadId).digest("hex").slice(0, THREAD_DIGEST_LENGTH);
+
+const draftNameUsesThread = (name: string, threadId: string): boolean => name.endsWith(`-${threadDigest(threadId)}`);
+
 const parseDraft = (text: string, threadId: string): AshtrayDraft => {
   const value = parseJson(text);
   if (
@@ -127,9 +132,8 @@ const parseDraft = (text: string, threadId: string): AshtrayDraft => {
       text: change.text,
     };
   });
-  const suffix = createHash("sha256").update(threadId).digest("hex").slice(0, THREAD_DIGEST_LENGTH);
-  const name = `principia-${value.name.slice(0, DRAFT_NAME_PREFIX_LENGTH)}-${suffix}`;
+  const name = `principia-${value.name.slice(0, DRAFT_NAME_PREFIX_LENGTH)}-${threadDigest(threadId)}`;
   return { changes, layers, name, systems };
 };
 
-export { AshtrayOutputError, FIRST_CHANGE_ID, JSON_INDENT, ashtrayOutputSchema, draftFields, parseDraft };
+export { AshtrayOutputError, FIRST_CHANGE_ID, JSON_INDENT, ashtrayOutputSchema, draftFields, draftNameUsesThread, parseDraft };

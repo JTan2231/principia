@@ -17,6 +17,12 @@ interface AshtrayStorage {
   readonly saveDraft?: (threadId: string, text: string) => Promise<AshtrayDraft>;
 }
 
+interface DraftSaveOptions {
+  readonly turnId: string;
+  readonly output?: string;
+  readonly retry?: boolean;
+}
+
 const originalRequestHeading = "## Original request";
 const approvedDraftHeading = "## Approved Ashtray draft";
 const ashtrayDeveloperInstructions = `When drafting with the Ashtray proposal schema, put the complete proposal for the user's request in the final response.
@@ -114,20 +120,20 @@ const saveDraft = async (storage: AshtrayStorage, threadId: string, output: stri
 const storeOutput = async (
   storage: AshtrayStorage,
   threadId: string,
-  { output, result }: DeepReadonly<{ result: AshtrayChat; output?: string }>,
+  { output, result, turnId }: DeepReadonly<{ result: AshtrayChat } & DraftSaveOptions>,
 ): Promise<AshtrayChat> => {
   if (!hasText(output?.trim())) {
     throw new AshtrayOutputError("Codex did not return an Ashtray draft.");
   }
   const draft = await saveDraft(storage, threadId, output);
-  const completed = { ...result, draft };
+  const completed = { ...result, draft, draftSource: { threadId, turnId } };
   await storage.write(threadId, completed);
   return completed;
 };
 const completeAshtrayDraft = async (
   storage: AshtrayStorage,
   threadId: string,
-  { attempt, output, retry }: DeepReadonly<{ attempt: AshtrayChat; output?: string; retry?: boolean }>,
+  { attempt, output, retry, turnId }: DeepReadonly<{ attempt: AshtrayChat } & DraftSaveOptions>,
 ): Promise<AshtrayChat> => {
   const result = {
     approvedDraftName: nullable(),
@@ -146,7 +152,7 @@ const completeAshtrayDraft = async (
     ) {
       return current ?? { ...result, error: "Could not find the Ashtray drafting chat." };
     }
-    return await storeOutput(storage, threadId, { output, result });
+    return await storeOutput(storage, threadId, { output, result, turnId });
   } catch (error) {
     const failed = {
       ...result,
@@ -159,12 +165,14 @@ const completeAshtrayDraft = async (
 };
 
 export { type ImageInput, type OriginalRequest, checkImageLimits, originalRequest } from "./ashtray-input";
-export { type DiscussionSeed, discussionSeed } from "./draft-discussion";
+export { type DiscussionContinuation, type DiscussionRecord, type DiscussionSeed, discussionInstructions, discussionPreview, discussionSeed, forkDiscussion } from "./draft-discussion";
+export { type DiscussionSource, discussionSource } from "./discussion-source";
 export { AshtrayOutputError, ashtrayOutputSchema } from "./ashtray-schema";
 export { saveAshtrayDraft } from "./ashtray-storage";
 export {
   type AgentMessage,
   type AshtrayStorage,
+  type DraftSaveOptions,
   approvalPromptMatchesDraft,
   ashtrayApprovalPrompt,
   ashtrayDeveloperInstructions,

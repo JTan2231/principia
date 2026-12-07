@@ -7,10 +7,26 @@ import type { DeepReadonly } from "#src/shared/readonly";
 import { LiveTranscript } from "./transcript";
 import type { Options } from "./turn-options";
 import type { Submission } from "./service-types";
+import { discussionPreview } from "./draft-discussion";
 import { hasText } from "#src/shared/text";
 import { startParams } from "./turn-start";
 
 type DeliveryOptions = Pick<Options, "conversation" | "handleTurn" | "settings" | "transport">;
+
+const discardDiscussion = async (
+  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Discard removes live and saved discussion state.
+  { conversation, settings, transport }: Pick<DeliveryOptions, "conversation" | "settings" | "transport">,
+  threadId: string,
+  clientId: string,
+): Promise<void> => {
+  conversation.fresh.delete(threadId);
+  conversation.patchGeneration(clientId, { chat: optional(), threadId: nullable() });
+  await Promise.allSettled([
+    settings.draftDiscussions?.remove(threadId),
+    transport.request("thread/delete", { threadId }),
+  ]);
+  conversation.historyChanged(threadId);
+};
 
 class TurnDelivery {
   private readonly options: DeliveryOptions;
@@ -24,11 +40,12 @@ class TurnDelivery {
     threadId: string,
     { clientId, input, seed }: DeepReadonly<{ clientId: string; input: Context["input"]; seed: DiscussionSeed }>,
   ): Promise<DiscussionRecord> {
-    const { draftName, sourceThreadId } = seed;
+    const { draftName, fork, sourceThreadId } = seed;
     const record: DiscussionRecord = {
       createdAt: Date.now(),
       draftName,
       firstClientId: clientId,
+      ...(fork && { forked: true }),
       imageCount: input.images?.length ?? 0,
       posted: false,
       question: input.text,
@@ -37,11 +54,31 @@ class TurnDelivery {
     };
     try {
       await this.options.settings.draftDiscussions?.write(record);
+      if (fork) {
+        await this.setDiscussionName(record);
+      }
     } catch (error) {
-      await this.discardDiscussion(threadId, clientId);
+      await discardDiscussion(this.options, threadId, clientId);
       throw error;
     }
     return record;
+  }
+
+  private async setDiscussionName(record: DiscussionRecord): Promise<void> {
+    const { threadId } = record;
+    const fresh = this.options.conversation.fresh.get(threadId);
+    if (fresh && hasText(fresh.chat.name)) {
+      const name = discussionPreview(record);
+      try {
+        await this.options.transport.request("thread/name/set", { name, threadId });
+        fresh.chat = { ...fresh.chat, name };
+      } catch (error) {
+        if (error instanceof CodexConnectionError) {
+          throw error;
+        }
+        // A title update can fail independently of the discussion.
+      }
+    }
   }
 
   public async start(
@@ -58,17 +95,6 @@ class TurnDelivery {
     return { threadId };
   }
 
-  private async discardDiscussion(threadId: string, clientId: string): Promise<void> {
-    const { conversation, settings, transport } = this.options;
-    conversation.fresh.delete(threadId);
-    conversation.patchGeneration(clientId, { chat: optional(), threadId: nullable() });
-    await Promise.allSettled([
-      settings.draftDiscussions?.remove(threadId),
-      transport.request("thread/delete", { threadId }),
-    ]);
-    conversation.historyChanged(threadId);
-  }
-
   private async cancelDispatch(
     clientId: string,
     // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The prepared request carries the pinned recursive schema.
@@ -81,7 +107,7 @@ class TurnDelivery {
     conversation.patchGeneration(clientId, { phase: "interrupted" });
     conversation.submissions.delete(clientId);
     if (discussion) {
-      await this.discardDiscussion(threadId, clientId);
+      await discardDiscussion(this.options, threadId, clientId);
       throw new Error("The discussion stopped before its first question was sent.");
     }
   }
@@ -96,7 +122,7 @@ class TurnDelivery {
     } catch (error) {
       const generation = this.options.conversation.getGeneration(context.clientId);
       if (dispatch.discussion && !(error instanceof CodexConnectionError) && !hasText(generation?.turnId)) {
-        await this.discardDiscussion(dispatch.threadId, context.clientId);
+        await discardDiscussion(this.options, dispatch.threadId, context.clientId);
       }
       throw error;
     }
@@ -116,7 +142,7 @@ class TurnDelivery {
       await this.options.handleTurn(threadId, turn);
     }
     if (discussion) {
-      await this.options.settings.draftDiscussions?.markPosted(threadId).catch(() => {
+      await this.options.settings.draftDiscussions?.markPosted(threadId, turn.id).catch(() => {
         // A later read can confirm delivery from the saved turn.
       });
       this.options.conversation.historyChanged(threadId);
@@ -125,4 +151,4 @@ class TurnDelivery {
 }
 
 export { implementationMode } from "./turn-start";
-export { TurnDelivery };
+export { TurnDelivery, discardDiscussion };

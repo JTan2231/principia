@@ -230,6 +230,7 @@ class CodexService implements Omit<
       const result = await this.session.conversation.drafts.complete(threadId, ashtray, {
         output: finalDraftText(turn.items),
         retry: true,
+        turnId: turn.id,
       });
       this.session.conversation.promote(threadId, result);
     });

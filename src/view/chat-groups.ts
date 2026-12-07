@@ -41,7 +41,7 @@ const withPendingChats = (
   const pending: ChatSummary[] = [];
   for (const generation of generations) {
     const { chat } = generation;
-    if (chat && !listedChats.has(chat.id) && !deletedChats.has(chat.id)) { pending.push(chat); }
+    if (chat && !chat.draftDiscussion && !listedChats.has(chat.id) && !deletedChats.has(chat.id)) { pending.push(chat); }
   }
   return { chats: [...pending, ...listedChats.values()], listedChats };
 };

@@ -1,6 +1,6 @@
 import type { AshtrayChat, ModelOption, PermissionMode } from "#src/shared/rpc";
-import type { DiscussionSeed, ImageInput, OriginalRequest } from "./ashtray";
-import { ashtrayApprovalPrompt, checkImageLimits, discussionSeed, finalDraftText, originalRequest } from "./ashtray";
+import type { DiscussionContinuation, DiscussionRecord, DiscussionSeed, DiscussionSource, ImageInput, OriginalRequest } from "./ashtray";
+import { ashtrayApprovalPrompt, checkImageLimits, discussionSeed, discussionSource, finalDraftText, originalRequest } from "./ashtray";
 import { nullable, optional } from "./protocol-fields";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { Options } from "./turn-options";
@@ -27,10 +27,18 @@ interface Request {
   readonly imageInputs?: readonly ImageInput[];
   readonly ashtray?: DeepReadonly<AshtrayChat>;
   readonly discussion?: DiscussionSeed;
+  readonly discussionContinuation?: DiscussionContinuation;
   readonly ciScope?: ApprovalInput["ciScope"];
 }
 
 type ApprovedDraft = DeepReadonly<AshtrayChat & { clientId: string; draft: NonNullable<AshtrayChat["draft"]> }>;
+interface MessageSettings {
+  readonly drafting: boolean;
+  readonly model?: string;
+  readonly projectId?: string;
+  readonly discussionContinuation?: DiscussionContinuation;
+}
+
 const approvedDraft = (ashtray: DeepReadonly<AshtrayChat> | null | undefined, draftName: string): ApprovedDraft => {
   if (!ashtray?.draft || !hasText(ashtray.clientId)) {
     throw new Error("This chat has no saved Ashtray draft to approve.");
@@ -58,26 +66,47 @@ class TurnRequests {
     this.options = options;
   }
 
-  private async sendSettings(input: TurnInput): Promise<{ drafting: boolean; projectId?: string; model?: string }> {
+  private async sendSettings(input: TurnInput): Promise<MessageSettings> {
     const { projectId, threadId, type } = input;
     if (!hasText(threadId)) {
       return { drafting: type === "ashtray", model: input.model, projectId };
     }
-    const previous = await this.options.settings.ashtray?.read(threadId);
+    const [previous, discussion] = await Promise.all([
+      this.options.settings.ashtray?.read(threadId),
+      this.options.settings.draftDiscussions?.read(threadId),
+    ]);
     const drafting = Boolean(previous);
     verifySavedChat(input, drafting);
     await this.checkDraftCanContinue(threadId, previous);
-    const saved = await this.savedSettings(threadId);
-    return { drafting, model: optional(input.model ?? saved.model), projectId: optional(saved.projectId) };
+    const saved = await this.savedSettings(threadId, discussion);
+    return {
+      discussionContinuation: await this.discussionContinuation(saved.cwd, discussion),
+      drafting,
+      model: optional(input.model ?? saved.model),
+      projectId: optional(saved.projectId),
+    };
   }
 
-  private async savedSettings(threadId: string): Promise<Readonly<{ model: string | null; projectId?: string | null }>> {
+  private async discussionContinuation(cwd: string, discussion?: DiscussionRecord): Promise<DiscussionContinuation | undefined> {
+    if (!discussion) {
+      return optional();
+    }
+    if (!await this.options.history.discussionPosted(discussion)) {
+      throw new Error("The first question was not delivered. Start a discussion from the saved draft.");
+    }
+    return { cwd, record: discussion };
+  }
+
+  private async savedSettings(
+    threadId: string,
+    discussion?: DiscussionRecord,
+  ): Promise<Readonly<{ cwd: string; model: string | null; projectId?: string | null }>> {
     const fresh = this.options.conversation.fresh.get(threadId);
     if (fresh) {
-      return fresh.chat;
+      return { ...fresh.chat, cwd: fresh.cwd };
     }
     const { thread } = await this.options.transport.request("thread/read", { threadId });
-    return chatThread(thread);
+    return chatThread(thread, discussion);
   }
 
   private async imageModel(model?: string, useFallback = false): Promise<string> {
@@ -122,73 +151,51 @@ class TurnRequests {
   }
 
   private async regularMessage(input: TurnInput): Promise<Request> {
-    const { drafting, projectId, model } = await this.sendSettings(input);
+    const { discussionContinuation, drafting, projectId, model } = await this.sendSettings(input);
     if (drafting && !this.options.settings.ashtray) {
       throw new Error("Ashtray drafting is unavailable.");
     }
     const imageInputs = await this.imageInputs(input.images, model);
-    const permissions = await this.messagePermissions(input);
-    return { imageInputs, input: { ...input, permissions, projectId }, ...(drafting && { ashtray: { draft: nullable() } }) };
-  }
-
-  private async messagePermissions({ permissions, threadId }: TurnInput): Promise<PermissionMode | undefined> {
-    if (!hasText(threadId)) {
-      return permissions;
+    let { permissions } = input;
+    if (discussionContinuation) {
+      permissions = "read-only";
     }
-    const discussion = await this.options.settings.draftDiscussions?.read(threadId);
-    if (!discussion) {
-      return permissions;
-    }
-    if (!await this.options.history.discussionPosted(discussion)) {
-      throw new Error("The first question was not delivered. Start a discussion from the saved draft.");
-    }
-    return "read-only";
+    return { discussionContinuation, imageInputs, input: { ...input, permissions, projectId }, ...(drafting && { ashtray: { draft: nullable() } }) };
   }
 
   private async discussion(input: TurnInput, threadId: string): Promise<Request> {
-    const { clientId, draft } = await this.discussionDraft(threadId);
-    const { original, imageInputs: originalImages, thread } = await this.draftSource(threadId, clientId);
-    const { imageInputs, model } = await this.discussionImages(input, originalImages, optional(thread.model));
+    const { draft, source } = await discussionSource(this.options, threadId);
+    const { imageInputs, model } = await this.discussionImages(input, source);
     let { effort } = input;
-    if (!hasText(effort) && model === thread.model) {
-      effort = optional(thread.reasoningEffort);
+    if (!hasText(effort) && model === source.thread.model) {
+      effort = optional(source.thread.reasoningEffort);
     }
     return {
-      discussion: discussionSeed(threadId, original, draft),
+      discussion: discussionSeed(threadId, draft, source),
       imageInputs,
       input: {
         ...input,
         effort,
         model,
         permissions: "read-only",
-        projectId: optional(thread.projectId),
+        projectId: optional(source.thread.projectId),
       },
     };
   }
 
-  private async discussionDraft(threadId: string): Promise<ApprovedDraft> {
-    if (!this.options.settings.draftDiscussions) {
-      throw new Error("Draft discussions are unavailable.");
-    }
-    const ashtray = await this.options.settings.ashtray?.read(threadId);
-    if (!ashtray?.draft || !hasText(ashtray.clientId)) {
-      throw new Error("Open a saved Ashtray draft before starting a discussion.");
-    }
-    return { ...ashtray, clientId: ashtray.clientId, draft: ashtray.draft };
-  }
-
   private async discussionImages(
     input: TurnInput,
-    originalImages: readonly Readonly<ImageInput>[],
-    sourceModel?: string,
+    { originalImages, thread, inheritedImages }: DeepReadonly<DiscussionSource>,
   ): Promise<{ imageInputs: readonly ImageInput[]; model?: string }> {
     const images = input.images ?? [];
-    let model = input.model ?? sourceModel;
-    if (images.length > 0 || originalImages.length > 0) {
+    let model = input.model ?? optional(thread.model);
+    if (images.length > 0 || originalImages.length > 0 || inheritedImages === true) {
       model = await this.imageModel(model, !hasText(input.model));
     }
     const imageInputs = [...await this.options.settings.images.inputs(images), ...originalImages];
-    checkImageLimits(imageInputs, "Reduce the new attachments. The discussion includes images from the original request.");
+    if (originalImages.length > 0) {
+      checkImageLimits(imageInputs, "Reduce the new attachments. The discussion includes images from the original request.");
+    }
     return { imageInputs, model };
   }
 
@@ -233,7 +240,7 @@ class TurnRequests {
     if (hasText(stored?.clientId) && !stored.draft && !hasText(stored.error) && !this.options.conversation.fresh.has(threadId)) {
       const turn = await this.options.history.completedDraftTurn(threadId, stored.clientId);
       if (turn) {
-        const completed = await this.options.completeDraft(threadId, stored, finalDraftText(turn.items));
+        const completed = await this.options.completeDraft(threadId, stored, { output: finalDraftText(turn.items), turnId: turn.id });
         this.options.conversation.historyChanged(threadId);
         return completed;
       }

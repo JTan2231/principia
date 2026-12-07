@@ -33,6 +33,7 @@ interface JobReportProgress {
 
 interface AshtrayChat {
   draft: AshtrayDraft | null;
+  draftSource?: { readonly threadId: string; readonly turnId: string };
   error?: string;
   clientId?: string;
   permissions?: PermissionMode;

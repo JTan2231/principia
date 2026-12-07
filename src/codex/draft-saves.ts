@@ -1,5 +1,5 @@
+import type { AshtrayStorage, DraftSaveOptions } from "./ashtray";
 import type { AshtrayChat } from "#src/shared/rpc";
-import type { AshtrayStorage } from "./ashtray";
 import type { DeepReadonly } from "#src/shared/readonly";
 import { completeAshtrayDraft } from "./ashtray";
 
@@ -13,7 +13,7 @@ class DraftSaves {
   public complete(
     threadId: string,
     attempt: DeepReadonly<AshtrayChat>,
-    options: Readonly<{ output?: string; retry?: boolean }>,
+    options: DraftSaveOptions,
   ): Promise<AshtrayChat> {
     const pending = this.pending.get(threadId);
     if (pending) {

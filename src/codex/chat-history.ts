@@ -1,8 +1,8 @@
 import type { AshtrayChat, ChatPage, ChatSummary, Generation, Page, ProjectFolder } from "#src/shared/rpc";
 import type { CodexServiceOptions, FreshChat, Params } from "./service-types";
-import { PREVIEW_LENGTH, displayTurn, matchesClient, summarize } from "./transcript";
-import { ashtrayDeveloperInstructions, finalDraftText } from "./ashtray";
+import { ashtrayDeveloperInstructions, discussionInstructions, discussionPreview, finalDraftText } from "./ashtray";
 import { chatThread, listChatThreads } from "./chat-list";
+import { displayTurn, matchesClient, summarize } from "./transcript";
 import { nullable, optional } from "./protocol-fields";
 import type { AshtrayApprovals } from "./ashtray-approvals";
 import type { CodexProjects } from "./projects";
@@ -10,6 +10,7 @@ import type { CodexTransport } from "./transport";
 import type { ConversationState } from "./conversation-state";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { DiscussionRecord } from "./draft-discussion";
+import type { DraftSaves } from "./draft-saves";
 import type { Turn } from "./generated/v2/Turn";
 import { TurnHistory } from "./turn-history";
 import { hasText } from "#src/shared/text";
@@ -23,7 +24,7 @@ interface Options {
   readonly projects: Pick<CodexProjects, "requireFolder">;
   readonly draftSaves: ReadonlyMap<string, Promise<AshtrayChat>>;
   readonly clearRevision: (threadId: string) => void;
-  readonly completeDraft: (threadId: string, attempt: DeepReadonly<AshtrayChat>, output: string | undefined) => Promise<AshtrayChat>;
+  readonly completeDraft: DraftSaves["complete"];
 }
 
 const inProgress = (generation: DeepReadonly<Generation | undefined>): boolean =>
@@ -54,7 +55,14 @@ class ChatHistory extends TurnHistory {
   }
 
   public async listChats({ cursor }: Params<"listChats">): Promise<Page<ChatSummary>> {
-    const { data, nextCursor } = await listChatThreads(this.options.transport, cursor);
+    const { data, nextCursor } = await listChatThreads(
+      this.options.transport,
+      async (threadId) => {
+        const record = await this.options.settings.draftDiscussions?.read(threadId);
+        return Boolean(record && await this.discussionPosted(record).catch(() => false));
+      },
+      cursor,
+    );
     const listed = await Promise.all(data.map(async (thread) => {
       const fresh = this.options.conversation.fresh.get(thread.id)?.chat;
       const ashtray = await this.options.settings.ashtray?.read(thread.id);
@@ -68,12 +76,9 @@ class ChatHistory extends TurnHistory {
       return { data: listed, nextCursor };
     }
     const listedIds = new Set(listed.map((chat: Readonly<ChatSummary>) => chat.id));
-    const pending = [...this.options.conversation.fresh.values()].toReversed().flatMap(({ chat }: DeepReadonly<FreshChat>) => {
-      if (chat.preview && !listedIds.has(chat.id)) {
-        return [chat];
-      }
-      return [];
-    });
+    const pending = [...this.options.conversation.fresh.values()].toReversed()
+      .map(({ chat }: DeepReadonly<FreshChat>) => chat)
+      .filter((chat: DeepReadonly<ChatSummary>) => hasText(chat.preview) && !chat.draftDiscussion && !listedIds.has(chat.id));
     return { data: [...pending, ...listed], nextCursor };
   }
 
@@ -94,7 +99,9 @@ class ChatHistory extends TurnHistory {
       this.options.transport.request("thread/read", { threadId }),
       this.options.settings.ashtray?.read(threadId),
     ]);
-    const { data, nextCursor } = await this.listTurns(threadId, cursor, chatThread(thread).historyMode);
+    const { data, nextCursor } = await this.chatTurns({
+      cursor, discussion, historyMode: chatThread(thread, discussion).historyMode, threadId,
+    });
     const projectImage = this.options.settings.images.projector(threadId, thread.cwd);
     const ashtray = await this.resolveDraft({ cursor, data, stored, threadId });
     return {
@@ -134,7 +141,7 @@ class ChatHistory extends TurnHistory {
       const { clientId } = stored;
       const turn = data.find((item) => matchesClient(item, clientId));
       if (turn?.status === "completed") {
-        return this.options.completeDraft(threadId, stored, finalDraftText(turn.items));
+        return this.options.completeDraft(threadId, stored, { output: finalDraftText(turn.items), turnId: turn.id });
       }
     }
     return stored;
@@ -226,7 +233,7 @@ class ChatHistory extends TurnHistory {
         ...chat,
         draftDiscussion: { draftName: savedDiscussion.draftName },
         permissions: "read-only",
-        preview: (savedDiscussion.question.trim() || "Draft discussion").slice(0, PREVIEW_LENGTH),
+        preview: discussionPreview(savedDiscussion),
       };
     }
     const permissions = await this.options.settings.chatPermissions?.read(chat.id);
@@ -264,16 +271,19 @@ class ChatHistory extends TurnHistory {
     return thread.id;
   }
 
-  public async resumeIdle(threadId: string, cwd?: string, drafting = false): Promise<FreshChat> {
-    const {
-      thread,
-      cwd: effectiveCwd,
-      model,
-      reasoningEffort,
-    } = await this.options.transport.request("thread/resume", {
+  public async resumeIdle(threadId: string, cwd?: string, { discussion, drafting }: Readonly<{
+    discussion?: DiscussionRecord; drafting?: boolean;
+  }> = {}): Promise<FreshChat> {
+    let instructions = optional<string>();
+    if (discussion) {
+      instructions = discussionInstructions;
+    } else if (drafting === true) {
+      instructions = ashtrayDeveloperInstructions;
+    }
+    const { thread, cwd: effectiveCwd, model, reasoningEffort } = await this.options.transport.request("thread/resume", {
       approvalPolicy: "never",
       cwd,
-      ...(drafting && { developerInstructions: ashtrayDeveloperInstructions }),
+      developerInstructions: instructions,
       excludeTurns: true,
       sandbox: "read-only",
       threadId,
@@ -281,7 +291,7 @@ class ChatHistory extends TurnHistory {
     if (thread.status.type === "active") {
       throw new Error("This chat already has an active turn.");
     }
-    return { chat: { ...summarize(chatThread(thread)), model, reasoningEffort }, cwd: effectiveCwd };
+    return { chat: { ...summarize(chatThread(thread, discussion)), model, reasoningEffort }, cwd: effectiveCwd };
   }
 }
 

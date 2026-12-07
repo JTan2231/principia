@@ -1,4 +1,5 @@
 import { AshtrayOutputError, finalDraftText } from "./ashtray";
+import { RevisionForks, revisionThreadSource } from "./revision-source";
 import type { RevisionOptions, RevisionRequest, RevisionSource } from "./revision-source";
 import {
   createAttempt,
@@ -9,7 +10,6 @@ import {
 } from "./revision-attempt";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { RevisionAttempt } from "./revision-attempt";
-import { RevisionForks } from "./revision-source";
 import { RevisionRegistry } from "./revision-state";
 import type { Turn } from "./generated/v2/Turn";
 import { TurnActivity } from "./activity";
@@ -34,6 +34,7 @@ class AshtrayRevisions extends RevisionRegistry {
 
   public async start(request: DeepReadonly<RevisionRequest>): Promise<void> {
     const source = await this.forks.read(request);
+    this.abandonAttempt(request.threadId);
     const attempt = createAttempt(request.threadId, request.draftName);
     this.attempts.set(request.threadId, attempt);
     this.setRevision(attempt, { phase: "sending" });
@@ -49,7 +50,6 @@ class AshtrayRevisions extends RevisionRegistry {
       this.attempts.get(attempt.threadId) === attempt &&
       (phase === "sending" || phase === "running" || phase === "stopping")
     ) {
-      void this.releaseFork(attempt.forkId);
       this.finishRevision(attempt, { error: errorMessage(error), phase: "failed" });
     }
   }
@@ -60,7 +60,12 @@ class AshtrayRevisions extends RevisionRegistry {
     }
     const { thread, cwd } = await this.forks.fork(attempt.threadId, context);
     this.recordFork(attempt, thread, cwd);
-    if (!this.acceptFork(attempt, cwd === context.cwd && thread.projectId === context.source.projectId)) {
+    const matches =
+      !thread.ephemeral &&
+      thread.threadSource === revisionThreadSource &&
+      cwd === context.cwd &&
+      thread.projectId === context.source.projectId;
+    if (!this.acceptFork(attempt, matches)) {
       return;
     }
     attempt.turnRequested = true;
@@ -69,15 +74,15 @@ class AshtrayRevisions extends RevisionRegistry {
       await this.forks.start({ clientId: attempt.clientId, forkId: thread.id }, context, source),
     );
   }
-  private recordFork(attempt: RevisionAttempt, thread: Readonly<{ ephemeral: boolean; id: string }>, cwd: string): void {
-    if (thread.ephemeral && thread.id !== attempt.threadId) {
+  private recordFork(attempt: RevisionAttempt, thread: Readonly<{ forkedFromId: string | null; id: string }>, cwd: string): void {
+    if (thread.forkedFromId === attempt.threadId && thread.id !== attempt.threadId) {
       attempt.forkId = thread.id;
       attempt.projection = new TurnActivity(true, this.options.images.projector(thread.id, cwd));
     }
   }
   private acceptFork(attempt: RevisionAttempt, matches: boolean): boolean {
     if (this.attempts.get(attempt.threadId) !== attempt) {
-      void this.releaseFork(attempt.forkId);
+      this.discardFork(attempt.forkId);
       return false;
     }
     if (!hasText(attempt.forkId) || !matches) {
@@ -167,17 +172,6 @@ class AshtrayRevisions extends RevisionRegistry {
       }
     }
   }
-  private async releaseFork(forkId: string | undefined): Promise<void> {
-    if (!hasText(forkId)) {
-      return;
-    }
-    try {
-      await this.options.transport.request("thread/unsubscribe", { threadId: forkId });
-    } catch {
-      // The process releases any remaining ephemeral threads on disconnect.
-    }
-  }
-
   private revisionForFork(forkId: string): RevisionAttempt | undefined {
     return [...this.attempts.values()].find((attempt) => attempt.forkId === forkId);
   }
@@ -235,7 +229,6 @@ class AshtrayRevisions extends RevisionRegistry {
     }
   }
   private finishTurn(attempt: RevisionAttempt, turn: Turn, stopping: boolean): void {
-    void this.releaseFork(attempt.forkId);
     if (stopping || turn.status === "interrupted") {
       this.finishRevision(attempt, { phase: "interrupted" });
       return;
@@ -259,6 +252,7 @@ class AshtrayRevisions extends RevisionRegistry {
     }
     attempt.output = output;
     void this.saveRevision(attempt);
+    void this.releaseFork(attempt.forkId);
   }
 
   // oxlint-disable-next-line typescript/promise-function-async -- Concurrent callers share the same pending operation.

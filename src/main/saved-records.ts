@@ -42,6 +42,7 @@ const savedChat = (value: unknown): value is AshtrayChat | null =>
   value === null ||
   (isJsonObject(value) &&
     (value.draft === null || draft(value.draft)) &&
+    (!isDefined(value.draftSource) || (isJsonObject(value.draftSource) && textFields(value.draftSource, ["threadId", "turnId"]))) &&
     optionalFields(value, ["error", "clientId"], "string") &&
     (!isDefined(value.implementationClientIds) || strings(value.implementationClientIds)) &&
     permissionMode(value.permissions) && permissionMode(value.originalDraftPermissions) &&

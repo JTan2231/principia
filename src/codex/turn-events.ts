@@ -132,7 +132,7 @@ class TurnEvents {
       // Completed item events and saved history can supply text omitted by notifications.
       return this.saveDraft(
         submission,
-        { attempt: generation.ashtray, threadId },
+        { attempt: generation.ashtray, threadId, turnId: turn.id },
         finalDraftText(submission.transcript.draftItems.values()),
       );
     }
@@ -141,10 +141,10 @@ class TurnEvents {
 
   private async saveDraft(
     submission: Submission,
-    { attempt, threadId }: DeepReadonly<{ attempt: AshtrayChat; threadId: string }>,
+    { attempt, threadId, turnId }: DeepReadonly<{ attempt: AshtrayChat; threadId: string; turnId: string }>,
     output: string | undefined,
   ): Promise<void> {
-    const ashtray = await this.options.completeDraft(threadId, attempt, output);
+    const ashtray = await this.options.completeDraft(threadId, attempt, { output, turnId });
     this.options.conversation.patchGeneration(submission.clientId, { ashtray, phase: "completed" });
     this.options.conversation.historyChanged(threadId);
   }

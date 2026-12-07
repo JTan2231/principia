@@ -1,15 +1,26 @@
+import { nullable, optional } from "./protocol-fields";
 import type { CodexTransport } from "./transport";
+import type { DiscussionRecord } from "./draft-discussion";
 import type { Thread } from "./generated/v2/Thread";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
 import type { ThreadTurnsListResponse } from "./generated/v2/ThreadTurnsListResponse";
 import type { Turn } from "./generated/v2/Turn";
+import { hasText } from "#src/shared/text";
 import { matchesClient } from "./transcript";
-import { optional } from "./protocol-fields";
 import { pages } from "./pages";
 
 const PAGE_SIZE = 25;
 const HISTORY_PAGE_SIZE = 5;
 const SINGLE_ITEM = 1;
+const NO_MATCH = -1;
+const INCLUDE_QUESTION = 1;
+
+interface ChatTurnsQuery {
+  readonly threadId: string;
+  readonly cursor?: string;
+  readonly historyMode: Thread["historyMode"];
+  readonly discussion?: DiscussionRecord;
+}
 
 const isBranchPoint = (turn: Turn, beforeTurnId: string): boolean => {
   if (turn.id !== beforeTurnId) {
@@ -21,6 +32,20 @@ const isBranchPoint = (turn: Turn, beforeTurnId: string): boolean => {
   return true;
 };
 
+type VisibleTurns = Pick<ThreadTurnsListResponse, "data" | "nextCursor">;
+
+const throughQuestion = (page: Readonly<{ data: readonly Turn[]; nextCursor: string | null }>, turnId: string): {
+  readonly data: readonly Turn[];
+  readonly nextCursor: string | null;
+} => {
+  // Pages are newest first. Keep the first question and later turns.
+  const first = page.data.findIndex((turn) => turn.id === turnId);
+  if (first === NO_MATCH) {
+    return page;
+  }
+  return { data: page.data.slice(0, first + INCLUDE_QUESTION), nextCursor: nullable() };
+};
+
 class TurnHistory {
   private readonly transport: Readonly<Pick<CodexTransport, "request">>;
 
@@ -29,6 +54,11 @@ class TurnHistory {
   }
 
   public async listTurns(threadId: string, cursor?: string, historyMode?: Thread["historyMode"]): Promise<ThreadTurnsListResponse> {
+    const page = await this.turnPage(threadId, cursor, historyMode);
+    return { ...page, data: await this.hydrateTurns(threadId, page.data) };
+  }
+
+  private async turnPage(threadId: string, cursor?: string, historyMode?: Thread["historyMode"]): Promise<ThreadTurnsListResponse> {
     let mode = historyMode;
     if (!mode) {
       const { thread } = await this.transport.request("thread/read", { threadId });
@@ -39,10 +69,36 @@ class TurnHistory {
         cursor, itemsView: "full", limit: SINGLE_ITEM, sortDirection: "desc", threadId,
       });
     }
-    const page = await this.transport.request("thread/turns/list", {
+    return this.transport.request("thread/turns/list", {
       cursor, itemsView: "notLoaded", limit: HISTORY_PAGE_SIZE, sortDirection: "desc", threadId,
     });
-    return { ...page, data: await Promise.all(page.data.map(async (turn) => this.readItems(threadId, turn))) };
+  }
+
+  private async hydrateTurns(threadId: string, turns: readonly Turn[]): Promise<Turn[]> {
+    return Promise.all(turns.map(async (turn) => {
+      if (turn.itemsView === "full") {
+        return turn;
+      }
+      return this.readItems(threadId, turn);
+    }));
+  }
+
+  protected async chatTurns({
+    threadId, cursor, historyMode, discussion,
+  }: ChatTurnsQuery): Promise<VisibleTurns> {
+    if (discussion?.forked !== true) {
+      return this.listTurns(threadId, cursor, historyMode);
+    }
+    let { firstTurnId } = discussion;
+    if (!hasText(firstTurnId)) {
+      const question = await this.findClientTurn(threadId, discussion.firstClientId);
+      ({ id: firstTurnId } = question ?? { id: optional() });
+    }
+    if (!hasText(firstTurnId)) {
+      return { data: [], nextCursor: nullable() };
+    }
+    const page = throughQuestion(await this.turnPage(threadId, cursor, historyMode), firstTurnId);
+    return { data: await this.hydrateTurns(threadId, page.data), nextCursor: page.nextCursor };
   }
 
   private async readItems(threadId: string, turn: Turn): Promise<Turn> {

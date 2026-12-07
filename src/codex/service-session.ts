@@ -150,6 +150,7 @@ class CodexSession extends ServiceComponents {
       ),
     );
     if (this.conversation.snapshot.connection === "connecting") {
+      this.revisions.retryForkCleanup();
       this.conversation.update({ connection: "ready" });
       this.conversation.historyChanged();
       void this.recovery.recoverManagedImplementations();

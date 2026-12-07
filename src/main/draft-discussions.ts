@@ -1,5 +1,6 @@
 import type { DiscussionRecord, DraftDiscussionStorage } from "#src/codex/draft-discussion";
 import { isJsonObject, isMissingFile, writePrivateJson } from "./private-json";
+import { isDefined } from "#src/shared/optional";
 import nodePath from "node:path";
 import { readFile } from "node:fs/promises";
 
@@ -11,6 +12,8 @@ const validRecord = (value: unknown): value is DiscussionRecord =>
   typeof value.firstClientId === "string" &&
   typeof value.question === "string" &&
   typeof value.posted === "boolean" &&
+  (!isDefined(value.forked) || typeof value.forked === "boolean") &&
+  (!isDefined(value.firstTurnId) || typeof value.firstTurnId === "string") &&
   typeof value.createdAt === "number" &&
   typeof value.imageCount === "number" &&
   Number.isSafeInteger(value.imageCount) &&
@@ -47,14 +50,18 @@ const withoutRecord = (records: readonly DiscussionRecord[], threadId: string): 
   return remaining;
 };
 
-const postedRecords = (records: readonly DiscussionRecord[], threadId: string): readonly DiscussionRecord[] => {
+const postedRecords = (
+  records: readonly DiscussionRecord[],
+  threadId: string,
+  firstTurnId: string,
+): readonly DiscussionRecord[] => {
   const record = records.find((item) => item.threadId === threadId);
   if (!record || record.posted) {
     return records;
   }
   return records.map((item) => {
     if (item === record) {
-      return { ...record, posted: true };
+      return { ...record, firstTurnId, posted: true };
     }
     return item;
   });
@@ -99,8 +106,8 @@ const draftDiscussions = (dataDirectory: string): DraftDiscussionStorage => {
       const saved = await records();
       return saved.filter((record) => record.sourceThreadId === sourceThreadId);
     },
-    async markPosted(threadId: string): Promise<void> {
-      await change((previous) => postedRecords(previous, threadId));
+    async markPosted(threadId, turnId): Promise<void> {
+      await change((previous) => postedRecords(previous, threadId, turnId));
     },
     async read(threadId): Promise<DiscussionRecord | undefined> {
       const saved = await records();

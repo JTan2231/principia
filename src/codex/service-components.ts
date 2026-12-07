@@ -73,8 +73,8 @@ class ServiceComponents {
       clearRevision: (threadId): void => {
         this.revisions.clear(threadId);
       },
-      completeDraft: async (threadId, attempt, output): Promise<AshtrayChat> =>
-        this.conversation.drafts.complete(threadId, attempt, { output }),
+      completeDraft: async (threadId, attempt, options): Promise<AshtrayChat> =>
+        this.conversation.drafts.complete(threadId, attempt, options),
       conversation: this.conversation,
       draftSaves: this.conversation.drafts.pending,
       projects: this.projects,
@@ -102,8 +102,8 @@ class ServiceComponents {
   private createTurnEvents(emit: AppEventListener): TurnEvents {
     return new TurnEvents({
       ashtrayApprovals: this.ashtrayApprovals,
-      completeDraft: async (threadId, attempt, output): Promise<AshtrayChat> =>
-        this.conversation.drafts.complete(threadId, attempt, { output }),
+      completeDraft: async (threadId, attempt, options): Promise<AshtrayChat> =>
+        this.conversation.drafts.complete(threadId, attempt, options),
       conversation: this.conversation,
       emit,
       finishImplementation: (threadId, clientId, completed): void =>
@@ -117,8 +117,8 @@ class ServiceComponents {
   private createSubmission(): TurnSubmission {
     return new TurnSubmission({
       ashtrayApprovals: this.ashtrayApprovals,
-      completeDraft: async (threadId, attempt, output): Promise<AshtrayChat> =>
-        this.conversation.drafts.complete(threadId, attempt, { output }),
+      completeDraft: async (threadId, attempt, options): Promise<AshtrayChat> =>
+        this.conversation.drafts.complete(threadId, attempt, options),
       conversation: this.conversation,
       draftSaves: this.conversation.drafts.pending,
       handleTurn: async (threadId, turn): Promise<void> => this.turnEvents.handleTurn(threadId, turn),

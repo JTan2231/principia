@@ -3,6 +3,7 @@ import type { DeepReadonly } from "#src/shared/readonly";
 import type { Generation } from "#src/shared/rpc";
 import type { ServiceComponents } from "./service-components";
 import type { Turn } from "./generated/v2/Turn";
+import { discardDiscussion } from "./turn-delivery";
 import { hasText } from "#src/shared/text";
 import { matchesClient } from "./transcript";
 
@@ -96,8 +97,8 @@ class ServiceRecovery {
       }
       if (turn && turn.status !== "inProgress") {
         await this.parts.turnEvents.handleTurn(threadId, turn);
-      } else if (!turn && generation.ashtray?.draft) {
-        this.missingImplementation(threadId, clientId);
+      } else if (!turn) {
+        await this.missingTurn(threadId, clientId, generation);
       }
     } catch {
       // An unmaterialized thread can disappear after the process exits.
@@ -109,6 +110,26 @@ class ServiceRecovery {
     clientId: string,
   ): Promise<Turn | undefined> {
     return this.parts.history.findTurn(threadId, (current) => current.id === turnId || matchesClient(current, clientId));
+  }
+  private async missingTurn(
+    threadId: string,
+    clientId: string,
+    generation: DeepReadonly<Generation>,
+  ): Promise<void> {
+    if (generation.ashtray?.draft) {
+      this.missingImplementation(threadId, clientId);
+    } else if (generation.chat?.draftDiscussion) {
+      const { conversation, transport, options: settings } = this.parts;
+      const record = await settings.draftDiscussions?.read(threadId);
+      if (record?.firstClientId === clientId && !record.posted && conversation.getGeneration(clientId) === generation) {
+        conversation.submissions.delete(clientId);
+        await discardDiscussion({ conversation, settings, transport }, threadId, clientId);
+        conversation.patchGeneration(clientId, {
+          error: "The first question was not delivered. Start a discussion from the saved draft.",
+          phase: "failed",
+        });
+      }
+    }
   }
   private missingImplementation(threadId: string, clientId: string): void {
     this.parts.conversation.submissions.delete(clientId);

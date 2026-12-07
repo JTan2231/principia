@@ -56,10 +56,15 @@ keeps your selected width and height for the current app session.
    chat in the draft's project. The matrix stays visible.
 3. Select **Chat log** to return to the source conversation.
 
-A discussion uses the draft version that was saved when you sent the first
-question. It also uses the initial request and its image attachments. In
-**Saved discussions**, select an earlier discussion to continue with its saved
-context. Select **New discussion** to use a later revision.
+When you send the first question, Principia forks the conversation through
+the turn that produced the latest saved draft. Codex uses that history and
+the saved draft as context. **Draft discussion** shows the questions and
+replies. For older revisions saved from temporary conversations, Codex uses
+the saved revision, the original request, and its image attachments.
+
+In **Saved discussions**, select an earlier discussion to continue with its
+saved draft version. Select **New discussion** to use the latest saved
+version.
 
 Discussions use **Read-only** access. You can ask questions while Codex
 revises or implements the draft. The source chat keeps its own messages and
@@ -145,6 +150,10 @@ file name. If that file already contains the same draft, Principia uses it.
 A file with different content causes the save to fail.
 
 Principia retains the current saved draft, its approval, and implementation
-state in its local chat metadata. Ashtray saves revisions as separate files.
+state in its local chat metadata. Principia records the conversation and
+turn that produced each current draft. It keeps the conversation for a saved
+revision so you can discuss the revision after you restart the app. Ashtray
+saves revisions as separate files.
 Start a new chat to make another proposal. When you delete a chat, its saved
-draft files stay in Ashtray.
+draft files stay in Ashtray. Codex can prevent deletion when a saved revision
+or discussion still uses the chat's history.

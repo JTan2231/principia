@@ -1,5 +1,6 @@
 import { maxChatImages, maxImageDataLength } from "#src/shared/image-limits";
 import type { DeepReadonly } from "#src/shared/readonly";
+import type { ThreadItem } from "./generated/v2/ThreadItem";
 import type { Turn } from "./generated/v2/Turn";
 import type { UserInput } from "./generated/v2/UserInput";
 import nodePath from "node:path";
@@ -42,9 +43,18 @@ const imageInputs = (content: DeepReadonly<readonly UserInput[]>, cwd: string): 
 const textContent = (content: DeepReadonly<readonly UserInput[]>): string =>
   content.filter((part) => part.type === "text").map((part) => part.text).join("\n");
 
+type RequestItem = DeepReadonly<Extract<ThreadItem, { type: "userMessage" }>>;
+type DraftTurn = Readonly<{ items: readonly (RequestItem | Readonly<{ type: Exclude<ThreadItem["type"], "userMessage"> }>)[] }>;
+
+const originalMessage = (turn: DraftTurn | undefined, clientId: string): RequestItem | undefined =>
+  turn?.items.find((item): item is RequestItem => item.type === "userMessage" && item.clientId === clientId);
+
+const originalDraftImages = (turn: DraftTurn | undefined, clientId: string, cwd: string): ImageInput[] =>
+  imageInputs(originalMessage(turn, clientId)?.content ?? [], cwd);
+
 const originalRequest = (turn: Turn | undefined, clientId: string, cwd: string): OriginalRequest => {
-  const request = turn?.items.find((item) => item.type === "userMessage" && item.clientId === clientId);
-  if (request?.type !== "userMessage") {
+  const request = originalMessage(turn, clientId);
+  if (!request) {
     throw new Error("Could not find the original Ashtray request.");
   }
   const images = imageInputs(request.content, cwd);
@@ -58,4 +68,4 @@ const originalRequest = (turn: Turn | undefined, clientId: string, cwd: string):
   throw new Error("Could not find the original Ashtray request.");
 };
 
-export { type ImageInput, type OriginalRequest, checkImageLimits, originalRequest };
+export { type DraftTurn, type ImageInput, type OriginalRequest, checkImageLimits, originalDraftImages, originalRequest };

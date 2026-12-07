@@ -8,11 +8,11 @@ import { nullable } from "./protocol-fields";
 
 const persistRevision = async (
   storage: AshtrayStorage | undefined,
-  attempt: Readonly<Pick<RevisionAttempt, "threadId" | "draftName" | "forkId" | "output">>,
+  attempt: Readonly<Pick<RevisionAttempt, "threadId" | "draftName" | "forkId" | "output" | "turnId">>,
 ): Promise<{ draft: AshtrayDraft; updated: AshtrayChat }> => {
-  const { threadId, draftName, forkId, output } = attempt;
+  const { threadId, draftName, forkId, output, turnId } = attempt;
 
-  if (!storage || !hasText(forkId) || !hasText(output)) {
+  if (!storage || !hasText(forkId) || !hasText(output) || !hasText(turnId)) {
     throw new AshtrayOutputError("No revised Ashtray draft is available to save.");
   }
   const current = await storage.read(threadId);
@@ -21,7 +21,7 @@ const persistRevision = async (
   }
   // The fork ID gives the revision a distinct save path and keeps retries idempotent.
   const draft = await saveDraft(storage, forkId, output);
-  const updated = { ...current, approvedDraftName: nullable(), draft };
+  const updated = { ...current, approvedDraftName: nullable(), draft, draftSource: { threadId: forkId, turnId } };
   await storage.write(threadId, updated);
   return { draft, updated };
 };
