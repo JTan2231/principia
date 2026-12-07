@@ -152,6 +152,9 @@ class TurnRequests {
 
   private async regularMessage(input: TurnInput): Promise<Request> {
     const { discussionContinuation, drafting, projectId, model } = await this.sendSettings(input);
+    if (drafting && !hasText(input.threadId) && !hasText(projectId)) {
+      throw new Error("Start an Ashtray draft from a project folder.");
+    }
     if (drafting && !this.options.settings.ashtray) {
       throw new Error("Ashtray drafting is unavailable.");
     }

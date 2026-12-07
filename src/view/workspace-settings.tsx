@@ -14,7 +14,7 @@ const WorkspaceSettings = ({ workspace }: { readonly workspace: ChatWorkspace })
   const { actions, conversation, feeds, navigation, settings } = workspace;
   const { projectId, project } = feeds;
   const { canCompose, generating, isNewChat, sendingDraft } = conversation;
-  const { newChatDefaults, newChatType, updateChatSettings } = settings;
+  const { canChooseChatType, newChatDefaults, newChatType, updateChatSettings } = settings;
   const disabled = actions.busy || generating;
 
   const chooseChatType = React.useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
@@ -26,7 +26,7 @@ const WorkspaceSettings = ({ workspace }: { readonly workspace: ChatWorkspace })
     <Icon name="folder" size={15} />
     <span>{project && <span className="visually-hidden">{labels.projectFolder}</span>}{project?.name ?? "Project folder"}</span>
   </span>;
-  const chatTypeContent = isNewChat && <fieldset className="chat-type" disabled={actions.busy || sendingDraft || !newChatDefaults}>
+  const chatTypeContent = isNewChat && canChooseChatType && <fieldset className="chat-type" disabled={actions.busy || sendingDraft || !newChatDefaults}>
     <legend className="visually-hidden">{labels.chatType}</legend>
     {chatTypeOptions.map(({ value, label }) => <label key={value}>
       <input type="radio" name="chat-type" className="visually-hidden" value={value}

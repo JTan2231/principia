@@ -19,6 +19,7 @@ interface SettingsInput {
   readonly account: AppState["account"];
   readonly ready: boolean;
   readonly signedIn: boolean;
+  readonly composerProjectId?: string;
   readonly discussion?: boolean;
   readonly selectedId?: string;
   readonly activeChat?: ChatSummary;
@@ -32,6 +33,7 @@ const isPermissionMode = (value: string): value is PermissionMode =>
 
 type ChatSettingsResult = ModelSettings & ReturnType<typeof useModelCatalog> &
   Pick<ReturnType<typeof useNewChatDefaults>, "defaultsError" | "newChatDefaults" | "retryDefaults"> & {
+    readonly canChooseChatType: boolean;
     readonly choosePermissions: (value: string) => void;
     readonly newChatReady: boolean;
     readonly newChatType: ChatType;
@@ -68,8 +70,8 @@ const useSettingsActions = (input: SettingsInput, current: ReturnType<typeof use
   return { choosePermissions, updateChatSettings };
 };
 
-const chatTypeFor = (discussion?: boolean, options?: NewChatDefaults): ChatType => {
-  if (discussion === true) { return "chat"; }
+const chatTypeFor = (canChooseChatType: boolean, options?: NewChatDefaults): ChatType => {
+  if (!canChooseChatType) { return "chat"; }
   return options?.type ?? "chat";
 };
 
@@ -79,12 +81,13 @@ const useChatSettings = (input: SettingsInput): ChatSettingsResult => {
   const catalog = useModelCatalog(bridge, ready, signedIn);
   const chat = useChatOptions({ account, currentModel: activeChat?.model, selectedId });
   const newOptions = recoveredOptions ?? defaults.newChatDefaults;
+  const canChooseChatType = hasText(input.composerProjectId) && input.discussion !== true;
   const model = resolveModelSettings({ activeChat, catalog: catalog.modelCatalog, newOptions, options: chat.options, selectedId });
   const actions = useSettingsActions(input, chat, defaults);
   return {
-    ...actions, ...catalog, ...model, defaultsError: defaults.defaultsError, newChatDefaults: defaults.newChatDefaults,
+    ...actions, ...catalog, ...model, canChooseChatType, defaultsError: defaults.defaultsError, newChatDefaults: defaults.newChatDefaults,
     newChatReady: Boolean(defaults.newChatDefaults) || input.discussion === true,
-    newChatType: chatTypeFor(input.discussion, newOptions),
+    newChatType: chatTypeFor(canChooseChatType, newOptions),
     ...permissionSettings(input, chat.options, newOptions),
     retryDefaults: defaults.retryDefaults, setOptions: chat.setOptions,
   };

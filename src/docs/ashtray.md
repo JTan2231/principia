@@ -19,8 +19,11 @@ the field and select **Save** to remove the guidelines.
 
 ## Create a draft
 
+Start Ashtray chats from a project folder.
+
 1. Install the Ashtray command-line tool.
-2. Select **New chat** or start a [chat in a project folder](conversations.md#project-folders).
+2. Select the plus button beside the
+   [project folder](conversations.md#project-folders).
 3. Select **Ashtray draft** with the **Chat type** toggle in the chat header.
 4. Describe the proposed changes. Select **Send message**.
 

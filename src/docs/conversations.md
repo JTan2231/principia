@@ -6,17 +6,19 @@ a Codex thread in the interface.
 
 ## Start a chat
 
-1. Select **New chat**.
-2. Select **Chat** with the **Chat type** toggle in the chat header.
-3. Set **Model**, **Reasoning effort**, and [**Permissions**](#permissions).
-4. Enter a message. Select **Send message**.
+1. Select **New chat** to start a regular chat in the profile workspace.
+2. Set **Model**, **Reasoning effort**, and [**Permissions**](#permissions).
+3. Enter a message. Select **Send message**.
 
 Press **Enter** to send the message from the text field. Press **Shift+Enter**
 to start a new line.
 
-Principia saves these chat settings as defaults for new chats. A saved chat
-keeps its chat type and uses its own model, reasoning effort, and permissions.
-Changes to a saved chat's settings apply when you send a message.
+Principia saves these settings as defaults for new chats. It uses the saved
+**Chat type** selection when you start a chat in a project folder.
+
+A saved chat keeps its chat type and uses its own model, reasoning effort,
+and permissions. Changes to a saved chat's settings apply when you send a
+message.
 
 Each chat can have one response in progress. You can open or send a message in
 another chat while Codex responds. Select **Stop response** in the chat that
@@ -87,6 +89,8 @@ Principia keeps your selected width for the current app session.
 
 1. Select **Add folder** under **Projects** in the sidebar. Choose an existing local folder.
 2. Select the plus button beside the folder to start a chat in that project.
+3. Select **Chat** with the **Chat type** toggle in the chat header to start
+   a regular chat, or follow the steps to [create an Ashtray draft](ashtray.md#create-a-draft).
 
 Select a folder name to hide its chats. Select the name again to show them.
 The current chat stays open, and the plus button stays available.
@@ -100,7 +104,7 @@ reopen it or branch it. Make an unavailable folder accessible again before
 you retry the message.
 
 A chat without a project uses the [profile workspace](runtime.md#profile).
-Project folders also support [Ashtray drafts](ashtray.md) and
+Project folders support
 [Telete configuration](managed-ci/configuration.md#edit-a-telete-configuration).
 
 ## Permissions
