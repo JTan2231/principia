@@ -1,12 +1,14 @@
 import type { ActivityAction, ActivityJob, ActivityReason, ActivityRelease } from "#src/shared/telete-dashboard";
+import { ciStatusTone, jobPhase } from "./ci-run-status";
+import type { CiStatusTone } from "./ci-run-status";
 import type { DeepReadonly } from "#src/shared/readonly";
 import { hasText } from "#src/shared/text";
-import { jobPhase } from "./ci-run-status";
 
 interface TeleteRowData {
   readonly id: string;
   readonly title: string;
-  readonly status?: string;
+  readonly status: string;
+  readonly tone: CiStatusTone;
   readonly threadId?: string;
   readonly updatedAt?: number;
   readonly notes?: readonly string[];
@@ -41,16 +43,21 @@ const phaseLabel = (phase: string): string => jobPhase({ phase });
 const displayReason = ({ kind, jobId, phase, stateRoot }: DeepReadonly<ActivityReason>): string =>
   [reasonLabels.get(kind) ?? phaseLabel(kind), jobId, hasText(phase) && phaseLabel(phase), stateRoot].filter(Boolean).join(" · ");
 const actionLabel = ({ kind }: DeepReadonly<ActivityAction>): string => actionLabels.get(kind) ?? phaseLabel(kind);
+const requiresAction = (action?: DeepReadonly<ActivityAction>): boolean => Boolean(action && action.kind !== "observe_retry");
 
 const actionRow = (action: DeepReadonly<ActivityAction>): TeleteRowData => ({
-  id: `${action.kind}/${action.jobId}`, status: actionLabel(action), threadId: action.threadId, title: action.jobId,
+  id: `${action.kind}/${action.jobId}`, status: actionLabel(action), threadId: action.threadId, title: action.jobId, tone: "attention",
 });
 
-const jobRow = ({ id, phase, reason, stage, threadId, updatedAt }: DeepReadonly<ActivityJob>): TeleteRowData => {
+const jobRow = (
+  { id, phase, reason, stage, threadId, updatedAt }: DeepReadonly<ActivityJob>,
+  actions: readonly DeepReadonly<ActivityAction>[],
+): TeleteRowData => {
   const notes = [];
   if (hasText(stage)) { notes.push(`Stage · ${phaseLabel(stage)}`); }
   if (reason) { notes.push(displayReason(reason)); }
-  return { id, notes, status: phaseLabel(phase), threadId, title: id, updatedAt };
+  const tone = ciStatusTone({ attention: actions.some(action => action.jobId === id && requiresAction(action)), phase });
+  return { id, notes, status: phaseLabel(phase), threadId, title: id, tone, updatedAt };
 };
 
 const optionalPhaseLabel = (phase?: string): string => {
@@ -68,7 +75,8 @@ const releaseRow = ({
     hasText(retryId) && `Retry · ${retryId}`,
   ].filter(value => typeof value === "string");
   const memberLabels = members.map(member => [member.id, hasText(member.phase) && phaseLabel(member.phase)].filter(Boolean).join(" · "));
-  return { id, members: memberLabels, notes, status: optionalPhaseLabel(phase), threadId: action?.threadId, title: `Release ${id}` };
+  const tone = ciStatusTone({ attention: requiresAction(action), phase });
+  return { id, members: memberLabels, notes, status: optionalPhaseLabel(phase), threadId: action?.threadId, title: `Release ${id}`, tone };
 };
 
 export { type TeleteRowData, actionRow, jobRow, releaseRow };

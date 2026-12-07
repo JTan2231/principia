@@ -18,6 +18,9 @@
 
 Select **Chat** to return to the last chat or composer.
 
+Job and release status labels use the same colors as
+[CI status](../managed-ci/operation.md#read-the-result).
+
 ## Find older queues
 
 Telete reports queues from its local account catalog and shared scheduler

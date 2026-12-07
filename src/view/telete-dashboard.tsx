@@ -57,9 +57,9 @@ const renderSections = (queues: Queues, stopped: boolean, openSourceChat: Telete
   const source = { openSourceChat, queues, stopped };
   return [
     activitySection({ ...source, id: "telete-attention-title", title: "Needs attention" }, data => data.attention.map(action => actionRow(action))),
-    activitySection({ ...source, id: "telete-running-title", title: "Running" }, data => data.running.map(job => jobRow(job))),
-    activitySection({ ...source, id: "telete-waiting-title", title: "Waiting" }, data => data.waiting.map(job => jobRow(job))),
-    activitySection({ ...source, id: "telete-outcomes-title", orderByUpdate: true, title: "Recent outcomes" }, data => data.recentOutcomes.map(job => jobRow(job))),
+    activitySection({ ...source, id: "telete-running-title", title: "Running" }, data => data.running.map(job => jobRow(job, data.attention))),
+    activitySection({ ...source, id: "telete-waiting-title", title: "Waiting" }, data => data.waiting.map(job => jobRow(job, data.attention))),
+    activitySection({ ...source, id: "telete-outcomes-title", orderByUpdate: true, title: "Recent outcomes" }, data => data.recentOutcomes.map(job => jobRow(job, data.attention))),
     activitySection({ ...source, id: "telete-releases-title", title: "Shared releases" }, data => data.releases.map(release => releaseRow(release))),
   ];
 };
