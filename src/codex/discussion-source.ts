@@ -9,6 +9,8 @@ import type { Thread } from "./generated/v2/Thread";
 import type { Turn } from "./generated/v2/Turn";
 import { draftNameUsesThread } from "./ashtray-schema";
 import { hasText } from "#src/shared/text";
+// oxlint-disable-next-line import/max-dependencies -- Use the exact Codex error to recover a deleted revision source.
+import { isMissingThread } from "./rpc-error";
 
 type DiscussionThread = Readonly<Pick<Thread, "cwd" | "id" | "model" | "projectId" | "reasoningEffort">>;
 
@@ -88,27 +90,40 @@ const readSavedDiscussionDraft = async (
   return { clientId: saved.clientId, draft: saved.draft, draftSource: saved.draftSource };
 };
 
+const readProducingThread = async (
+  transport: SourceOptions["transport"], threadId: string, sourceId: string,
+): Promise<{ thread: Thread; revisionMissing?: true }> => {
+  try {
+    return await transport.request("thread/read", { threadId: sourceId });
+  } catch (error) {
+    if (sourceId !== threadId && isMissingThread(error, sourceId)) {
+      const { thread } = await transport.request("thread/read", { threadId });
+      return { revisionMissing: true, thread };
+    }
+    throw error;
+  }
+};
+
 const readDiscussionHistory = async (
   { history, transport }: SourceOptions,
   { clientId, draftSource, threadId }: Readonly<Pick<SavedDiscussionDraft, "clientId" | "draftSource"> & { threadId: string }>,
-): Promise<{ thread: Thread; originalTurn?: Turn; producingTurn?: Turn }> => {
-  const sourceId = draftSource?.threadId ?? threadId;
-  const original = history.completedDraftTurn(threadId, clientId);
-  let producing = original;
-  if (draftSource && sourceId !== threadId) {
-    producing = history.findTurn(sourceId, (turn) => turn.id === draftSource.turnId);
-  }
-  const [{ thread }, originalTurn, producingTurn] = await Promise.all([
-    transport.request("thread/read", { threadId: sourceId }),
-    original,
-    producing,
-  ]).catch((error: unknown) => {
+): Promise<{ thread: Thread; originalTurn?: Turn; producingTurn?: Turn; revisionMissing?: true }> => {
+  try {
+    const sourceId = draftSource?.threadId ?? threadId;
+    const [{ thread, revisionMissing }, originalTurn] = await Promise.all([
+      readProducingThread(transport, threadId, sourceId), history.completedDraftTurn(threadId, clientId),
+    ]);
+    let producingTurn = originalTurn;
+    if (draftSource && sourceId !== threadId && revisionMissing !== true) {
+      producingTurn = await history.findTurn(sourceId, (turn) => turn.id === draftSource.turnId);
+    }
+    return { originalTurn, producingTurn, revisionMissing, thread };
+  } catch (error) {
     if (draftSource && !(error instanceof CodexConnectionError)) {
       throw new Error(missingDraftSource, { cause: error });
     }
     throw error;
-  });
-  return { originalTurn, producingTurn, thread };
+  }
 };
 
 const discussionSource = async (options: SourceOptions, threadId: string): Promise<{
@@ -116,8 +131,8 @@ const discussionSource = async (options: SourceOptions, threadId: string): Promi
   readonly draft: AshtrayDraft;
 }> => {
   const { clientId, draft, draftSource } = await readSavedDiscussionDraft(options.settings, threadId);
-  const { thread, originalTurn, producingTurn } = await readDiscussionHistory(options, { clientId, draftSource, threadId });
-  if (!draftSource && !draftNameUsesThread(draft.name, threadId)) {
+  const { thread, originalTurn, producingTurn, revisionMissing } = await readDiscussionHistory(options, { clientId, draftSource, threadId });
+  if (revisionMissing === true || (!draftSource && !draftNameUsesThread(draft.name, threadId))) {
     const { original, imageInputs: originalImages } = originalRequest(originalTurn, clientId, thread.cwd);
     return { draft, source: { original, originalImages, thread } };
   }

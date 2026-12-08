@@ -1,5 +1,5 @@
 import type { ChatConfirmation } from "./chat-commands";
-import { ChatTitle } from "./chat-title";
+import { DeleteChatDetails } from "./delete-chat-details";
 import React from "react";
 import { hasText } from "#src/shared/text";
 import { labels } from "./labels";
@@ -28,15 +28,10 @@ const ConfirmationBody = ({ dialog, busy, dialogError }: { readonly dialog: Chat
         onChange={changeText} disabled={busy} required={(confirmation.images?.length ?? 0) === 0} />
     </>}
   </>;
-  const deleteChatContent = confirmation.type === "delete" && <>
-    <p><ChatTitle chat={confirmation.chat} /></p>
-    <p>{labels.deleteChatNotice}</p>
-    {confirmation.chat.type === "ashtray" && <p>{labels.savedDraftNotice}</p>}
-  </>;
   return <div className="dialog-body">
     {confirmation.type === "logout" && <p>{labels.signedOutNotice}</p>}
     {chatNameContent}
-    {deleteChatContent}
+    {confirmation.type === "delete" && <DeleteChatDetails choice={confirmation} busy={busy} />}
     {confirmation.type === "revert" && <p>{labels.revertChatNotice}</p>}
     {branchChatNoticeContent}
     {hasText(dialogError) && <p className="dialog-error" role="alert">{dialogError}</p>}

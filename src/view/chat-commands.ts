@@ -1,11 +1,12 @@
+import { confirmDeletion, previewDeletion } from "./chat-deletion";
 import { useCallback, useState } from "react";
 import type { ChatImage } from "#src/shared/rpc";
 import type { ChatOptions } from "./model-settings";
 import type { ChatSummary } from "./snapshots";
 import type { ChatWorkspace } from "./use-chat-workspace";
+import type { DeleteConfirmation } from "./chat-deletion";
 import type { SelectedChat } from "./use-navigation";
 import type { SubmitEvent } from "react";
-import { emptyDraft } from "./message-draft";
 import { hasText } from "#src/shared/text";
 
 interface ChatConfirmationResult {
@@ -13,6 +14,7 @@ interface ChatConfirmationResult {
   readonly confirmation?: Confirmation;
   readonly dialogValue: string;
   readonly openConfirmation: (next: Confirmation, value?: string) => void;
+  readonly replaceConfirmation: (next: Confirmation) => void;
   readonly setDialogValue: React.Dispatch<React.SetStateAction<string>>;
 }
 
@@ -26,21 +28,31 @@ interface ChatCommandsResult {
 type Confirmation =
   | { readonly type: "logout"; }
   | { readonly type: "rename"; readonly chat: SelectedChat; }
-  | { readonly type: "delete"; readonly chat: ChatSummary; }
+  | DeleteConfirmation
   | { readonly type: "branch"; readonly chat: SelectedChat; readonly turnId: string; readonly regenerate?: boolean; readonly images?: readonly ChatImage[]; }
   | { readonly type: "revert"; readonly chat: SelectedChat; readonly turnId: string; };
 
-const useChatConfirmation = ({ actions, navigation }: ChatWorkspace): ChatConfirmationResult => {
+const useChatConfirmation = (workspace: ChatWorkspace): ChatConfirmationResult => {
+  const { actions, navigation } = workspace;
   const { setDialogError } = actions;
   const { hideMenu } = navigation.menu;
   const [dialog, setDialog] = useState<{ readonly confirmation?: Confirmation; }>({});
   const [dialogValue, setDialogValue] = useState("");
 
+  const replaceConfirmation = (confirmation: Confirmation): void => { setDialog({ confirmation }); };
+
   const openConfirmation = (next: Confirmation, value = ""): void => {
     hideMenu();
     setDialogError("");
     setDialogValue(value);
-    setDialog({ confirmation: next });
+    if (next.type === "delete") {
+      void actions.run(async () => {
+        replaceConfirmation(next);
+        await previewDeletion(workspace, next, { replaceConfirmation });
+      }, true);
+      return;
+    }
+    replaceConfirmation(next);
   };
 
   const closeConfirmation = useCallback(() => {
@@ -49,7 +61,7 @@ const useChatConfirmation = ({ actions, navigation }: ChatWorkspace): ChatConfir
     setDialog({});
   }, [setDialogError]);
 
-  return { ...dialog, closeConfirmation, dialogValue, openConfirmation, setDialogValue };
+  return { ...dialog, closeConfirmation, dialogValue, openConfirmation, replaceConfirmation, setDialogValue };
 };
 
 const branchOptions = (settings: ChatWorkspace["settings"]): ChatOptions => {
@@ -57,17 +69,6 @@ const branchOptions = (settings: ChatWorkspace["settings"]): ChatOptions => {
   if ((!hasText(modelOverride) && !hasText(pendingEffort)) || !selectedModel) { return { permissions: "read-only" }; }
   if (effortValue !== "") { return { effort: effortValue, model: selectedModel.model, permissions: "read-only" }; }
   return { model: selectedModel.model, permissions: "read-only" };
-};
-
-const deleteChat = async (workspace: ChatWorkspace, id: string): Promise<void> => {
-  await workspace.bridge.deleteChat({ threadId: id });
-  workspace.feeds.removeFromHistory(id);
-  workspace.navigation.closeChat(id);
-  workspace.delivery.setDraft(id, emptyDraft);
-  workspace.delivery.setApprovalComment(id);
-  workspace.conversation.review.clearComments(id);
-  workspace.settings.setOptions(id);
-  workspace.delivery.setResponseError(id);
 };
 
 const branchChat = async (workspace: ChatWorkspace, choice: Extract<Confirmation, { readonly type: "branch"; }>, dialog: ChatConfirmationResult): Promise<void> => {
@@ -80,15 +81,16 @@ const branchChat = async (workspace: ChatWorkspace, choice: Extract<Confirmation
   workspace.connection.refresh(threadId);
 };
 
-const changeChat = async (workspace: ChatWorkspace, choice: Exclude<Confirmation, { readonly type: "logout" | "branch"; }>, name: string): Promise<void> => {
+const changeChat = async (workspace: ChatWorkspace, choice: Extract<Confirmation, { readonly type: "rename" | "revert"; }>, name: string): Promise<void> => {
   const threadId = choice.chat.id;
-  if (choice.type === "rename") { await workspace.bridge.renameChat({ name, threadId }); }
-  else if (choice.type === "delete") { await deleteChat(workspace, threadId); }
-  else if ("turnId" in choice) { await workspace.bridge.revertChat({ beforeTurnId: choice.turnId, threadId }); }
+  if (choice.type === "rename") { return workspace.bridge.renameChat({ name, threadId }); }
+  return workspace.bridge.revertChat({ beforeTurnId: choice.turnId, threadId });
 };
 const confirm = async (workspace: ChatWorkspace, choice: Confirmation, dialog: ChatConfirmationResult): Promise<void> => {
   if (choice.type === "branch") {
     await branchChat(workspace, choice, dialog);
+  } else if (choice.type === "delete") {
+    await confirmDeletion(workspace, choice, dialog);
   } else if (choice.type === "logout") {
     workspace.connection.setApp(await workspace.bridge.logout());
     dialog.closeConfirmation();

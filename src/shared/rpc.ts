@@ -76,6 +76,23 @@ interface ChatSummary {
   projectId?: string | null;
 }
 
+interface ChatDeletionFork {
+  readonly id: string;
+  readonly name: string;
+  readonly type: "chat" | "ashtray-revision" | "draft-discussion";
+  readonly archived: boolean;
+}
+
+interface ChatDeletionPreview {
+  forks: ChatDeletionFork[];
+}
+
+interface ChatDeletionResult {
+  deletedIds: string[];
+  error?: string;
+  preview?: ChatDeletionPreview;
+}
+
 interface ProjectFolder { id: string; name: string; path: string; }
 
 interface ModelOption {
@@ -148,6 +165,7 @@ interface AppState {
 type AppEvent =
   | { type: "state"; state: AppState; }
   | { type: "historyChanged"; threadId?: string; }
+  | { type: "chatDeleted"; threadId: string; }
   | { type: "chatActivity"; threadId: string; turnId: string; message: ActivityMessage; }
   | { type: "projectsChanged"; }
   | { type: "jobReportChanged"; report: JobReportState; }
@@ -226,7 +244,8 @@ interface AppRequests {
   retryAshtraySave: Request<{ threadId: string; }, void>;
   stop: Request<{ threadId: string; }, void>;
   renameChat: Request<{ threadId: string; name: string; }, void>;
-  deleteChat: Request<{ threadId: string; }, void>;
+  previewChatDeletion: Request<{ readonly threadId: string; }, ChatDeletionPreview>;
+  deleteChat: Request<{ readonly threadId: string; readonly forkIds: readonly string[]; }, ChatDeletionResult>;
   branchChat: Request<{ threadId: string; beforeTurnId: string; }, { threadId: string; }>;
   revertChat: Request<{ threadId: string; beforeTurnId: string; }, void>;
 }
@@ -254,6 +273,9 @@ export type {
   ApprovalRequest,
   AshtrayChat,
   AshtrayRevision,
+  ChatDeletionFork,
+  ChatDeletionPreview,
+  ChatDeletionResult,
   ChatImage,
   ChatPage,
   ChatSummary,

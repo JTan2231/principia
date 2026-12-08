@@ -23,11 +23,11 @@ const useDiscussions = ({ source, sourceId, discussion }: DiscussionControlsProp
   readonly error?: string;
   readonly retry: () => void;
 } => {
-  const { bridge, connection } = source;
+  const { bridge, connection, feeds: { deletedChats } } = source;
   const { closeChat, selectedId } = discussion.navigation;
   const read = React.useCallback(async () => bridge.listDraftDiscussions({ threadId: sourceId }), [bridge, sourceId]);
   const { busy, error, load, pages } = useFeed({ key: sourceId, read, ready: connection.ready, revision: connection.revision });
-  const saved = pages.at(0) ?? [];
+  const saved = pages.at(0)?.filter(({ threadId }) => !deletedChats.has(threadId)) ?? [];
   const selected = saved.find(item => item.threadId === selectedId);
   const lastListedId = React.useRef("");
   React.useEffect(() => {

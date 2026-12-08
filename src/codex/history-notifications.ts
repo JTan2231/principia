@@ -54,7 +54,11 @@ class HistoryNotifications {
 
   private updateHistory(method: string, threadId: string | undefined): void {
     const { options } = this;
-    if (hasText(threadId) && (method === "thread/deleted" || method === "thread/archived")) {
+    if (hasText(threadId) && method === "thread/deleted") {
+      options.conversation.fresh.delete(threadId);
+      options.conversation.removeGeneration(threadId);
+      options.emit({ threadId, type: "chatDeleted" });
+    } else if (hasText(threadId) && method === "thread/archived") {
       this.removeChat(threadId);
     }
     if (hasText(threadId) && (method === "thread/deleted" || method === "thread/reverted")) {

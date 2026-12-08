@@ -173,15 +173,23 @@ name of the open chat.
 
 1. Select **Delete chat** beside a saved chat in the sidebar. For the open
    chat, you can also select **Delete chat** in **Chat actions**.
-2. Check the chat name in the confirmation. Select **Delete chat**.
+2. Review the selected chat and its forks in the confirmation. The list
+   includes forks of forks, archived forks, and forks hidden from **History**.
+3. Select **Delete chat and forks** to delete the listed chats. Select
+   **Delete chat** when the selected chat has no forks.
 
-Deletion removes the chat, its messages, and its subagent chats from local
-history. If you delete the open chat, Principia shows the new chat composer.
+Deletion removes each confirmed chat, its messages, and its subagent chats
+from local history. If you delete the open chat, Principia shows the new chat
+composer.
 
-A branch that depends on the chat's history can prevent deletion. Use
-[ChatGPT data controls](https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt)
-for service-side settings. Read the [Ashtray retention rules](ashtray.md#stored-drafts)
-for the effect on a saved draft.
+Review the new list if the forks change before deletion. If deletion stops
+partway, check which chats Principia deleted and why it stopped. Review the
+remaining chats before you try again. Codex can stop deletion when another
+chat still uses the history.
+
+Use [ChatGPT data controls](https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt)
+for service-side settings. See [Stored drafts](ashtray.md#stored-drafts) for
+Ashtray retention rules.
 
 ## Branch a chat or remove turns
 

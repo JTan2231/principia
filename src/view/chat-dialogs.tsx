@@ -3,6 +3,7 @@ import { AppDialog } from "./app-dialog";
 import { ConfirmationBody } from "./confirmation-body";
 import { ConfirmationFooter } from "./confirmation-footer";
 import React from "react";
+import { labels } from "./labels";
 
 interface ConfirmationLabelsResult {
   readonly actionLabel: string;
@@ -13,9 +14,15 @@ const confirmationLabels = (confirmation: Confirmation): ConfirmationLabelsResul
   if (confirmation.type === "branch" && confirmation.regenerate === true) {
     return { actionLabel: "Regenerate", dialogTitle: "Regenerate in a new chat" };
   }
+  if (confirmation.type === "delete") {
+    if (!confirmation.preview) { return { actionLabel: labels.checkForksAgain, dialogTitle: labels.deleteChat }; }
+    if (confirmation.preview.forks.length > 0) {
+      return { actionLabel: labels.deleteChatAndForks, dialogTitle: "Permanently delete chat and forks?" };
+    }
+    return { actionLabel: labels.deleteChat, dialogTitle: "Permanently delete chat?" };
+  }
   return {
     branch: { actionLabel: "Send in new chat", dialogTitle: "Edit in a new chat" },
-    delete: { actionLabel: "Delete chat", dialogTitle: "Permanently delete chat?" },
     logout: { actionLabel: "Sign out", dialogTitle: "Sign out of Codex?" },
     rename: { actionLabel: "Save name", dialogTitle: "Rename chat" },
     revert: { actionLabel: "Remove turns", dialogTitle: "Remove turns?" },

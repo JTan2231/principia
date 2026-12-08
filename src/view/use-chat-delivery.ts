@@ -17,6 +17,7 @@ interface StopResponseResult {
 interface ChatDeliveryResult {
   readonly answeringApprovals: ReadonlySet<string>;
   readonly approvalComments: ReadonlyMap<string, string>;
+  readonly clearDraft: (key: string) => void;
   readonly drafts: Readonly<Partial<Record<string, MessageDraft>>>;
   readonly respondToApproval: (threadId: string | null | undefined, id: string, decision: "accept" | "decline") => Promise<void>;
   readonly responseErrors: ReadonlyMap<string, string>;
@@ -70,12 +71,18 @@ interface DeliverySources {
   readonly setOptions: Settings["setOptions"];
 }
 type Drafts = ChatDeliveryResult["drafts"];
-type DraftDelivery = Pick<ChatDeliveryResult, "drafts" | "setDraft" | "sendingThreads" | "setSending"> & {
+type DraftDelivery = Pick<ChatDeliveryResult, "clearDraft" | "drafts" | "setDraft" | "sendingThreads" | "setSending"> & {
   readonly setDrafts: React.Dispatch<React.SetStateAction<Drafts>>;
 };
 const useDraftDelivery = (): DraftDelivery => {
   const [drafts, setDrafts] = useState<Drafts>({});
   const [sendingThreads, setSendingThreads] = useState<ReadonlySet<string>>(() => new Set());
+  const clearDraft = useCallback((key: string) => {
+    setDrafts(previous => {
+      if (!Object.hasOwn(previous, key)) { return previous; }
+      return Object.fromEntries(Object.entries(previous).filter(([id]: readonly [string, MessageDraft | undefined]) => id !== key));
+    });
+  }, []);
   const setDraft: ChatDeliveryResult["setDraft"] = useCallback((key, update) => {
     setDrafts(previous => {
       if (typeof update === "function") { return { ...previous, [key]: update(previous[key] ?? emptyDraft) }; }
@@ -87,7 +94,7 @@ const useDraftDelivery = (): DraftDelivery => {
     setSendingThreads(previous => withPending(previous, id, pending));
   }, []);
 
-  return { drafts, sendingThreads, setDraft, setDrafts, setSending };
+  return { clearDraft, drafts, sendingThreads, setDraft, setDrafts, setSending };
 };
 const useErrors = (): Pick<ChatDeliveryResult, "responseErrors" | "setResponseError"> => {
   const [responseErrors, setResponseErrors] = useState<ReadonlyMap<string, string>>(() => new Map());

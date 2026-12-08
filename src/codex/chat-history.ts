@@ -6,6 +6,7 @@ import { chatThread, listChatThreads } from "./chat-list";
 import { displayTurn, matchesClient, summarize } from "./transcript";
 import { nullable, optional } from "./protocol-fields";
 import type { AshtrayApprovals } from "./ashtray-approvals";
+import type { ChatDeletionScope } from "./chat-deletion";
 import type { CodexProjects } from "./projects";
 import type { CodexTransport } from "./transport";
 import type { ConversationState } from "./conversation-state";
@@ -15,6 +16,7 @@ import type { DraftSaves } from "./draft-saves";
 import { ProjectThreads } from "./project-thread";
 import type { Turn } from "./generated/v2/Turn";
 import { TurnHistory } from "./turn-history";
+import { chatDeletionScope } from "./chat-deletion";
 import { hasText } from "#src/shared/text";
 import { projectInstructionOverrides } from "./project-instructions";
 import { verifyThreadFolder } from "./projects";
@@ -215,8 +217,19 @@ class ChatHistory extends TurnHistory {
     this.options.conversation.historyChanged(threadId);
   }
 
-  public async deleteChat(threadId: string): Promise<void> {
+  public async deletionScope(threadId: string): Promise<ChatDeletionScope> {
+    const { draftDiscussions } = this.options.settings;
+    return chatDeletionScope(this.options.transport, threadId, draftDiscussions?.read);
+  }
+
+  public async deleteChat(threadId: string, descendants: readonly string[] = []): Promise<string[]> {
     await this.options.transport.request("thread/delete", { threadId });
+    const deletedIds = [threadId, ...descendants];
+    await Promise.all(deletedIds.map(async (id) => this.clearDeletedChat(id)));
+    return deletedIds;
+  }
+
+  private async clearDeletedChat(threadId: string): Promise<void> {
     this.options.clearRevision(threadId);
     await Promise.allSettled([
       this.options.settings.ashtray?.remove?.(threadId),

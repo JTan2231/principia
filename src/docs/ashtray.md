@@ -64,6 +64,8 @@ the turn that produced the latest saved draft. Codex uses that history and
 the saved draft as context. **Draft discussion** shows the questions and
 replies. For older revisions saved from temporary conversations, Codex uses
 the saved revision, the original request, and its image attachments.
+Codex uses the same context if deletion removes the revision chat and the
+original draft chat remains.
 
 In **Saved discussions**, select an earlier discussion to continue with its
 saved draft version. Select **New discussion** to use the latest saved
@@ -158,6 +160,7 @@ state in its local chat metadata. Principia records the conversation and
 turn that produced each current draft. It keeps the conversation for a saved
 revision so you can discuss the revision after you restart the app. Ashtray
 saves revisions as separate files.
-Start a new chat to make another proposal. When you delete a chat, its saved
-draft files stay in Ashtray. Codex can prevent deletion when a saved revision
-or discussion still uses the chat's history.
+
+Start a new chat to make another proposal. The [delete confirmation](conversations.md#manage-history)
+lists saved revision chats and draft discussion forks that will be deleted.
+Deletion removes their local chat history. Saved proposal files stay in Ashtray.

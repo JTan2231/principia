@@ -1,11 +1,12 @@
-import type { AppEventListener, AppState, Message } from "#src/shared/rpc";
+import type { AppEventListener, AppState, ChatDeletionResult, Message } from "#src/shared/rpc";
+import type { CodexServiceOptions, Params } from "./service-types";
 import { nullable, optional } from "./protocol-fields";
 import { CodexConnectionError } from "./connection-error";
-import type { CodexServiceOptions } from "./service-types";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { GenerationEntry } from "./conversation-state";
 import { ServiceComponents } from "./service-components";
 import { ServiceRecovery } from "./service-recovery";
+import { deleteConfirmedChats } from "./chat-deletion-session";
 import { errorMessage } from "./turn-submission";
 import { inProgress } from "./chat-history";
 import { isDefined } from "#src/shared/optional";
@@ -15,6 +16,8 @@ const SHUTDOWN_GRACE_MS = 500;
 class CodexSession extends ServiceComponents {
   private readonly recovery: ServiceRecovery;
   private readonly mutating = new Set<string | symbol>();
+  private readonly deleting = new Set<string>();
+  private readonly startingDiscussions = new Set<{ readonly threadId: string }>();
   private attempted = false;
   private closeAttempt?: Promise<void>;
   private connectionAttempt?: Promise<AppState>;
@@ -171,18 +174,66 @@ class CodexSession extends ServiceComponents {
       }
     }
   }
-  private checkMutation(key: string | symbol | undefined): void {
+  public async startDiscussion<Result>(threadId: string, action: () => Promise<Result>): Promise<Result> {
+    this.requireReady();
+    if (this.deleting.has(threadId)) {
+      throw new Error("Wait for chat deletion to finish.");
+    }
+    const start = { threadId };
+    this.startingDiscussions.add(start);
+    try {
+      return await action();
+    } finally {
+      this.startingDiscussions.delete(start);
+    }
+  }
+
+  public async deleteChat(params: Params<"deleteChat">): Promise<ChatDeletionResult> {
+    return deleteConfirmedChats(this, params);
+  }
+
+  public async deleteChats<Result>(threadIds: readonly string[], action: () => Promise<Result>): Promise<Result> {
+    const ids = [...new Set(threadIds)];
+    this.checkDeletion(ids);
+    for (const id of ids) {
+      this.deleting.add(id);
+    }
+    try {
+      return await action();
+    } finally {
+      for (const id of ids) {
+        this.deleting.delete(id);
+      }
+    }
+  }
+
+  private checkDeletion(ids: readonly string[]): void {
+    this.requireReady();
+    for (const id of ids) {
+      this.checkMutation(id);
+    }
+    if ([...this.startingDiscussions].some(({ threadId }) => ids.includes(threadId))) {
+      throw new Error("Wait for the draft discussion to start before deleting the chat.");
+    }
+  }
+
+  private requireReady(): void {
     if (this.closeAttempt) {
       throw new CodexConnectionError("Codex is closing.");
     }
     if (this.conversation.snapshot.connection !== "ready") {
       throw new CodexConnectionError("Reconnect to Codex first.");
     }
+  }
+
+  private checkMutation(key: string | symbol | undefined): void {
+    this.requireReady();
     if (
       isDefined(key) &&
       (this.mutating.has(key) ||
         (typeof key === "string" &&
-          (inProgress(this.conversation.findGeneration(key)?.[1]) ||
+          (this.deleting.has(key) ||
+            inProgress(this.conversation.findGeneration(key)?.[1]) ||
             this.conversation.drafts.pending.has(key) ||
             this.revisions.inProgress(key))))
     ) {

@@ -18,9 +18,21 @@ import { isDefined } from "#src/shared/optional";
 import { isJsonObject } from "./private-json";
 import { maxChatImages } from "#src/shared/image-limits";
 
+const validateForkIds = (value: unknown): void => {
+  if (!Array.isArray(value)) {
+    throw new TypeError("Review the list of forks before you delete the chat.");
+  }
+  const ids: unknown[] = value;
+  for (const id of ids) {
+    text(id, "fork ID", maxIdentifierLength);
+  }
+};
+
 const chatActions = (
   host: RpcHost,
-): RequestHandlers<"branchChat" | "deleteChat" | "listChats" | "listDraftDiscussions" | "readChat" | "renameChat" | "revertChat" | "stop"> => ({
+): RequestHandlers<
+  "branchChat" | "deleteChat" | "listChats" | "listDraftDiscussions" | "previewChatDeletion" | "readChat" | "renameChat" | "revertChat" | "stop"
+> => ({
   branchChat: async (params): Reply<"branchChat"> => {
     validateThread(params);
     text(params.beforeTurnId, "turn ID", maxIdentifierLength);
@@ -28,6 +40,7 @@ const chatActions = (
   },
   deleteChat: async (params): Reply<"deleteChat"> => {
     validateThread(params);
+    validateForkIds(params.forkIds);
     return host.codex().deleteChat(params);
   },
   listChats: async (params): Reply<"listChats"> => {
@@ -37,6 +50,10 @@ const chatActions = (
   listDraftDiscussions: async (params): Reply<"listDraftDiscussions"> => {
     validateThread(params);
     return host.codex().listDraftDiscussions(params);
+  },
+  previewChatDeletion: async (params): Reply<"previewChatDeletion"> => {
+    validateThread(params);
+    return host.codex().previewChatDeletion(params);
   },
   readChat: async (params): Reply<"readChat"> => {
     validateThread(params);

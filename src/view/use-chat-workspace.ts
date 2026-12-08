@@ -1,9 +1,9 @@
+import { useCallback, useEffect } from "react";
 import { useWorkspaceNavigation, useWorkspaceViewport } from "./use-workspace-navigation";
 import type { AppBridge } from "#src/shared/rpc";
 import { useChatDelivery } from "./use-chat-delivery";
 import { useChatFeeds } from "./use-chat-feeds";
 import { useChatSettings } from "./use-chat-settings";
-import { useEffect } from "react";
 import { useWorkspaceActions } from "./use-workspace-actions";
 import { useWorkspaceConnection } from "./use-workspace-connection";
 import { useWorkspaceConversation } from "./use-workspace-conversation";
@@ -17,6 +17,7 @@ interface ChatWorkspaceResult {
   readonly delivery: ReturnType<typeof useChatDelivery>;
   readonly feeds: ReturnType<typeof useChatFeeds>;
   readonly navigation: ReturnType<typeof useWorkspaceNavigation>;
+  readonly removeDeletedChat: (id: string) => void;
   readonly settings: ReturnType<typeof useChatSettings>;
   readonly viewport: ReturnType<typeof useWorkspaceViewport>;
 }
@@ -54,6 +55,29 @@ interface WorkspaceOptions {
   readonly discussionSourceId?: string;
   readonly visible?: boolean;
 }
+
+const useDeletedChats = ({
+  bridge,
+  conversation: { review: { clearComments } },
+  delivery: { clearDraft, setApprovalComment, setResponseError },
+  feeds: { removeFromHistory },
+  navigation: { closeChat },
+  settings: { setOptions },
+}: Pick<ChatWorkspaceResult, "bridge" | "conversation" | "delivery" | "feeds" | "navigation" | "settings">): ChatWorkspaceResult["removeDeletedChat"] => {
+  const removeDeletedChat = useCallback((id: string) => {
+    removeFromHistory(id);
+    closeChat(id);
+    clearDraft(id);
+    setApprovalComment(id);
+    clearComments(id);
+    setOptions(id);
+    setResponseError(id);
+  }, [clearComments, clearDraft, closeChat, removeFromHistory, setApprovalComment, setOptions, setResponseError]);
+  useEffect(() => bridge.subscribe(event => {
+    if (event.type === "chatDeleted") { removeDeletedChat(event.threadId); }
+  }), [bridge, removeDeletedChat]);
+  return removeDeletedChat;
+};
 
 const useChatWorkspace = (
   bridge: AppBridge,
@@ -95,7 +119,11 @@ const useChatWorkspace = (
     viewport,
     visible: visible && navigation.surface === "chat",
   });
-  return { actions, bridge, connection, conversation, delivery, discussionSourceId, feeds, navigation, settings, viewport };
+  return {
+    actions, bridge, connection, conversation, delivery, discussionSourceId, feeds, navigation,
+    removeDeletedChat: useDeletedChats({ bridge, conversation, delivery, feeds, navigation, settings }),
+    settings, viewport,
+  };
 };
 
 type ChatWorkspace = ReturnType<typeof useChatWorkspace>;

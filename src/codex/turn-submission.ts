@@ -20,6 +20,8 @@ import { settleActivity } from "./activity-message";
 
 type TurnInput = Params<"send">;
 type ApprovalInput = Params<"approveAshtrayDraft">;
+interface SubmissionReply { threadId: string }
+type GuardDiscussionFork = (sourceId: string, send: () => Promise<SubmissionReply>) => Promise<SubmissionReply>;
 
 const errorMessage = (error: unknown): string => {
   if (error instanceof Error) {
@@ -47,8 +49,13 @@ class TurnSubmission {
     this.requests = new TurnRequests(options);
   }
 
-  public async sendMessage(input: TurnInput): Promise<{ threadId: string }> {
-    return this.submitTurn(await this.requests.message(input));
+  public async sendMessage(input: TurnInput, guardFork?: GuardDiscussionFork): Promise<SubmissionReply> {
+    const request = await this.requests.message(input);
+    const fork = request.discussion?.fork;
+    if (fork && guardFork) {
+      return guardFork(fork.threadId, async () => this.submitTurn(request));
+    }
+    return this.submitTurn(request);
   }
 
   public async approveAshtrayDraft(input: ApprovalInput): Promise<{ threadId: string }> {

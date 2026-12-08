@@ -9,4 +9,7 @@ class CodexRpcError extends Error {
   }
 }
 
-export { CodexRpcError };
+const isMissingThread = (error: unknown, threadId: string): boolean =>
+  error instanceof CodexRpcError && error.message === `thread not loaded: ${threadId}`;
+
+export { CodexRpcError, isMissingThread };

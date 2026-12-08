@@ -68,6 +68,7 @@ interface Methods {
   "project/read": [ProjectReadParams, ProjectReadResponse];
   "project/create": [ProjectCreateParams, ProjectCreateResponse];
   "thread/list": [ThreadListParams, ThreadListResponse];
+  "thread/loaded/list": [{ cursor?: string; limit: number }, { data: string[]; nextCursor: string | null }];
   "thread/read": [ThreadReadParams, ThreadReadResponse];
   "thread/start": [ThreadStartParams & { projectId?: string | null; environments?: [] }, ThreadStartResponse];
   "thread/resume": [ThreadResumeParams, ThreadResumeResponse];

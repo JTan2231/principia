@@ -2,6 +2,8 @@ import type {
   AppBridge,
   AppEventListener,
   AppState,
+  ChatDeletionPreview,
+  ChatDeletionResult,
   ChatPage,
   ChatSummary,
   DraftDiscussion,
@@ -155,6 +157,18 @@ class CodexService implements Omit<
   }
 
   public async send(params: Params<"send">): Promise<{ threadId: string }> {
+    if (params.draftDiscussion) {
+      const { threadId } = params.draftDiscussion;
+      return this.session.startDiscussion(threadId, async () => this.session.turnSubmission.sendMessage(
+        params,
+        async (sourceId, send) => {
+          if (sourceId === threadId) {
+            return send();
+          }
+          return this.session.startDiscussion(sourceId, send);
+        },
+      ));
+    }
     return this.session.mutate(params.threadId, async () => this.session.turnSubmission.sendMessage(params));
   }
 
@@ -243,8 +257,13 @@ class CodexService implements Omit<
     return this.session.mutate(params.threadId, async () => this.session.history.renameChat(params));
   }
 
-  public async deleteChat({ threadId }: Params<"deleteChat">): Promise<void> {
-    return this.session.mutate(threadId, async () => this.session.history.deleteChat(threadId));
+  public async previewChatDeletion({ threadId }: Params<"previewChatDeletion">): Promise<ChatDeletionPreview> {
+    const { forks } = await this.session.history.deletionScope(threadId);
+    return { forks };
+  }
+
+  public async deleteChat(params: Params<"deleteChat">): Promise<ChatDeletionResult> {
+    return this.session.deleteChat(params);
   }
 
   public async branchChat(params: Params<"branchChat">): Promise<{ threadId: string }> {
