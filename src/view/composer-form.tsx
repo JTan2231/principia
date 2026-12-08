@@ -9,14 +9,26 @@ import { useComposerImages } from "./use-composer-images";
 import { useComposerInput } from "./use-composer-input";
 import { useImageEvents } from "./use-image-events";
 
-const placeholderFor = (online: boolean, ashtray: boolean, discussion: boolean): string => {
-  if (!online) { return "Codex is offline"; }
-  if (ashtray) { return "Describe the changes you want to draft"; }
-  if (discussion) { return "Ask about the draft"; }
-  return "Message Codex";
+const composerPlaceholders = {
+  ashtray: "Describe the changes you want to draft",
+  "ashtray-observation": "Describe what you want to observe",
+  chat: "Message Codex",
+} as const;
+
+const placeholderFor = (
+  { connection, conversation, discussionSourceId }: Pick<ChatWorkspace, "connection" | "conversation" | "discussionSourceId">,
+  observationDiscussion: boolean,
+): string => {
+  if (!connection.online) { return "Codex is offline"; }
+  if (observationDiscussion) { return "Ask about the observation"; }
+  if ((discussionSourceId ?? "") !== "") { return "Ask about the draft"; }
+  return composerPlaceholders[conversation.chatType];
 };
-const ComposerForm = ({ workspace }: { readonly workspace: ChatWorkspace }): React.ReactNode => {
-  const { conversation, viewport, connection, discussionSourceId } = workspace;
+const ComposerForm = ({ workspace, observationDiscussion = false }: {
+  readonly workspace: ChatWorkspace;
+  readonly observationDiscussion?: boolean;
+}): React.ReactNode => {
+  const { conversation, viewport } = workspace;
   const inputId = React.useId();
   const { canCompose, isAshtray, generating } = conversation;
   const { draft, attach, remove, supportsImages } = useComposerImages(workspace);
@@ -34,7 +46,7 @@ const ComposerForm = ({ workspace }: { readonly workspace: ChatWorkspace }): Rea
     <AttachmentPicker attach={attach} supportsImages={supportsImages} disabled={inputDisabled || draft.staging === true || !supportsImages} />
     <label className="visually-hidden" htmlFor={inputId}>{labels.messageCodex}</label>
     <textarea id={inputId} ref={viewport.composer} rows={1} value={draft.text} onKeyDown={keyDown} onChange={change}
-      placeholder={placeholderFor(connection.online, isAshtray, Boolean(discussionSourceId))} disabled={inputDisabled} maxLength={65_536} />
+      placeholder={placeholderFor(workspace, observationDiscussion)} disabled={inputDisabled} maxLength={65_536} />
     <ComposerSendButton workspace={workspace} canSend={canSend} />
   </form>;
 };

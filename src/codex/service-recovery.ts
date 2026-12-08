@@ -3,6 +3,7 @@ import type { DeepReadonly } from "#src/shared/readonly";
 import type { Generation } from "#src/shared/rpc";
 import type { ServiceComponents } from "./service-components";
 import type { Turn } from "./generated/v2/Turn";
+import { ashtrayRecordLabel } from "./draft-discussion";
 import { discardDiscussion } from "./turn-delivery";
 import { hasText } from "#src/shared/text";
 import { matchesClient } from "./transcript";
@@ -116,7 +117,7 @@ class ServiceRecovery {
     clientId: string,
     generation: DeepReadonly<Generation>,
   ): Promise<void> {
-    if (generation.ashtray?.draft) {
+    if (generation.ashtray?.draft && generation.ashtray.type !== "ashtray-observation") {
       this.missingImplementation(threadId, clientId);
     } else if (generation.chat?.draftDiscussion) {
       const { conversation, transport, options: settings } = this.parts;
@@ -125,7 +126,7 @@ class ServiceRecovery {
         conversation.submissions.delete(clientId);
         await discardDiscussion({ conversation, settings, transport }, threadId, clientId);
         conversation.patchGeneration(clientId, {
-          error: "The first question was not delivered. Start a discussion from the saved draft.",
+          error: `The first question was not delivered. Start a discussion from the saved ${ashtrayRecordLabel(record.type)}.`,
           phase: "failed",
         });
       }

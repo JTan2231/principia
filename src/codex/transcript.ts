@@ -1,4 +1,4 @@
-import type { AshtrayChat, ChatSummary, ChatTurn, Message } from "#src/shared/rpc";
+import type { AshtrayChat, ChatSummary, ChatTurn, ChatType, Message } from "#src/shared/rpc";
 import { displayActivity, settleActivity } from "./activity-message";
 import { nullable, optional } from "./protocol-fields";
 import type { DeepReadonly } from "#src/shared/readonly";
@@ -16,7 +16,7 @@ const NO_MATCH = -1;
 const PREVIEW_LENGTH = 200;
 const ASHTRAY_APPROVAL_LABEL = "Approved Ashtray draft.";
 
-const summarize = (thread: Thread, ashtray = false): ChatSummary => ({
+const summarize = (thread: Thread, type?: ChatType): ChatSummary => ({
   historyMode: thread.historyMode,
   id: thread.id,
   model: nullable(thread.model),
@@ -25,7 +25,7 @@ const summarize = (thread: Thread, ashtray = false): ChatSummary => ({
   projectId: nullable(thread.projectId),
   reasoningEffort: nullable(thread.reasoningEffort),
   updatedAt: thread.updatedAt,
-  ...(ashtray && { type: "ashtray" }),
+  ...(type && { type }),
 });
 
 type TranscriptMode = "chat" | "drafting" | "implementing";
@@ -85,7 +85,7 @@ const transcriptMode = (turn: Turn, ashtray: DeepReadonly<AshtrayChat | null | u
   if (!ashtray) {
     return "chat";
   }
-  if (ashtray.implementationClientIds?.some((clientId) => matchesClient(turn, clientId)) === true) {
+  if (ashtray.type !== "ashtray-observation" && ashtray.implementationClientIds?.some((clientId) => matchesClient(turn, clientId)) === true) {
     return "implementing";
   }
   return "drafting";

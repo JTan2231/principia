@@ -8,7 +8,7 @@ import { labels } from "./labels";
 
 const TranscriptContent = ({ workspace, openConfirmation }: TranscriptProps): React.ReactNode => {
   const {
-    conversation: { ashtrayDraft, turns, activityGrouped, activityLabel },
+    conversation: { hasSavedAshtray, turns, activityGrouped, activityLabel },
     navigation: { selected },
     connection: { ready },
     feeds: { chat, chatCursor, live },
@@ -33,7 +33,7 @@ const TranscriptContent = ({ workspace, openConfirmation }: TranscriptProps): Re
     </div>
   );
   let emptyHint = "Send a message to continue this chat.";
-  if (ashtrayDraft) {
+  if (hasSavedAshtray) {
     emptyHint = "There are no messages in this chat.";
   }
   return (

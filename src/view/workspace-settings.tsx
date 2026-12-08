@@ -7,7 +7,8 @@ import { labels } from "./labels";
 
 const chatTypeOptions = [
   { label: "Chat", value: "chat" },
-  { label: "Ashtray draft", value: "ashtray" },
+  { label: labels.ashtrayDraft, value: "ashtray" },
+  { label: labels.ashtrayObservation, value: "ashtray-observation" },
 ] as const;
 
 const WorkspaceSettings = ({ workspace }: { readonly workspace: ChatWorkspace }): React.ReactNode => {

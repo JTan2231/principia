@@ -197,6 +197,8 @@ p, h1, h2 { margin: 0; }
   background: #e8e5ef;
 }
 
+.history-type-filter { grid-auto-flow: row; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
 .history-filter + .history-filter { margin-top: 5px; }
 
 .history-filter label > span {
@@ -1249,7 +1251,7 @@ p, h1, h2 { margin: 0; }
 .ashtray-operation-tabs button[aria-selected="true"] { background: var(--primary-light); }
 .ashtray-tab-count { font-variant-numeric: tabular-nums; font-size: 11px; }
 
-.ashtray-operation-panel {
+.ashtray-operation-panel, .ashtray-observation > .ashtray-layer-panel {
   flex: 1;
   min-height: 0;
   overflow: auto;
@@ -1258,7 +1260,9 @@ p, h1, h2 { margin: 0; }
   background: var(--surface);
 }
 
-.ashtray-operation-panel:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.ashtray-observation > .ashtray-layer-panel { margin-top: 10px; }
+
+.ashtray-operation-panel:focus-visible, .ashtray-observation > .ashtray-layer-panel:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .ashtray-empty { padding: 24px 16px; color: var(--muted); font-size: 13px; }
 
 .ashtray-matrix { width: 100%; border-collapse: separate; border-spacing: 0; }

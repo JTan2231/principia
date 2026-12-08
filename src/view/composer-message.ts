@@ -34,8 +34,8 @@ const composerMessage = (
     text,
     threadId: selected?.id,
   };
-  if (!selected && settings.newChatType === "ashtray") {
-    message.type = "ashtray";
+  if (!selected && settings.newChatType !== "chat") {
+    message.type = settings.newChatType;
   }
   if (!selected && hasText(composerProjectId)) {
     message.projectId = composerProjectId;

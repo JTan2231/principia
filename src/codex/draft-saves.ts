@@ -20,7 +20,7 @@ class DraftSaves {
       return pending;
     }
     if (!this.storage) {
-      return Promise.reject(new Error("Ashtray drafting is unavailable."));
+      return Promise.reject(new Error("Ashtray saving is unavailable."));
     }
     const save = this.save(threadId, completeAshtrayDraft(this.storage, threadId, { attempt, ...options }));
     this.pending.set(threadId, save);

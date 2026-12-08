@@ -3,9 +3,9 @@ import type { JsonValue } from "./generated/serde_json/JsonValue";
 import { createHash } from "node:crypto";
 import { hasText } from "#src/shared/text";
 
-const FIRST_CHANGE_ID = 1;
+const FIRST_ENTRY_ID = 1;
 const kinds: AshtrayChangeKind[] = ["addition", "modification", "removal"];
-const DRAFT_NAME_PREFIX_LENGTH = 37;
+const RECORD_NAME_PREFIX_LENGTH = 37;
 const THREAD_DIGEST_LENGTH = 16;
 const CELL_PAIR_LENGTH = 2;
 const JSON_INDENT = 2;
@@ -78,20 +78,23 @@ const isNameList = (value: unknown): value is string[] =>
 
 const isKind = (value: unknown): value is AshtrayChangeKind => kinds.some((kind) => kind === value);
 
-const parseJson = (text: string): unknown => {
+const parseJson = (text: string, kind: "draft" | "observation"): unknown => {
   try {
     return JSON.parse(text);
   } catch {
-    throw new AshtrayOutputError("Codex did not return Ashtray draft JSON.");
+    throw new AshtrayOutputError(`Codex did not return Ashtray ${kind} JSON.`);
   }
 };
 const threadDigest = (threadId: string): string =>
   createHash("sha256").update(threadId).digest("hex").slice(0, THREAD_DIGEST_LENGTH);
 
+const recordName = (name: string, key: string): string =>
+  `principia-${name.slice(0, RECORD_NAME_PREFIX_LENGTH)}-${threadDigest(key)}`;
+
 const draftNameUsesThread = (name: string, threadId: string): boolean => name.endsWith(`-${threadDigest(threadId)}`);
 
 const parseDraft = (text: string, threadId: string): AshtrayDraft => {
-  const value = parseJson(text);
+  const value = parseJson(text, "draft");
   if (
     !isObject(value) ||
     !isName(value.name) ||
@@ -120,11 +123,11 @@ const parseDraft = (text: string, threadId: string): AshtrayDraft => {
       typeof change.references !== "string" ||
       lineControl.test(change.references.replaceAll("\n", ""))
     ) {
-      throw new AshtrayOutputError(`Codex returned an invalid Ashtray change at position ${index + FIRST_CHANGE_ID}.`);
+      throw new AshtrayOutputError(`Codex returned an invalid Ashtray change at position ${index + FIRST_ENTRY_ID}.`);
     }
     const [first, second] = change.pair.toSorted();
     return {
-      id: index + FIRST_CHANGE_ID,
+      id: index + FIRST_ENTRY_ID,
       kind: change.kind,
       layer: change.layer,
       pair: [first, second],
@@ -132,8 +135,11 @@ const parseDraft = (text: string, threadId: string): AshtrayDraft => {
       text: change.text,
     };
   });
-  const name = `principia-${value.name.slice(0, DRAFT_NAME_PREFIX_LENGTH)}-${threadDigest(threadId)}`;
+  const name = recordName(value.name, threadId);
   return { changes, layers, name, systems };
 };
 
-export { AshtrayOutputError, FIRST_CHANGE_ID, JSON_INDENT, ashtrayOutputSchema, draftFields, draftNameUsesThread, parseDraft };
+export {
+  AshtrayOutputError, CELL_PAIR_LENGTH, FIRST_ENTRY_ID, JSON_INDENT, ashtrayOutputSchema, draftFields, draftNameUsesThread,
+  isName, isNameList, isObject, lineControl, nameSchema, parseDraft, parseJson, recordName,
+};

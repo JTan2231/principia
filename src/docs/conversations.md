@@ -28,7 +28,7 @@ you want to stop.
 
 Select **Copy message** on a user message, Codex reply, or Codex update
 that has text. This action is available in **Chat**, the Ashtray
-**Chat log**, and **Draft discussion**.
+**Chat log**, **Draft discussion**, and **Observation discussion**.
 
 The clipboard contains the message as plain text. It keeps the original
 Markdown, including links, code fences, and line breaks. The action
@@ -73,9 +73,9 @@ summaries, plan updates, commands, file changes, searches, tool calls,
 delegated work, and image generation. Select the label again to close the
 group.
 
-Activity groups appear in regular chats, the Ashtray **Chat log**, and
-**Draft discussion**. Use the approval prompt to respond to an approval
-request.
+Activity groups appear in regular chats, the Ashtray **Chat log**,
+**Draft discussion**, and **Observation discussion**. Use the approval
+prompt to respond to an approval request.
 
 Open a saved chat to read the activity that Codex kept with its turns. The
 latest Ashtray revision activity stays in its **Chat log** for the current
@@ -94,8 +94,11 @@ Principia keeps your selected width for the current app session.
 
 1. Select **Add folder** under **Projects** in the sidebar. Choose an existing local folder.
 2. Select the plus button beside the folder to start a chat in that project.
-3. Select **Chat** with the **Chat type** toggle in the chat header to start
-   a regular chat, or follow the steps to [create an Ashtray draft](ashtray.md#create-a-draft).
+3. Select **Chat**, **Ashtray draft**, or **Ashtray observation** with the
+   **Chat type** toggle in the chat header.
+
+Follow the Ashtray guide to [create a draft](ashtray.md#create-a-draft) or
+[create an observation](ashtray.md#create-an-observation).
 
 Select a folder name to hide its chats. Select the name again to show them.
 The current chat stays open, and the plus button stays available.
@@ -133,8 +136,9 @@ govern file access.
 The saved choice applies to the next turn in the project, including in an
 existing chat. Earlier turns stay in history. Start a new chat to work with
 the new instructions and a fresh conversation. The project choice also
-applies to Ashtray drafts, revisions, discussions, and implementation. An
-implementation in a managed worktree uses the source project's choice.
+applies to Ashtray drafts, observations, revisions, discussions, and
+implementation. An implementation in a managed worktree uses the source
+project's choice.
 
 If the editor cannot load the saved instructions, select **Try again**.
 If Codex cannot reload a chat, send the message again.
@@ -158,8 +162,8 @@ or **Decline**. A request can come from a delegated agent or another chat.
 **History** in the sidebar shows recent chats, with newer updates first.
 Codex retains archived chats in the profile.
 
-1. Select **All**, **Chat**, or **Ashtray draft** in the sidebar. **All**
-   shows both chat types.
+1. Select **All**, **Chat**, **Ashtray draft**, or **Ashtray observation**
+   in the sidebar. **All** shows all three chat types.
 2. Select **All**, **Approved**, or **Unapproved** after you select
    **Ashtray draft**. Read the [draft approval rules](ashtray.md#approval-status)
    to see which drafts match each filter.
@@ -188,8 +192,9 @@ remaining chats before you try again. Codex can stop deletion when another
 chat still uses the history.
 
 Use [ChatGPT data controls](https://help.openai.com/en/articles/7730893-data-controls-in-chatgpt)
-for service-side settings. See [Stored drafts](ashtray.md#stored-drafts) for
-Ashtray retention rules.
+for service-side settings. See the retention rules for
+[stored drafts](ashtray.md#stored-drafts) and
+[stored observations](ashtray.md#stored-observations).
 
 ## Branch a chat or remove turns
 

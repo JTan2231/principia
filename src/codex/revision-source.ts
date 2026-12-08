@@ -89,7 +89,7 @@ class RevisionForks {
 
   public async read({ threadId, draftName, comments }: DeepReadonly<RevisionRequest>): Promise<RevisionSource> {
     const ashtray = await this.options.ashtray?.read(threadId);
-    if (!ashtray?.draft || !hasText(ashtray.clientId)) {
+    if (ashtray?.type === "ashtray-observation" || !ashtray?.draft || !hasText(ashtray.clientId)) {
       throw new Error("This chat has no saved Ashtray draft to revise.");
     }
     if (ashtray.draft.name !== draftName) {

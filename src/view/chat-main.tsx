@@ -2,7 +2,7 @@ import { ChatComposer } from "./chat-composer";
 import { ChatTranscript } from "./chat-transcript";
 import type { HeaderProps } from "./workspace-header-types";
 import React from "react";
-import { SavedAshtrayDraft } from "./saved-ashtray-draft";
+import { SavedAshtrayRecord } from "./saved-ashtray-record";
 import { Welcome } from "./welcome";
 import { WorkspaceHeader } from "./workspace-header";
 import { WorkspaceNotices } from "./workspace-notices";
@@ -18,13 +18,13 @@ const ChatMain = ({
   accountAction,
   statusText,
 }: ChatMainProps): React.ReactNode => {
-  const { ashtrayDraft, isNewChat } = workspace.conversation;
-  const { resize, stage: stageRef } = useDraftSidebarLayout(Boolean(ashtrayDraft));
+  const { hasSavedAshtray, isNewChat } = workspace.conversation;
+  const { resize, stage: stageRef } = useDraftSidebarLayout(hasSavedAshtray);
   let stageClass = "chat-stage";
   if (isNewChat) {
     stageClass += " start-stage";
   }
-  if (ashtrayDraft) {
+  if (hasSavedAshtray) {
     stageClass = "chat-stage ashtray-stage";
   }
   return (
@@ -33,7 +33,7 @@ const ChatMain = ({
       <WorkspaceHeader workspace={workspace} openConfirmation={openConfirmation} />
       <WorkspaceNotices workspace={workspace} />
       <div className={stageClass} data-orientation={resize.orientation} ref={stageRef}>
-        <SavedAshtrayDraft workspace={workspace} />
+        <SavedAshtrayRecord workspace={workspace} />
         <Welcome workspace={workspace} />
         <ChatTranscript workspace={workspace} openConfirmation={openConfirmation} resize={resize} />
         <ChatComposer workspace={workspace} accountAction={accountAction} statusText={statusText} />

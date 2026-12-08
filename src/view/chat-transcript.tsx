@@ -6,9 +6,9 @@ import { TranscriptRegion } from "./transcript-region";
 import { hasText } from "#src/shared/text";
 
 const ChatTranscript = ({ workspace, openConfirmation, resize }: TranscriptProps & { readonly resize: SidebarResize; }): React.ReactNode => {
-  const { ashtrayDraft, isTranscript } = workspace.conversation;
+  const { hasSavedAshtray, isTranscript } = workspace.conversation;
   const { selectedId } = workspace.navigation;
-  if (ashtrayDraft && hasText(selectedId)) {
+  if (hasSavedAshtray && hasText(selectedId)) {
     return <DraftChatSidebar key={selectedId} workspace={workspace} openConfirmation={openConfirmation} sourceId={selectedId} resize={resize} />;
   }
   if (!isTranscript) { return false; }

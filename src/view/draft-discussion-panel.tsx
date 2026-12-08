@@ -17,6 +17,7 @@ const DraftDiscussionPanel = ({ source, sourceId, labelId, open }: {
   const discussion = useChatWorkspace(source.bridge, { discussionSourceId: sourceId, visible });
   const { composer, following, jumpToLatest: handleJumpToLatest } = discussion.viewport;
   const { canCompose } = discussion.conversation;
+  const observationDiscussion = source.conversation.chatType === "ashtray-observation";
   const focused = React.useRef(false);
   React.useEffect(() => {
     if (visible && canCompose && !focused.current) {
@@ -32,7 +33,7 @@ const DraftDiscussionPanel = ({ source, sourceId, labelId, open }: {
     <div className="draft-discussion-composer">
       {discussion.connection.ready && !discussion.connection.signedIn && <p>{labels.signedOutNotice}</p>}
       {jump}
-      <ComposerForm workspace={discussion} />
+      <ComposerForm workspace={discussion} observationDiscussion={observationDiscussion} />
     </div>
   </div>;
 };

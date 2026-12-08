@@ -92,6 +92,7 @@ const useChatWorkspace = (
     account: connection.appState.account,
     activeChat: feeds.activeChat,
     ashtrayPermissions: feeds.ashtray?.permissions,
+    ashtrayType: feeds.ashtray?.type,
     bridge,
     composerProjectId: navigation.composerProjectId,
     discussion: Boolean(discussionSourceId),

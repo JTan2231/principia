@@ -1,6 +1,6 @@
-import type { AshtrayChat, ModelOption, PermissionMode } from "#src/shared/rpc";
+import type { AshtrayChat, ChatType, ModelOption, PermissionMode } from "#src/shared/rpc";
 import type { DiscussionContinuation, DiscussionRecord, DiscussionSeed, DiscussionSource, ImageInput, OriginalRequest } from "./ashtray";
-import { ashtrayApprovalPrompt, checkImageLimits, discussionSeed, discussionSource, finalDraftText, originalRequest } from "./ashtray";
+import { ashtrayApprovalPrompt, ashtrayRecordLabel, checkImageLimits, discussionSeed, discussionSource, finalDraftText, originalRequest } from "./ashtray";
 import { nullable, optional } from "./protocol-fields";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { Options } from "./turn-options";
@@ -33,14 +33,14 @@ interface Request {
 
 type ApprovedDraft = DeepReadonly<AshtrayChat & { clientId: string; draft: NonNullable<AshtrayChat["draft"]> }>;
 interface MessageSettings {
-  readonly drafting: boolean;
+  readonly type: ChatType;
   readonly model?: string;
   readonly projectId?: string;
   readonly discussionContinuation?: DiscussionContinuation;
 }
 
 const approvedDraft = (ashtray: DeepReadonly<AshtrayChat> | null | undefined, draftName: string): ApprovedDraft => {
-  if (!ashtray?.draft || !hasText(ashtray.clientId)) {
+  if (ashtray?.type === "ashtray-observation" || !ashtray?.draft || !hasText(ashtray.clientId)) {
     throw new Error("This chat has no saved Ashtray draft to approve.");
   }
   if (ashtray.draft.name !== draftName) {
@@ -49,8 +49,8 @@ const approvedDraft = (ashtray: DeepReadonly<AshtrayChat> | null | undefined, dr
   return { ...ashtray, clientId: ashtray.clientId, draft: ashtray.draft };
 };
 
-const verifySavedChat = ({ type, projectId }: TurnInput, drafting: boolean): void => {
-  if (type && drafting !== (type === "ashtray")) {
+const verifySavedChat = ({ type, projectId }: TurnInput, savedType: ChatType): void => {
+  if (type && type !== savedType) {
     throw new Error("A saved chat keeps its chat type.");
   }
   if (isDefined(projectId)) {
@@ -67,23 +67,23 @@ class TurnRequests {
   }
 
   private async sendSettings(input: TurnInput): Promise<MessageSettings> {
-    const { projectId, threadId, type } = input;
+    const { projectId, threadId, type = "chat" } = input;
     if (!hasText(threadId)) {
-      return { drafting: type === "ashtray", model: input.model, projectId };
+      return { model: input.model, projectId, type };
     }
     const [previous, discussion] = await Promise.all([
       this.options.settings.ashtray?.read(threadId),
       this.options.settings.draftDiscussions?.read(threadId),
     ]);
-    const drafting = Boolean(previous);
-    verifySavedChat(input, drafting);
+    const savedType = previous?.type ?? (previous && "ashtray") ?? "chat";
+    verifySavedChat(input, savedType);
     await this.checkDraftCanContinue(threadId, previous);
     const saved = await this.savedSettings(threadId, discussion);
     return {
       discussionContinuation: await this.discussionContinuation(saved.cwd, discussion),
-      drafting,
       model: optional(input.model ?? saved.model),
       projectId: optional(saved.projectId),
+      type: savedType,
     };
   }
 
@@ -92,7 +92,7 @@ class TurnRequests {
       return optional();
     }
     if (!await this.options.history.discussionPosted(discussion)) {
-      throw new Error("The first question was not delivered. Start a discussion from the saved draft.");
+      throw new Error(`The first question was not delivered. Start a discussion from the saved ${ashtrayRecordLabel(discussion.type)}.`);
     }
     return { cwd, record: discussion };
   }
@@ -151,30 +151,45 @@ class TurnRequests {
   }
 
   private async regularMessage(input: TurnInput): Promise<Request> {
-    const { discussionContinuation, drafting, projectId, model } = await this.sendSettings(input);
-    if (drafting && !hasText(input.threadId) && !hasText(projectId)) {
-      throw new Error("Start an Ashtray draft from a project folder.");
-    }
-    if (drafting && !this.options.settings.ashtray) {
-      throw new Error("Ashtray drafting is unavailable.");
-    }
+    const { discussionContinuation, projectId, model, type } = await this.sendSettings(input);
+    const observation = type === "ashtray-observation";
+    const ashtray = type !== "chat";
+    this.checkAshtrayAvailable(type, input.threadId, projectId);
     const imageInputs = await this.imageInputs(input.images, model);
     let { permissions } = input;
-    if (discussionContinuation) {
+    if (observation || discussionContinuation) {
       permissions = "read-only";
     }
-    return { discussionContinuation, imageInputs, input: { ...input, permissions, projectId }, ...(drafting && { ashtray: { draft: nullable() } }) };
+    return {
+      discussionContinuation,
+      imageInputs,
+      input: { ...input, permissions, projectId },
+      ...(ashtray && { ashtray: { draft: nullable(), ...(observation && { type }) } }),
+    };
+  }
+
+  private checkAshtrayAvailable(type: ChatType, threadId?: string, projectId?: string): void {
+    if (type === "chat") {
+      return;
+    }
+    const record = ashtrayRecordLabel(type);
+    if (!hasText(threadId) && !hasText(projectId)) {
+      throw new Error(`Start an Ashtray ${record} from a project folder.`);
+    }
+    if (!this.options.settings.ashtray) {
+      throw new Error(`Ashtray ${record} creation is unavailable.`);
+    }
   }
 
   private async discussion(input: TurnInput, threadId: string): Promise<Request> {
-    const { draft, source } = await discussionSource(this.options, threadId);
+    const { record, source } = await discussionSource(this.options, threadId);
     const { imageInputs, model } = await this.discussionImages(input, source);
     let { effort } = input;
     if (!hasText(effort) && model === source.thread.model) {
       effort = optional(source.thread.reasoningEffort);
     }
     return {
-      discussion: discussionSeed(threadId, draft, source),
+      discussion: discussionSeed(threadId, record, source),
       imageInputs,
       input: {
         ...input,
@@ -240,7 +255,8 @@ class TurnRequests {
     threadId: string,
     stored: DeepReadonly<AshtrayChat | null | undefined>,
   ): Promise<AshtrayChat | null | undefined> {
-    if (hasText(stored?.clientId) && !stored.draft && !hasText(stored.error) && !this.options.conversation.fresh.has(threadId)) {
+    if (hasText(stored?.clientId) && !stored.draft && !stored.observation && !hasText(stored.error) &&
+      !this.options.conversation.fresh.has(threadId)) {
       const turn = await this.options.history.completedDraftTurn(threadId, stored.clientId);
       if (turn) {
         const completed = await this.options.completeDraft(threadId, stored, { output: finalDraftText(turn.items), turnId: turn.id });
@@ -253,14 +269,15 @@ class TurnRequests {
 
   private async checkDraftCanContinue(threadId: string, stored: DeepReadonly<AshtrayChat> | null | undefined): Promise<void> {
     const previous = await this.recoverDraft(threadId, stored);
-    if (previous?.draft) {
-      throw new Error("This chat already has a saved Ashtray draft.");
+    const record = ashtrayRecordLabel(previous?.type);
+    if (previous?.draft || previous?.observation) {
+      throw new Error(`This chat already has a saved Ashtray ${record}.`);
     }
     if (previous?.canRetrySave === true) {
-      throw new Error("Retry saving this chat’s Ashtray draft.");
+      throw new Error(`Retry saving this chat’s Ashtray ${record}.`);
     }
     if (this.options.draftSaves.has(threadId)) {
-      throw new Error("Wait for the Ashtray draft to save.");
+      throw new Error(`Wait for the Ashtray ${record} to save.`);
     }
   }
 

@@ -5,7 +5,8 @@ import { labels } from "./labels";
 const historyTypeOptions = [
   { label: "All", value: "all" },
   { label: "Chat", value: "chat" },
-  { label: "Ashtray draft", value: "ashtray" },
+  { label: labels.ashtrayDraft, value: "ashtray" },
+  { label: labels.ashtrayObservation, value: "ashtray-observation" },
 ] as const;
 
 const draftApprovalOptions = [
@@ -31,7 +32,7 @@ const HistoryFilters = ({ feeds }: { readonly feeds: SidebarProps["feeds"] }): R
       checked={historyType === value} onChange={chooseHistoryType} />
     <span>{label}</span>
   </label>);
-  const historyFilter = <fieldset className="history-filter">
+  const historyFilter = <fieldset className="history-filter history-type-filter">
     <legend className="visually-hidden">{labels.historyTypes}</legend>
     {labelContent}
   </fieldset>;

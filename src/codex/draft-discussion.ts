@@ -1,20 +1,35 @@
 /* oxlint-disable import/max-dependencies -- Discussion forks need the project, thread, and existing Ashtray contracts. */
-import type { DraftDiscussion, ProjectFolder } from "#src/shared/rpc";
+import type { AshtrayDraft, AshtrayObservation } from "#src/shared/ashtray";
+import type { ChatType, DraftDiscussion, ProjectFolder } from "#src/shared/rpc";
 import type { FreshChat, ProjectInstructions } from "./service-types";
 import { JSON_INDENT, draftFields } from "./ashtray-schema";
 import { PREVIEW_LENGTH, summarize } from "./transcript";
 import { checkProjectPath, verifyProjectCwd } from "./projects";
-import type { AshtrayDraft } from "#src/shared/ashtray";
+import { nullable, optional } from "./protocol-fields";
 import type { CodexTransport } from "./transport";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { DiscussionQuestion } from "./transcript";
 import { hasText } from "#src/shared/text";
-import { nullable } from "./protocol-fields";
 import { projectInstructionOverrides } from "./project-instructions";
 
 const discussionThreadSource = "principia-ashtray-discussion";
-const discussionInstructions =
-  "Answer questions about the saved Ashtray draft in plain language. Treat the earlier conversation and supplied context as background. Use the supplied draft as the version to discuss.";
+const ashtrayRecordLabel = (type?: ChatType): string => {
+  if (type === "ashtray-observation") {
+    return "observation";
+  }
+  return "draft";
+};
+
+const discussionInstructions = (type?: DraftDiscussion["type"]): string => {
+  if (type === "ashtray-observation") {
+    return "Answer questions about the saved Ashtray observation in plain language. Use the supplied observation as the record to discuss and the earlier conversation as background. Describe the recorded connections and discuss the user's questions.";
+  }
+  return "Answer questions about the saved Ashtray draft in plain language. Treat the earlier conversation and supplied context as background. Use the supplied draft as the version to discuss.";
+};
+
+type DiscussedRecord =
+  | { readonly type?: never; readonly draft: AshtrayDraft }
+  | { readonly type: "ashtray-observation"; readonly observation: AshtrayObservation };
 
 interface DiscussionRecord extends DraftDiscussion, DiscussionQuestion {
   readonly sourceThreadId: string;
@@ -47,28 +62,38 @@ interface DiscussionSeed {
   readonly draftName: string;
   readonly text: string;
   readonly fork?: DiscussionFork;
+  readonly type?: DraftDiscussion["type"];
 }
 
-const discussionPreview = ({ question }: Pick<DiscussionQuestion, "question">): string =>
-  (question.trim() || "Draft discussion").slice(0, PREVIEW_LENGTH).toWellFormed();
+const discussionPreview = ({ question, type }: Readonly<Pick<DiscussionQuestion, "question"> & Pick<DraftDiscussion, "type">>): string => {
+  let fallback = "Draft discussion";
+  if (type === "ashtray-observation") {
+    fallback = "Observation discussion";
+  }
+  return (question.trim() || fallback).slice(0, PREVIEW_LENGTH).toWellFormed();
+};
 
 const discussionSeed = (
   sourceThreadId: string,
-  draft: DeepReadonly<AshtrayDraft>,
+  record: DeepReadonly<DiscussedRecord>,
   { fork, original }: Readonly<{ fork?: DiscussionFork; original?: string }>,
 ): DiscussionSeed => {
   const parts = [];
   if (hasText(original)) {
     parts.push("## Original request", original);
   }
-  parts.push("## Saved Ashtray draft", JSON.stringify(draft, draftFields, JSON_INDENT));
-  return { draftName: draft.name, fork, sourceThreadId, text: parts.join("\n\n") };
+  if (record.type === "ashtray-observation") {
+    parts.push("## Saved Ashtray observation", JSON.stringify(record.observation, optional(), JSON_INDENT));
+    return { draftName: record.observation.name, fork, sourceThreadId, text: parts.join("\n\n"), type: record.type };
+  }
+  parts.push("## Saved Ashtray draft", JSON.stringify(record.draft, draftFields, JSON_INDENT));
+  return { draftName: record.draft.name, fork, sourceThreadId, text: parts.join("\n\n") };
 };
 
 const forkDiscussion = async (
   transport: Readonly<Pick<CodexTransport, "request">>,
-  { folder, fork, instructions, model }: DeepReadonly<{
-    folder?: ProjectFolder; fork: DiscussionFork; instructions: ProjectInstructions | null; model?: string;
+  { folder, fork, instructions, model, type }: DeepReadonly<{
+    folder?: ProjectFolder; fork: DiscussionFork; instructions: ProjectInstructions | null; model?: string; type?: DraftDiscussion["type"];
   }>,
 ): Promise<FreshChat> => {
   await checkProjectPath(fork.cwd);
@@ -78,7 +103,7 @@ const forkDiscussion = async (
   const { approvalPolicy, cwd, model: effectiveModel, reasoningEffort, sandbox, thread } = await transport.request("thread/fork", {
     approvalPolicy: "never",
     cwd: fork.cwd,
-    ...projectInstructionOverrides(Boolean(folder), instructions, discussionInstructions),
+    ...projectInstructionOverrides(Boolean(folder), instructions, discussionInstructions(type)),
     ephemeral: false,
     excludeTurns: true,
     lastTurnId: fork.turnId,
@@ -93,17 +118,19 @@ const forkDiscussion = async (
     if (thread.id && thread.id !== fork.threadId) {
       await Promise.allSettled([transport.request("thread/delete", { threadId: thread.id })]);
     }
-    throw new Error("Codex could not start a read-only discussion in the draft’s working directory.");
+    throw new Error(`Codex could not start a read-only discussion in the ${ashtrayRecordLabel(type)}’s working directory.`);
   }
   return { chat: { ...summarize(thread), model: effectiveModel, reasoningEffort }, cwd };
 };
 
 export {
+  type DiscussedRecord,
   type DiscussionContinuation,
   type DiscussionFork,
   type DiscussionRecord,
   type DiscussionSeed,
   type DraftDiscussionStorage,
+  ashtrayRecordLabel,
   discussionInstructions,
   discussionPreview,
   discussionSeed,

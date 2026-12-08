@@ -1,15 +1,14 @@
+import type { DiscussedRecord, DiscussionFork } from "./draft-discussion";
 import type { DraftTurn, ImageInput } from "./ashtray-input";
 import { access, constants } from "node:fs/promises";
 import { originalDraftImages, originalRequest } from "./ashtray-input";
-import type { AshtrayDraft } from "#src/shared/ashtray";
 import { CodexConnectionError } from "./connection-error";
-import type { DiscussionFork } from "./draft-discussion";
 import type { Options } from "./turn-options";
 import type { Thread } from "./generated/v2/Thread";
 import type { Turn } from "./generated/v2/Turn";
+import { ashtrayRecordLabel } from "./draft-discussion";
 import { draftNameUsesThread } from "./ashtray-schema";
 import { hasText } from "#src/shared/text";
-// oxlint-disable-next-line import/max-dependencies -- Use the exact Codex error to recover a deleted revision source.
 import { isMissingThread } from "./rpc-error";
 
 type DiscussionThread = Readonly<Pick<Thread, "cwd" | "id" | "model" | "projectId" | "reasoningEffort">>;
@@ -28,7 +27,8 @@ interface SourceOptions {
   readonly transport: Readonly<Pick<Options["transport"], "request">>;
 }
 
-const missingDraftSource = "The conversation that produced this saved draft is unavailable.";
+const missingSource = (type?: DiscussedRecord["type"]): string =>
+  `The conversation that produced this saved ${ashtrayRecordLabel(type)} is unavailable.`;
 
 const compacted = (turn?: DraftTurn): boolean => turn?.items.some((item) => item.type === "contextCompaction") === true;
 
@@ -70,24 +70,30 @@ const forkedSource = async ({
   };
 };
 
-interface SavedDiscussionDraft {
+interface SavedDiscussionRecord {
   readonly clientId: string;
-  readonly draft: AshtrayDraft;
+  readonly record: DiscussedRecord;
   readonly draftSource?: Pick<DiscussionFork, "threadId" | "turnId">;
 }
 
-const readSavedDiscussionDraft = async (
+const readSavedDiscussionRecord = async (
   { ashtray, draftDiscussions }: SourceOptions["settings"],
   threadId: string,
-): Promise<SavedDiscussionDraft> => {
+): Promise<SavedDiscussionRecord> => {
   if (!draftDiscussions) {
-    throw new Error("Draft discussions are unavailable.");
+    throw new Error("Ashtray discussions are unavailable.");
   }
   const saved = await ashtray?.read(threadId);
-  if (!saved?.draft || !hasText(saved.clientId)) {
-    throw new Error("Open a saved Ashtray draft before starting a discussion.");
+  if (hasText(saved?.clientId)) {
+    const { clientId, draft, draftSource, observation, type } = saved;
+    if (type === "ashtray-observation" && observation && draftSource) {
+      return { clientId, draftSource, record: { observation, type } };
+    }
+    if (!type && draft) {
+      return { clientId, draftSource, record: { draft } };
+    }
   }
-  return { clientId: saved.clientId, draft: saved.draft, draftSource: saved.draftSource };
+  throw new Error(`Open a saved Ashtray ${ashtrayRecordLabel(saved?.type)} before starting a discussion.`);
 };
 
 const readProducingThread = async (
@@ -106,7 +112,9 @@ const readProducingThread = async (
 
 const readDiscussionHistory = async (
   { history, transport }: SourceOptions,
-  { clientId, draftSource, threadId }: Readonly<Pick<SavedDiscussionDraft, "clientId" | "draftSource"> & { threadId: string }>,
+  { clientId, draftSource, threadId, type }: Readonly<Pick<SavedDiscussionRecord, "clientId" | "draftSource"> & {
+    threadId: string; type?: DiscussedRecord["type"];
+  }>,
 ): Promise<{ thread: Thread; originalTurn?: Turn; producingTurn?: Turn; revisionMissing?: true }> => {
   try {
     const sourceId = draftSource?.threadId ?? threadId;
@@ -114,13 +122,13 @@ const readDiscussionHistory = async (
       readProducingThread(transport, threadId, sourceId), history.completedDraftTurn(threadId, clientId),
     ]);
     let producingTurn = originalTurn;
-    if (draftSource && sourceId !== threadId && revisionMissing !== true) {
+    if (draftSource && (sourceId !== threadId || originalTurn?.id !== draftSource.turnId) && revisionMissing !== true) {
       producingTurn = await history.findTurn(sourceId, (turn) => turn.id === draftSource.turnId);
     }
     return { originalTurn, producingTurn, revisionMissing, thread };
   } catch (error) {
     if (draftSource && !(error instanceof CodexConnectionError)) {
-      throw new Error(missingDraftSource, { cause: error });
+      throw new Error(missingSource(type), { cause: error });
     }
     throw error;
   }
@@ -128,19 +136,22 @@ const readDiscussionHistory = async (
 
 const discussionSource = async (options: SourceOptions, threadId: string): Promise<{
   readonly source: DiscussionSource;
-  readonly draft: AshtrayDraft;
+  readonly record: DiscussedRecord;
 }> => {
-  const { clientId, draft, draftSource } = await readSavedDiscussionDraft(options.settings, threadId);
-  const { thread, originalTurn, producingTurn, revisionMissing } = await readDiscussionHistory(options, { clientId, draftSource, threadId });
-  if (revisionMissing === true || (!draftSource && !draftNameUsesThread(draft.name, threadId))) {
+  const saved = await readSavedDiscussionRecord(options.settings, threadId);
+  const { clientId, draftSource, record } = saved;
+  const { thread, originalTurn, producingTurn, revisionMissing } = await readDiscussionHistory(
+    options, { clientId, draftSource, threadId, type: record.type },
+  );
+  if (record.type !== "ashtray-observation" && (revisionMissing === true || (!draftSource && !draftNameUsesThread(record.draft.name, threadId)))) {
     const { original, imageInputs: originalImages } = originalRequest(originalTurn, clientId, thread.cwd);
-    return { draft, source: { original, originalImages, thread } };
+    return { record, source: { original, originalImages, thread } };
   }
   if (producingTurn?.status !== "completed" || thread.id !== (draftSource?.threadId ?? threadId) || thread.ephemeral ||
     (draftSource && producingTurn.id !== draftSource.turnId)) {
-    throw new Error(missingDraftSource);
+    throw new Error(missingSource(record.type));
   }
-  return { draft, source: await forkedSource({ clientId, originalTurn, producingTurn, thread, turnId: producingTurn.id }) };
+  return { record, source: await forkedSource({ clientId, originalTurn, producingTurn, thread, turnId: producingTurn.id }) };
 };
 
 export { type DiscussionSource, discussionSource };

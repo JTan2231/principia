@@ -1,4 +1,5 @@
 import type { ActivityMessage, AppState, ChatPage, ChatSummary, ChatTurn, Generation, Message } from "./snapshots";
+import type { ChatType } from "#src/shared/rpc";
 import type { RevisionControls } from "./ashtray-review";
 import { hasText } from "#src/shared/text";
 
@@ -150,33 +151,37 @@ const messageActivity = (turns: readonly ChatTurn[], live?: Generation): Activit
   return false;
 };
 
-const liveActivity = (turns: readonly ChatTurn[], live?: Generation): ActivityFeedback | false => {
+const liveActivity = (turns: readonly ChatTurn[], chatType: ChatType, live?: Generation): ActivityFeedback | false => {
   if (live?.phase === "stopping") { return { label: "Stopping…" }; }
-  if (live?.phase === "saving") { return { label: "Saving Ashtray draft…" }; }
+  if (live?.phase === "saving") {
+    if (chatType === "ashtray-observation") { return { label: "Saving Ashtray observation…" }; }
+    return { label: "Saving Ashtray draft…" };
+  }
   if (((live?.approvals?.length ?? 0) > 0)) { return { label: "Waiting for approval…" }; }
   return messageActivity(turns, live);
 };
 
-const workLabel = (implementing: boolean, ashtray: boolean, running: boolean): string => {
+const workLabel = (implementing: boolean, chatType: ChatType, running: boolean): string => {
   if (implementing) { return "Implementing changes…"; }
-  if (ashtray) { return "Drafting changes…"; }
+  if (chatType === "ashtray") { return "Drafting changes…"; }
+  if (chatType === "ashtray-observation") { return "Recording observations…"; }
   if (running) { return "Working…"; }
   return "Waiting for Codex…";
 };
 
-const currentActivity = ({ live, generating, ashtray, implementing, review, turns }: {
+const currentActivity = ({ live, generating, chatType, implementing, review, turns }: {
   readonly live?: Generation;
   readonly generating: boolean;
-  readonly ashtray: boolean;
+  readonly chatType: ChatType;
   readonly implementing: boolean;
   readonly review: RevisionControls;
   readonly turns: readonly ChatTurn[];
 }): ActivityFeedback => {
   if (review.revising) { return revisionActivity(review, implementing); }
   if (!generating) { return { label: "" }; }
-  const detail = liveActivity(turns, live);
+  const detail = liveActivity(turns, chatType, live);
   if (detail !== false) { return detail; }
-  return { label: workLabel(implementing, ashtray, live?.phase === "running") };
+  return { label: workLabel(implementing, chatType, live?.phase === "running") };
 };
 
 const displayName = (chat?: ChatSummary): string => {

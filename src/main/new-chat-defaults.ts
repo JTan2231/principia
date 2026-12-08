@@ -23,7 +23,7 @@ const decodeDefaults = (value: unknown): NewChatDefaults => {
   }
   const { type, model, effort, permissions } = value;
   const defaults: NewChatDefaults = {};
-  if (type === "chat" || type === "ashtray") {
+  if (type === "chat" || type === "ashtray" || type === "ashtray-observation") {
     defaults.type = type;
   }
   if (permissions === "read-only" || permissions === "ask" || permissions === "full-access") {

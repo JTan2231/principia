@@ -24,6 +24,7 @@ interface SettingsInput {
   readonly selectedId?: string;
   readonly activeChat?: ChatSummary;
   readonly ashtrayPermissions?: PermissionMode;
+  readonly ashtrayType?: ChatType;
   readonly recoveredOptions?: NewChatDefaults;
   readonly updateRecoveredOptions: (options: NewChatDefaults) => void;
 }
@@ -42,8 +43,10 @@ type ChatSettingsResult = ModelSettings & ReturnType<typeof useModelCatalog> &
     readonly setOptions: (key: string, value?: ChatOptions) => void;
     readonly updateChatSettings: (changes: NewChatDefaults) => void;
   };
-const permissionSettings = (settings: SettingsInput, options?: ChatOptions, newOptions?: NewChatDefaults): Pick<ChatSettingsResult, "permissionValue" | "permissionsLocked"> => {
-  const permissionsLocked = settings.discussion === true || Boolean(settings.activeChat?.draftDiscussion);
+const permissionSettings = (settings: SettingsInput & { readonly newChatType: ChatType }, options?: ChatOptions, newOptions?: NewChatDefaults): Pick<ChatSettingsResult, "permissionValue" | "permissionsLocked"> => {
+  let type: ChatType | undefined = settings.newChatType;
+  if (hasText(settings.selectedId)) { type = settings.ashtrayType ?? settings.activeChat?.type; }
+  const permissionsLocked = type === "ashtray-observation" || settings.discussion === true || Boolean(settings.activeChat?.draftDiscussion);
   let permissionValue: PermissionMode = "read-only";
   if (!permissionsLocked) {
     permissionValue = newOptions?.permissions ?? "read-only";
@@ -82,13 +85,14 @@ const useChatSettings = (input: SettingsInput): ChatSettingsResult => {
   const chat = useChatOptions({ account, currentModel: activeChat?.model, selectedId });
   const newOptions = recoveredOptions ?? defaults.newChatDefaults;
   const canChooseChatType = hasText(input.composerProjectId) && input.discussion !== true;
+  const newChatType = chatTypeFor(canChooseChatType, newOptions);
   const model = resolveModelSettings({ activeChat, catalog: catalog.modelCatalog, newOptions, options: chat.options, selectedId });
   const actions = useSettingsActions(input, chat, defaults);
   return {
     ...actions, ...catalog, ...model, canChooseChatType, defaultsError: defaults.defaultsError, newChatDefaults: defaults.newChatDefaults,
     newChatReady: Boolean(defaults.newChatDefaults) || input.discussion === true,
-    newChatType: chatTypeFor(canChooseChatType, newOptions),
-    ...permissionSettings(input, chat.options, newOptions),
+    newChatType,
+    ...permissionSettings({ ...input, newChatType }, chat.options, newOptions),
     retryDefaults: defaults.retryDefaults, setOptions: chat.setOptions,
   };
 };

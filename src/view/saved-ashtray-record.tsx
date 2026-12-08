@@ -1,13 +1,19 @@
 import { AshtrayDraftView } from "./ashtray-draft-view";
+import { AshtrayObservationView } from "./ashtray-observation-view";
 import type { ChatWorkspace } from "./use-chat-workspace";
 import { ManagedCiView } from "./managed-ci-view";
 import type React from "react";
 import { isDefined } from "#src/shared/optional";
 
-const SavedAshtrayDraft = ({ workspace }: { readonly workspace: ChatWorkspace }): React.ReactNode => {
-  const { ashtrayDraft, review, ci } = workspace.conversation;
-  const { activeChat, ashtray } = workspace.feeds;
-  const { openChatLink } = workspace.actions;
+const SavedAshtrayRecord = ({ workspace }: { readonly workspace: ChatWorkspace }): React.ReactNode => {
+  const {
+    actions: { openChatLink },
+    conversation: { ashtrayDraft, ashtrayObservation, review, ci },
+    feeds: { activeChat, ashtray },
+  } = workspace;
+  if (ashtrayObservation) {
+    return <AshtrayObservationView key={ashtrayObservation.name} observation={ashtrayObservation} openLink={openChatLink} />;
+  }
   if (!ashtrayDraft) { return false; }
   let approved = activeChat?.approved === true;
   if (isDefined(ashtray?.approvedDraftName)) { approved = ashtray.approvedDraftName === ashtrayDraft.name; }
@@ -17,4 +23,4 @@ const SavedAshtrayDraft = ({ workspace }: { readonly workspace: ChatWorkspace })
   </AshtrayDraftView>;
 };
 
-export { SavedAshtrayDraft };
+export { SavedAshtrayRecord };

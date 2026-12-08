@@ -1,31 +1,33 @@
-# Ashtray drafts
+# Ashtray
 
 An Ashtray draft describes proposed changes by system pair, layer, and type
-of change. Codex generates the proposal. Principia saves the draft through
-the Ashtray command-line tool and displays it in the source chat. Approve a
-saved draft to start implementation in that chat.
+of change. Approve a saved draft to start implementation in its source chat.
+
+An Ashtray observation records current connections between systems. Open a
+saved observation to read its matrices and discuss them.
+
+Codex generates drafts and observations. Principia saves them through the
+Ashtray command-line tool. Put the `ashtray` executable in a directory on
+the app's process path, in `~/.local/bin`, or in `~/.cargo/bin`.
 
 ## Set drafting guidelines
 
 1. Select **Ashtray guidelines** in the sidebar.
-2. Enter guidelines for Codex. For example, enter “Use only two layers:
-   technical and product.”
+2. Enter guidelines for Codex. For example, enter “Use the technical and
+   product layers.”
 3. Select **Save**.
 
 Principia starts with an empty field. You can enter up to 65,536 characters.
 Principia stores this preference in your local profile. Codex receives the
-latest saved guidelines when it creates or revises an Ashtray draft. Clear
-the field and select **Save** to remove the guidelines.
+latest saved guidelines when it creates or revises a draft or creates an
+observation. Clear the field and select **Save** to remove the guidelines.
 
 ## Create a draft
 
-Start Ashtray chats from a project folder.
-
-1. Install the Ashtray command-line tool.
-2. Select the plus button beside the
+1. Select the plus button beside the
    [project folder](conversations.md#project-folders).
-3. Select **Ashtray draft** with the **Chat type** toggle in the chat header.
-4. Describe the proposed changes. Select **Send message**.
+2. Select **Ashtray draft** with the **Chat type** toggle in the chat header.
+3. Describe the proposed changes. Select **Send message**.
 
 Review permissions before you send a draft request. The [chat permission
 modes](conversations.md#permissions) also apply to drafting.
@@ -44,13 +46,13 @@ and types of change in that draft.
 
 ## Resize the chat sidebar
 
-Drag the divider between the draft and the sidebar. To use the keyboard,
+Drag the divider between the matrix and the sidebar. To use the keyboard,
 focus the divider. Press **Left Arrow** or **Right Arrow** when the sidebar
-is beside the draft. Press **Up Arrow** or **Down Arrow** when the sidebar
-is below the draft.
+is beside the matrix. Press **Up Arrow** or **Down Arrow** when the sidebar
+is below the matrix.
 
-The **Chat log** and **Draft discussion** share the same sidebar. Principia
-keeps your selected width and height for the current app session.
+The **Chat log** and the discussion panel share the sidebar. Principia keeps
+your selected width and height for the current app session.
 
 ## Discuss a draft
 
@@ -138,11 +140,9 @@ chat to recover approval for that revision.
 
 ## Recover a draft save
 
-Principia looks for the `ashtray` command on its process path and in
-`~/.local/bin` and `~/.cargo/bin`. If Principia cannot find it, install the
-tool and select **Retry saving draft**. Use the same action after you correct
-other save failures. It saves the completed Codex response without another
-drafting turn.
+If Principia cannot find Ashtray, install it. Select **Retry saving draft**.
+Use the same action after you correct other save failures. It saves the
+completed Codex response without another drafting turn.
 
 If Codex returns an invalid draft, send a new draft request. A failed save
 with **Retry saving draft** available must be resolved before the chat can
@@ -164,3 +164,57 @@ saves revisions as separate files.
 Start a new chat to make another proposal. The [delete confirmation](conversations.md#manage-history)
 lists saved revision chats and draft discussion forks that will be deleted.
 Deletion removes their local chat history. Saved proposal files stay in Ashtray.
+
+## Create an observation
+
+1. Select the plus button beside the
+   [project folder](conversations.md#project-folders).
+2. Select **Ashtray observation** with the **Chat type** toggle in the chat
+   header.
+3. Describe the connections to record. For example, enter “Record how
+   checkout and inventory exchange stock information.” Select **Send message**.
+
+Codex uses **Read-only** access to record the connections. It describes each
+connection on one line and groups related connections into named layers.
+
+When the chat shows **Saved to Ashtray**, select a layer to see its matrix.
+Read connections within one system on the diagonal. Read connections
+between two systems in the cell for that pair. The **Chat log** stays
+visible beside or below the matrix. Use the
+[sidebar divider](#resize-the-chat-sidebar) to adjust the layout.
+
+## Discuss an observation
+
+1. Open a saved observation. In the **Chat log** sidebar, select
+   **Discuss observation**.
+2. Enter a question and select **Send message**. The matrix stays visible
+   beside **Observation discussion**.
+3. Select **Chat log** to return to the source conversation.
+
+Principia forks a separate **Read-only** chat through the turn that
+produced the saved observation. Codex uses that history and the complete
+saved observation as context. In **Saved discussions**, select a discussion
+to continue it or select **New discussion** to start another fork.
+
+## Recover an observation save
+
+Correct the save error. Select **Retry saving observation** to save the
+completed Codex response. Principia reuses any layer file that already
+contains the expected data. If a file with different content uses a matrix
+name, make that name available before you retry.
+
+If Codex returns an invalid observation, send a new request.
+
+## Stored observations
+
+Ashtray stores one matrix per layer at
+`~/.ashtray/observations/<matrix-name>.json`. Principia derives stable
+matrix names from the source chat and layer. Principia shows the observation
+as saved after it writes all layer files and the local chat record.
+
+The local record groups the matrices and identifies the chat and turn that
+produced them. Start a new chat to record another observation. If you
+delete the source chat and its discussion forks, Principia removes their
+local records. The matrix files stay in Ashtray. See the
+[delete confirmation](conversations.md#manage-history) to review the forks
+before deletion.

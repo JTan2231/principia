@@ -15,6 +15,7 @@ import type {
 import type {
   AshtrayConnectionComment as AshtrayConnectionCommentRecord,
   AshtrayDraft as AshtrayDraftRecord,
+  AshtrayObservation as AshtrayObservationRecord,
 } from "#src/shared/ashtray";
 import type {
   ManagedCiOptions as ManagedCiOptionsRecord,
@@ -28,6 +29,7 @@ type AppState = DeepReadonly<AppStateRecord>;
 type AshtrayChat = DeepReadonly<AshtrayChatRecord>;
 type AshtrayConnectionComment = DeepReadonly<AshtrayConnectionCommentRecord>;
 type AshtrayDraft = DeepReadonly<AshtrayDraftRecord>;
+type AshtrayObservation = DeepReadonly<AshtrayObservationRecord>;
 type AshtrayRevision = DeepReadonly<AshtrayRevisionRecord>;
 type ChatPage = DeepReadonly<ChatPageRecord>;
 type ChatSummary = DeepReadonly<ChatSummaryRecord>;
@@ -46,6 +48,7 @@ export type {
   AshtrayChat,
   AshtrayConnectionComment,
   AshtrayDraft,
+  AshtrayObservation,
   AshtrayRevision,
   ChatPage,
   ChatSummary,
