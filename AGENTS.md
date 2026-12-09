@@ -20,13 +20,24 @@ commands, and field names. Preserve third-party legal text exactly.
 
 End your turn after you finish the implementation and report the result.
 
-For **Approve with CI**, commit your changes in the worktree that Principia
-creates. Leave the worktree in place at the implementation commit. Principia
-requires a clean worktree with no staged changes, unstaged changes, or
-untracked files. Files that Git ignores can remain.
+## Manual CI
 
-Principia starts the selected CI workflow automatically after the
-implementation turn ends.
+Read `man telete` before using Telete. Use Telete 0.8.3 or later.
+
+Create development worktrees with `./ci.sh worktree PATH`. Commit the source
+to check before submitting CI.
+
+Run `./ci.sh submit` for changes to code, dependencies, packaging, or CI. A
+normal job checks the change, merges it into local `master`, and builds, signs,
+and installs Principia locally. Use `./ci.sh --check-only submit` when
+validation alone is the agreed endpoint.
+
+Record the job ID. Verify completion with `./ci.sh status JOB` or
+`./ci.sh wait JOB`. Check the reported result commit after a repair. Follow
+the [CI operating procedure](ci/docs/operation.md) to repair or recover a job.
+
+Check the job status for the worktree cleanup result. If the worktree remains,
+remove it when its changes are safely retained.
 
 ## Tests
 
