@@ -11,9 +11,9 @@ import type { Turn } from "./generated/v2/Turn";
 interface Options {
   readonly ashtrayApprovals: Readonly<Pick<AshtrayApprovals, "forget">>;
   readonly conversation: ConversationState;
-  readonly settings: Pick<CodexServiceOptions, "ashtray" | "chatPermissions" | "cwd" | "draftDiscussions" | "images" | "managedCi" | "readAshtrayGuidelines">;
+  readonly settings: Pick<CodexServiceOptions, "ashtray" | "chatPermissions" | "chatSpeeds" | "cwd" | "draftDiscussions" | "images" | "managedCi" | "readAshtrayGuidelines">;
   readonly transport: CodexTransport;
-  readonly history: Pick<ChatHistory, "completedDraftTurn" | "discussionPosted" | "findClientTurn" | "findTurn" | "projectThreads" | "resumeIdle" | "startEmpty">;
+  readonly history: Pick<ChatHistory, "completedDraftTurn" | "discussionPosted" | "findClientTurn" | "findTurn" | "projectThreads" | "rememberSpeed" | "resumeIdle" | "startEmpty">;
   readonly projects: Pick<CodexProjects, "requireFolder">;
   readonly draftSaves: ReadonlyMap<string, Promise<AshtrayChat>>;
   readonly completeDraft: DraftSaves["complete"];

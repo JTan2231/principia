@@ -1,4 +1,5 @@
 import type { ChatSummary, ModelOption, NewChatDefaults } from "./snapshots";
+import type { ModelSpeed } from "#src/shared/rpc";
 import { hasText } from "#src/shared/text";
 
 type ChatOptions = Omit<NewChatDefaults, "type">;
@@ -20,12 +21,14 @@ interface ModelSettings {
   readonly effortValue: string;
   readonly efforts: readonly string[];
   readonly pendingEffort?: string;
+  readonly speedValue: ModelSpeed;
+  readonly speedOverride?: ModelSpeed;
 }
 
 const acceptedOptions = (options: ChatOptions | undefined, catalog: ModelCatalog): ChatOptions => {
   if (!options) { return {}; }
   if (typeof catalog === "string" || catalog.some(item => item.model === options.model)) { return options; }
-  if (!hasText(options.model)) { return { effort: options.effort }; }
+  if (!hasText(options.model)) { return { effort: options.effort, speed: options.speed }; }
   return {};
 };
 
@@ -56,7 +59,17 @@ const modelList = (catalog: ModelCatalog): readonly ModelOption[] => {
   return catalog;
 };
 
-const reasoning = (input: ModelInput, modelValue: string, pending: ChatOptions): Pick<ModelSettings, "efforts" | "effortValue" | "pendingEffort" | "selectedModel"> => {
+const speedSettings = (input: ModelInput, selectedModel: ModelOption | undefined, pending: ChatOptions): Pick<ModelSettings, "speedValue" | "speedOverride"> => {
+  let saved = acceptedOptions(input.newOptions, input.catalog).speed;
+  if (hasText(input.selectedId)) { saved = input.activeChat?.speed; }
+  const requested = pending.speed ?? saved ?? "normal";
+  if (typeof input.catalog !== "string" && requested !== "normal" && selectedModel?.speeds.includes(requested) !== true) {
+    return { speedOverride: "normal", speedValue: "normal" };
+  }
+  return { speedOverride: pending.speed, speedValue: requested };
+};
+
+const modelCapabilities = (input: ModelInput, modelValue: string, pending: ChatOptions): Pick<ModelSettings, "efforts" | "effortValue" | "pendingEffort" | "selectedModel" | "speedValue" | "speedOverride"> => {
   const { pendingEffort, saved } = effortSource(input, modelValue, pending);
   const selectedModel = modelList(input.catalog).find(model => model.model === modelValue);
   const efforts = selectedModel?.supportedReasoningEfforts ?? [];
@@ -64,7 +77,7 @@ const reasoning = (input: ModelInput, modelValue: string, pending: ChatOptions):
   if (selectedModel && efforts.includes(saved ?? "") || !selectedModel && (typeof input.catalog === "string" || hasText(input.selectedId))) {
     effortValue = saved ?? effortValue;
   }
-  return { effortValue, efforts, pendingEffort, selectedModel };
+  return { effortValue, efforts, pendingEffort, selectedModel, ...speedSettings(input, selectedModel, pending) };
 };
 
 const resolveModelSettings = (input: ModelInput): ModelSettings => {
@@ -75,6 +88,6 @@ const resolveModelSettings = (input: ModelInput): ModelSettings => {
   if (hasText(input.selectedId)) { modelValue = pending.model ?? currentModel; }
   let unlistedModel = modelValue;
   if (hasText(input.selectedId) && typeof input.catalog !== "string") { unlistedModel = currentModel; }
-  return { currentModel, modelOverride: pending.model, modelValue, models, unlistedModel, ...reasoning(input, modelValue, pending) };
+  return { currentModel, modelOverride: pending.model, modelValue, models, unlistedModel, ...modelCapabilities(input, modelValue, pending) };
 };
 export { type ChatOptions, type ModelCatalog, type ModelSettings, resolveModelSettings };

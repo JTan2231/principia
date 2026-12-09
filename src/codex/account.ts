@@ -2,6 +2,7 @@ import type { AppState, ModelOption } from "#src/shared/rpc";
 import type { CodexTransport } from "./transport";
 import { hasText } from "#src/shared/text";
 import { isObject } from "./rpc-requests";
+import { modelOption } from "./model-catalog";
 import { pages } from "./pages";
 
 const PAGE_SIZE = 25;
@@ -62,6 +63,7 @@ class CodexAccount {
     if (this.options.state().account !== "signedIn") {
       throw new Error("Sign in to load models.");
     }
+    const limits = await this.options.transport.request("configRequirements/read");
     const models: ModelOption[] = [];
     const catalog = pages(
       async (cursor) =>
@@ -73,17 +75,8 @@ class CodexAccount {
       "model catalog",
     );
     for await (const data of catalog) {
-      for (const { model, displayName, isDefault, inputModalities, defaultReasoningEffort, supportedReasoningEfforts } of data) {
-        models.push({
-          defaultReasoningEffort,
-          displayName,
-          inputModalities,
-          isDefault,
-          model,
-          supportedReasoningEfforts: (supportedReasoningEfforts ?? []).map(
-            (option: { readonly reasoningEffort: string }) => option.reasoningEffort,
-          ),
-        });
+      for (const entry of data) {
+        models.push(modelOption(entry, limits));
       }
     }
     return models;

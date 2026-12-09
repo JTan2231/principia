@@ -1,5 +1,6 @@
 import type { AshtrayConnectionComment, AshtrayDraft, AshtrayObservation } from "./ashtray";
 import type { JobReportState, ManagedCiAction, ManagedCiOptions, ManagedCiScope, ManagedCiSummary } from "./managed-ci";
+import type { ModelOption, ModelSpeed } from "./model-speed";
 import type { TeleteConfigDocument, TeleteConfigFile, TeleteConfigSaveResult, TeleteDryRun } from "./telete-configuration";
 import type { TeleteDashboardSnapshot, TeleteDashboardUpdate } from "./telete-dashboard";
 import type { DeepReadonly } from "./readonly";
@@ -15,6 +16,7 @@ interface NewChatDefaults {
   type?: ChatType;
   model?: string;
   effort?: string;
+  speed?: ModelSpeed;
   permissions?: PermissionMode;
 }
 
@@ -73,6 +75,7 @@ interface ChatSummary {
   historyMode: "legacy" | "paginated";
   model: string | null;
   reasoningEffort: string | null;
+  speed?: ModelSpeed;
   type?: ChatType;
   draftDiscussion?: Pick<DraftDiscussion, "draftName" | "type">;
   approved?: boolean;
@@ -98,15 +101,6 @@ interface ChatDeletionResult {
 }
 
 interface ProjectFolder { id: string; name: string; path: string; }
-
-interface ModelOption {
-  model: string;
-  displayName: string;
-  isDefault: boolean;
-  defaultReasoningEffort: string;
-  supportedReasoningEfforts: string[];
-  inputModalities: readonly string[];
-}
 
 interface ChatImage {
   readonly id: string;
@@ -211,6 +205,7 @@ interface AppRequests {
     text: string;
     model?: string;
     effort?: string;
+    speed?: ModelSpeed;
     draftDiscussion?: { readonly threadId: string; };
     permissions?: PermissionMode;
     type?: ChatType;
@@ -290,10 +285,11 @@ export type {
   Generation,
   JobReportProgress,
   Message,
-  ModelOption,
   NewChatDefaults,
   Page,
   PermissionMode,
   ProjectFolder,
   TurnStatus,
 };
+
+export type { ModelOption, ModelSpeed } from "./model-speed";

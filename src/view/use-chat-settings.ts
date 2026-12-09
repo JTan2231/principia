@@ -94,7 +94,7 @@ const useChatSettings = (input: SettingsInput): ChatSettingsResult => {
   const { account, activeChat, bridge, ready, recoveredOptions, selectedId, signedIn } = input;
   const defaults = useNewChatDefaults(bridge);
   const catalog = useModelCatalog(bridge, ready, signedIn);
-  const chat = useChatOptions({ account, currentModel: activeChat?.model, selectedId });
+  const chat = useChatOptions({ account, currentModel: activeChat?.model, currentSpeed: activeChat?.speed, selectedId });
   const newOptions = recoveredOptions ?? input.composerOptions ?? defaults.newChatDefaults;
   const canChooseChatType = hasText(input.composerProjectId) && input.discussion !== true;
   const newChatType = chatTypeFor(canChooseChatType, newOptions);

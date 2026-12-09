@@ -7,6 +7,7 @@ import type { CollaborationMode } from "./generated/CollaborationMode";
 import type { Context } from "./submission-context";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { FreshChat } from "./service-types";
+import type { ModelSpeed } from "#src/shared/rpc";
 import type { Options } from "./turn-options";
 import { hasText } from "#src/shared/text";
 import { optional } from "./protocol-fields";
@@ -15,10 +16,14 @@ import { verifyAssignment } from "./submission-context";
 type ThreadOptions = Pick<Options, "conversation" | "history" | "transport">;
 interface PreparedThread {
   readonly threadId: string;
+  readonly speed: ModelSpeed;
   readonly collaborationMode?: CollaborationMode;
 }
 
-const structuredInstructions = ({ attempt, mode }: DeepReadonly<Pick<Context, "attempt" | "mode">>): string | undefined => {
+const structuredInstructions = ({ attempt, discussion, mode }: DeepReadonly<Pick<Context, "attempt" | "mode"> & Partial<Pick<Context, "discussion">>>): string | undefined => {
+  if (discussion) {
+    return discussionInstructions(discussion.type);
+  }
   if (attempt?.type === "ashtray-observation") {
     return ashtrayObservationInstructions;
   }
@@ -64,26 +69,23 @@ const startThread = async (
   { conversation, history, transport }: Readonly<ThreadOptions>,
   context: DeepReadonly<Context>,
 ): Promise<PreparedThread> => {
-  const { attempt, discussion, folder, instructions, input: { model } } = context;
+  const { attempt, discussion, folder, instructions, input: { model, speed } } = context;
   if (discussion?.fork) {
-    const fresh = await forkDiscussion(transport, { folder, fork: discussion.fork, instructions, model, type: discussion.type });
+    const fresh = await forkDiscussion(transport, { folder, fork: discussion.fork, instructions, model, speed, type: discussion.type });
     history.projectThreads.remember(fresh.chat.id, instructions);
     conversation.fresh.set(fresh.chat.id, fresh);
-    return { collaborationMode: collaborationMode(context, fresh), threadId: fresh.chat.id };
+    await history.rememberSpeed(fresh.chat.id, fresh.chat.speed ?? "normal");
+    return { collaborationMode: collaborationMode(context, fresh), speed: speed ?? fresh.chat.speed ?? "normal", threadId: fresh.chat.id };
   }
-  let developerInstructions = structuredInstructions(context);
-  if (discussion) {
-    developerInstructions = discussionInstructions(discussion.type);
-  }
-  return {
-    threadId: await history.startEmpty({
-      developerInstructions,
-      folder,
-      instructions,
-      model,
-      type: attempt?.type ?? (attempt && "ashtray"),
-    }),
-  };
+  const fresh = await history.startEmpty({
+    developerInstructions: structuredInstructions(context),
+    folder,
+    instructions,
+    model,
+    speed,
+    type: attempt?.type ?? (attempt && "ashtray"),
+  });
+  return { speed: speed ?? fresh.chat.speed ?? "normal", threadId: fresh.chat.id };
 };
 
 const prepareThread = async (
@@ -103,7 +105,8 @@ const prepareThread = async (
     linked: Boolean(folder),
   });
   await verifyAssignment({ cwd, folder, fresh }, current);
-  return { collaborationMode: collaborationMode(context, current), threadId };
+  const speed = context.input.speed ?? current.chat.speed ?? "normal";
+  return { collaborationMode: collaborationMode(context, current), speed, threadId };
 };
 
 export { prepareThread };

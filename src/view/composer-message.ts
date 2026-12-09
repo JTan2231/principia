@@ -5,18 +5,13 @@ import { conversationOptions } from "./message-options";
 import { hasText } from "#src/shared/text";
 
 const modelOptions = (
-  { modelValue, modelOverride, effortValue, pendingEffort, selectedModel }: ChatWorkspace["settings"],
+  { modelValue, modelOverride, effortValue, pendingEffort, selectedModel, speedOverride, speedValue }: ChatWorkspace["settings"],
   selected: boolean
 ): ReturnType<typeof conversationOptions> => {
-  let model: string | undefined = modelValue;
-  if (selected) {
-    model = modelOverride;
-  }
+  if (!selected) { return conversationOptions(modelValue, effortValue, speedValue); }
   let effort = pendingEffort;
-  if (!selected || selectedModel) {
-    effort = effortValue;
-  }
-  return conversationOptions(model, effort);
+  if (selectedModel) { effort = effortValue; }
+  return conversationOptions(modelOverride, effort, speedOverride);
 };
 
 const composerMessage = (

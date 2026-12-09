@@ -39,6 +39,7 @@ const discardDiscussion = async (
   conversation.patchGeneration(clientId, { chat: optional(), threadId: nullable() });
   await Promise.allSettled([
     settings.draftDiscussions?.remove(threadId),
+    settings.chatSpeeds?.remove(threadId),
     transport.request("thread/delete", { threadId }),
   ]);
   conversation.historyChanged(threadId);
@@ -153,8 +154,10 @@ class TurnDelivery {
     { dispatch, submission }: Readonly<{ dispatch: Dispatch; submission: Submission }>,
   ): Promise<void> {
     const { discussion, threadId, worktree } = dispatch;
-    const projectImage = this.options.settings.images.projector(threadId, worktree ?? context.cwd);
-    submission.transcript = new LiveTranscript(context.mode, { discussion, projectImage });
+    submission.transcript = new LiveTranscript(context.mode, {
+      discussion, projectImage: this.options.settings.images.projector(threadId, worktree ?? context.cwd),
+    });
+    submission.pendingSpeed = dispatch.speed;
     submission.turnRequested = true;
     const { turn } = await this.sendTurn(context, dispatch);
     if (this.options.conversation.submissions.get(context.clientId) === submission) {

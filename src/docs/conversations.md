@@ -24,7 +24,7 @@ fresh chat composer.
 
 1. Select **New tab**. Choose a project in the chat header, or keep
    **Profile workspace** for a chat without a project.
-2. Set **Model**, **Reasoning effort**, and [**Permissions**](#permissions).
+2. Set **Model**, **Reasoning effort**, **Speed**, and [**Permissions**](#permissions).
 3. Enter a message. Select **Send message**.
 
 Press **Enter** to send the message from the text field. Press **Shift+Enter**
@@ -33,8 +33,12 @@ to start a new line.
 Principia saves these settings as defaults for new chats. It uses the saved
 **Chat type** selection when you start a chat in a project folder.
 
+**Speed** starts at **Normal**. You can also select **Fast** or **Ultra**
+when your model and workspace support them. If you change models, Principia
+keeps the selected speed when available. Otherwise, it selects **Normal**.
+
 A saved chat keeps its chat type and uses its own model, reasoning effort,
-and permissions. Changes to a saved chat's settings apply when you send a
+speed, and permissions. Changes to a saved chat's settings apply when you send a
 message.
 
 Each chat can have one response in progress. You can open or send a message in

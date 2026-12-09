@@ -1,6 +1,7 @@
 import type { ManagedCiScope } from "#src/shared/managed-ci";
 import { isDefined } from "#src/shared/optional";
 import { isJsonObject } from "./private-json";
+import { isModelSpeed } from "#src/shared/model-speed";
 
 const maxMessageLength = 65_536;
 const maxIdentifierLength = 128;
@@ -62,6 +63,9 @@ const validateChatDefaults = (params: unknown): void => {
   }
   if (isDefined(params.effort)) {
     text(params.effort, "reasoning effort", maxSettingLength);
+  }
+  if (isDefined(params.speed) && !isModelSpeed(params.speed)) {
+    throw new Error("Select a valid model speed.");
   }
   validateChatType(params.type);
   validatePermissions(params.permissions);

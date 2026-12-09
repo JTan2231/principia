@@ -85,6 +85,7 @@ class ServiceComponents {
   private createRevisions(): AshtrayRevisions {
     return new AshtrayRevisions({
       ashtray: this.options.ashtray,
+      chatSpeeds: this.options.chatSpeeds,
       checkCwd: async (source): Promise<string> => this.checkRevisionCwd(source),
       findTurn: async (threadId, clientId): Promise<Turn | undefined> =>
         this.history.findClientTurn(threadId, clientId),
@@ -97,6 +98,7 @@ class ServiceComponents {
       },
       readAshtrayGuidelines: this.options.readAshtrayGuidelines,
       readProjectInstructions: this.options.readProjectInstructions,
+      rememberSpeed: async (id, speed) => this.history.rememberSpeed(id, speed),
       transport: this.transport,
     });
   }
@@ -112,6 +114,7 @@ class ServiceComponents {
       interrupt: async (clientId): Promise<void> => this.interrupt(clientId),
       interruptDelegate: async (threadId, turnId): Promise<void> => this.interruptDelegate(threadId, turnId),
       notifyAccount: (method, params): boolean => this.account.notifyAccount(method, params),
+      rememberSpeed: async (threadId, speed): Promise<void> => this.history.rememberSpeed(threadId, speed),
       revisions: this.revisions,
     });
   }

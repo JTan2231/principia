@@ -1,13 +1,17 @@
 import type { CodexServiceOptions, ProjectInstructions } from "./service-types";
+import type { ModelSpeed, ProjectFolder } from "#src/shared/rpc";
 import { nullable, optional } from "./protocol-fields";
 import type { CodexTransport } from "./transport";
 import type { Methods } from "./rpc-methods";
 import { hasText } from "#src/shared/text";
 import { projectInstructionOverrides } from "./project-instructions";
+import { tierFromSpeed } from "#src/shared/model-speed";
+import { verifyThreadFolder } from "./projects";
 
 type Transport = Readonly<Pick<CodexTransport, "request">>;
 type ResumeParams = Readonly<Methods["thread/resume"][0]>;
 type Resumed = Methods["thread/resume"][1];
+type Created = Methods["thread/start"][1] | Methods["thread/fork"][1];
 const UNLOAD_WAIT_MS = 5000;
 const UNLOAD_POLL_MS = 50;
 
@@ -92,13 +96,42 @@ class ProjectThreads {
     return applied === "override" || applied === "checkout";
   }
 
+  public async create({
+    cwd, developerInstructions, folder, fork, instructions, model, speed,
+  }: Readonly<{
+    cwd: string; developerInstructions?: string; folder?: Readonly<ProjectFolder>; fork?: Readonly<{ threadId: string; lastTurnId: string }>;
+    instructions: Readonly<ProjectInstructions> | null; model?: string; speed?: ModelSpeed;
+  }>): Promise<Created> {
+    const params = {
+      approvalPolicy: "never" as const,
+      cwd,
+      ...projectInstructionOverrides(Boolean(folder), instructions, developerInstructions),
+      ephemeral: false,
+      model,
+      sandbox: "read-only" as const,
+      ...(speed && { serviceTier: tierFromSpeed(speed) }),
+    };
+    const create = async (): Promise<Created> => {
+      if (fork) {
+        return this.transport.request("thread/fork", { ...params, ...fork, excludeTurns: true });
+      }
+      return this.transport.request("thread/start", { ...params, projectId: folder?.id });
+    };
+    const result = await create();
+    const { thread } = result;
+    verifyThreadFolder({ cwd: result.cwd, projectId: thread.projectId }, folder, "Codex could not assign the new chat to the project.");
+    this.remember(thread.id, instructions);
+    return result;
+  }
+
   public async resume(threadId: string, {
-    cwd, fresh, instructions, linked, workflow,
+    cwd, fresh, instructions, linked, speed, workflow,
   }: Readonly<{
     cwd?: string;
     fresh?: Readonly<{ model: string | null; reasoningEffort: string | null }>;
     instructions: Readonly<ProjectInstructions> | null;
     linked: boolean;
+    speed?: ModelSpeed;
     workflow?: string;
   }>): Promise<Resumed> {
     const project = projectInstructionOverrides(linked, instructions, workflow);
@@ -107,6 +140,7 @@ class ProjectThreads {
       cwd,
       excludeTurns: true,
       sandbox: "read-only",
+      ...(speed && { serviceTier: tierFromSpeed(speed) }),
       threadId,
       ...project,
     };

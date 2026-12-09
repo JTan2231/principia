@@ -1,11 +1,12 @@
 /* oxlint-disable import/max-dependencies -- Discussion forks need the project, thread, and existing Ashtray contracts. */
 import type { AshtrayDraft, AshtrayObservation } from "#src/shared/ashtray";
-import type { ChatType, DraftDiscussion, ProjectFolder } from "#src/shared/rpc";
+import type { ChatType, DraftDiscussion, ModelSpeed, ProjectFolder } from "#src/shared/rpc";
 import type { FreshChat, ProjectInstructions } from "./service-types";
 import { JSON_INDENT, draftFields } from "./ashtray-schema";
 import { PREVIEW_LENGTH, summarize } from "./transcript";
 import { checkProjectPath, verifyProjectCwd } from "./projects";
 import { nullable, optional } from "./protocol-fields";
+import { speedFromTier, tierFromSpeed } from "#src/shared/model-speed";
 import type { CodexTransport } from "./transport";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { DiscussionQuestion } from "./transcript";
@@ -92,21 +93,22 @@ const discussionSeed = (
 
 const forkDiscussion = async (
   transport: Readonly<Pick<CodexTransport, "request">>,
-  { folder, fork, instructions, model, type }: DeepReadonly<{
-    folder?: ProjectFolder; fork: DiscussionFork; instructions: ProjectInstructions | null; model?: string; type?: DraftDiscussion["type"];
+  { folder, fork, instructions, model, speed, type }: DeepReadonly<{
+    folder?: ProjectFolder; fork: DiscussionFork; instructions: ProjectInstructions | null; model?: string; speed?: ModelSpeed; type?: DraftDiscussion["type"];
   }>,
 ): Promise<FreshChat> => {
   await checkProjectPath(fork.cwd);
   if (folder) {
     verifyProjectCwd(fork.cwd, folder);
   }
-  const { approvalPolicy, cwd, model: effectiveModel, reasoningEffort, sandbox, thread } = await transport.request("thread/fork", {
+  const { approvalPolicy, cwd, model: effectiveModel, reasoningEffort, sandbox, serviceTier, thread } = await transport.request("thread/fork", {
     approvalPolicy: "never",
     cwd: fork.cwd,
     ...projectInstructionOverrides(Boolean(folder), instructions, discussionInstructions(type)),
     ephemeral: false,
     excludeTurns: true,
     lastTurnId: fork.turnId,
+    ...(speed && { serviceTier: tierFromSpeed(speed) }),
     model,
     sandbox: "read-only",
     threadId: fork.threadId,
@@ -120,7 +122,7 @@ const forkDiscussion = async (
     }
     throw new Error(`Codex could not start a read-only discussion in the ${ashtrayRecordLabel(type)}’s working directory.`);
   }
-  return { chat: { ...summarize(thread), model: effectiveModel, reasoningEffort }, cwd };
+  return { chat: { ...summarize(thread), model: effectiveModel, reasoningEffort, speed: speedFromTier(serviceTier) }, cwd };
 };
 
 export {

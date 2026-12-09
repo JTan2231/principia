@@ -1,4 +1,5 @@
 import type { ChatWorkspace } from "./use-chat-workspace";
+import type { ModelSpeed } from "#src/shared/rpc";
 import React from "react";
 import { hasText } from "#src/shared/text";
 import { labels } from "./labels";
@@ -8,17 +9,18 @@ const ModelPicker = ({ settings, selectedId, disabled }: {
   readonly selectedId?: string;
   readonly disabled: boolean;
 }): React.ReactNode => {
-  const { modelCatalog, retryModels, modelValue, models, currentModel, unlistedModel, effortValue, updateChatSettings } = settings;
+  const { modelCatalog, retryModels, modelValue, models, currentModel, unlistedModel, effortValue, speedValue, updateChatSettings } = settings;
   const handleModel = React.useCallback((event: React.ChangeEvent<HTMLSelectElement>) => {
     const model = event.target.value;
-    const compatibleEffort = models.find(option => option.model === model)?.supportedReasoningEfforts.includes(effortValue);
-    const changes: { effort?: string; model?: string } = { effort: effortValue, model };
+    const nextModel = models.find(option => option.model === model);
+    const speed = nextModel?.speeds.find(option => option === speedValue) ?? "normal";
+    const changes: { effort?: string; model?: string; speed: ModelSpeed } = { effort: effortValue, model, speed };
     // oxlint-disable-next-line eslint/no-undefined -- Clear the saved override when the current model is selected.
     if (hasText(selectedId) && model === currentModel) { changes.model = undefined; }
     // oxlint-disable-next-line eslint/no-undefined -- Clear the previous model's unsupported reasoning effort.
-    if (compatibleEffort !== true) { changes.effort = undefined; }
+    if (nextModel?.supportedReasoningEfforts.includes(effortValue) !== true) { changes.effort = undefined; }
     updateChatSettings(changes);
-  }, [currentModel, effortValue, models, selectedId, updateChatSettings]);
+  }, [currentModel, effortValue, models, selectedId, speedValue, updateChatSettings]);
 
   if (modelCatalog === "failed") {
     return <button type="button" className="text-button" disabled={disabled} onClick={retryModels}>{labels.retryLoadingModels}</button>;

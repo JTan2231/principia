@@ -7,7 +7,7 @@ import { labels } from "./labels";
 import { optionalAttribute } from "./optional-attribute";
 
 const useRecovery = (workspace: ChatWorkspace): { readonly retrySave: () => void; readonly recoverDraft: () => void } => {
-  const { bridge, discussionSourceId, connection: { refresh }, navigation: { selectedId, newChat }, conversation: { chatType }, feeds: { live, projectId }, actions: { run }, delivery: { drafts, setDraft }, settings: { modelValue, effortValue, permissionValue, setOptions } } = workspace;
+  const { bridge, discussionSourceId, connection: { refresh }, navigation: { selectedId, newChat }, conversation: { chatType }, feeds: { live, projectId }, actions: { run }, delivery: { drafts, setDraft }, settings: { modelValue, effortValue, speedValue, permissionValue, setOptions } } = workspace;
   const retrySave = React.useCallback(() => {
     if (!hasText(selectedId)) { return; }
     void run(async () => {
@@ -20,14 +20,14 @@ const useRecovery = (workspace: ChatWorkspace): { readonly retrySave: () => void
   const recoverDraft = React.useCallback(() => {
     if (!hasText(selectedId) || !live) { return; }
     const key = newChat(recoveryProject, {
-      ...conversationOptions(modelValue, effortValue),
+      ...conversationOptions(modelValue, effortValue, speedValue),
       permissions: permissionValue,
       type: chatType,
     });
     setDraft(key, recoveredDraft(drafts[selectedId], live.messages.find(item => item.kind === "user")));
     setDraft(selectedId, emptyDraft);
     setOptions(selectedId);
-  }, [chatType, drafts, effortValue, live, modelValue, newChat, permissionValue, recoveryProject, selectedId, setDraft, setOptions]);
+  }, [chatType, drafts, effortValue, live, modelValue, newChat, permissionValue, recoveryProject, selectedId, setDraft, setOptions, speedValue]);
 
   return { recoverDraft, retrySave };
 };

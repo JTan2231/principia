@@ -1,11 +1,11 @@
-import type { AshtrayChat, ChatType, ModelOption, PermissionMode } from "#src/shared/rpc";
+import type { AshtrayChat, ChatType, ModelOption, ModelSpeed, PermissionMode } from "#src/shared/rpc";
 import type { DiscussionContinuation, DiscussionRecord, DiscussionSeed, DiscussionSource, ImageInput, OriginalRequest } from "./ashtray";
 import { ashtrayApprovalPrompt, ashtrayRecordLabel, checkImageLimits, discussionSeed, discussionSource, finalDraftText, originalRequest } from "./ashtray";
+import { imageModel, supportedSpeed } from "./turn-model";
 import { nullable, optional } from "./protocol-fields";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { Options } from "./turn-options";
 import type { Params } from "./service-types";
-import type { Thread } from "./generated/v2/Thread";
 import { chatThread } from "./chat-list";
 import { hasText } from "#src/shared/text";
 import { isDefined } from "#src/shared/optional";
@@ -35,6 +35,7 @@ type ApprovedDraft = DeepReadonly<AshtrayChat & { clientId: string; draft: NonNu
 interface MessageSettings {
   readonly type: ChatType;
   readonly model?: string;
+  readonly speed?: ModelSpeed;
   readonly projectId?: string;
   readonly discussionContinuation?: DiscussionContinuation;
 }
@@ -69,7 +70,7 @@ class TurnRequests {
   private async sendSettings(input: TurnInput): Promise<MessageSettings> {
     const { projectId, threadId, type = "chat" } = input;
     if (!hasText(threadId)) {
-      return { model: input.model, projectId, type };
+      return { model: input.model, projectId, speed: input.speed, type };
     }
     const [previous, discussion] = await Promise.all([
       this.options.settings.ashtray?.read(threadId),
@@ -83,8 +84,16 @@ class TurnRequests {
       discussionContinuation: await this.discussionContinuation(saved.cwd, discussion),
       model: optional(input.model ?? saved.model),
       projectId: optional(saved.projectId),
+      speed: await this.savedSpeed(input, threadId, saved.model),
       type: savedType,
     };
+  }
+
+  private async savedSpeed(input: TurnInput, threadId: string, currentModel: string | null): Promise<ModelSpeed | undefined> {
+    if (!hasText(input.model) || input.model === currentModel) {
+      return input.speed;
+    }
+    return input.speed ?? await this.options.settings.chatSpeeds?.read(threadId) ?? "normal";
   }
 
   private async discussionContinuation(cwd: string, discussion?: DiscussionRecord): Promise<DiscussionContinuation | undefined> {
@@ -109,32 +118,14 @@ class TurnRequests {
     return chatThread(thread, discussion);
   }
 
-  private async imageModel(model?: string, useFallback = false): Promise<string> {
-    const catalog = await this.options.listModels();
-    const selected = catalog.find((entry: DeepReadonly<ModelOption>) => {
-      if (hasText(model)) {
-        return entry.model === model;
-      }
-      return entry.isDefault;
-    });
-    if (selected?.inputModalities.includes("image") === true) {
-      return selected.model;
+  private async modelInputs(images: TurnInput["images"], { model, speed }: MessageSettings): Promise<Pick<Request, "imageInputs"> & { speed?: ModelSpeed }> {
+    let selected = optional<DeepReadonly<ModelOption>>();
+    let imageInputs = optional<Request["imageInputs"]>();
+    if (images && images.length > 0) {
+      selected = await imageModel(this.options.listModels, model);
+      imageInputs = await this.options.settings.images.inputs(images);
     }
-    if (useFallback) {
-      const fallback = catalog.find((entry: DeepReadonly<ModelOption>) => entry.inputModalities.includes("image"));
-      if (fallback) {
-        return fallback.model;
-      }
-    }
-    throw new Error("Choose a model that accepts images before sending this message.");
-  }
-
-  private async imageInputs(images: TurnInput["images"], model?: string): Promise<Request["imageInputs"]> {
-    if (!images || images.length === 0) {
-      return optional();
-    }
-    await this.imageModel(model);
-    return this.options.settings.images.inputs(images);
+    return { imageInputs, speed: speed && await supportedSpeed(this.options.listModels, speed, { model, selected }) };
   }
 
   public async message(input: TurnInput): Promise<Request> {
@@ -151,11 +142,12 @@ class TurnRequests {
   }
 
   private async regularMessage(input: TurnInput): Promise<Request> {
-    const { discussionContinuation, projectId, model, type } = await this.sendSettings(input);
+    const settings = await this.sendSettings(input);
+    const { discussionContinuation, projectId, type } = settings;
     const observation = type === "ashtray-observation";
     const ashtray = type !== "chat";
     this.checkAshtrayAvailable(type, input.threadId, projectId);
-    const imageInputs = await this.imageInputs(input.images, model);
+    const { imageInputs, speed } = await this.modelInputs(input.images, settings);
     let { permissions } = input;
     if (observation || discussionContinuation) {
       permissions = "read-only";
@@ -163,7 +155,7 @@ class TurnRequests {
     return {
       discussionContinuation,
       imageInputs,
-      input: { ...input, permissions, projectId },
+      input: { ...input, permissions, projectId, speed },
       ...(ashtray && { ashtray: { draft: nullable(), ...(observation && { type }) } }),
     };
   }
@@ -183,7 +175,8 @@ class TurnRequests {
 
   private async discussion(input: TurnInput, threadId: string): Promise<Request> {
     const { record, source } = await discussionSource(this.options, threadId);
-    const { imageInputs, model } = await this.discussionImages(input, source);
+    const { imageInputs, model, selected } = await this.discussionImages(input, source);
+    const speed = input.speed ?? await this.options.settings.chatSpeeds?.read(threadId);
     let { effort } = input;
     if (!hasText(effort) && model === source.thread.model) {
       effort = optional(source.thread.reasoningEffort);
@@ -197,6 +190,7 @@ class TurnRequests {
         model,
         permissions: "read-only",
         projectId: optional(source.thread.projectId),
+        speed: await supportedSpeed(this.options.listModels, speed, { model, selected }),
       },
     };
   }
@@ -204,20 +198,21 @@ class TurnRequests {
   private async discussionImages(
     input: TurnInput,
     { originalImages, thread, inheritedImages }: DeepReadonly<DiscussionSource>,
-  ): Promise<{ imageInputs: readonly ImageInput[]; model?: string }> {
+  ): Promise<{ imageInputs: readonly ImageInput[]; model?: string; selected?: DeepReadonly<ModelOption> }> {
     const images = input.images ?? [];
-    let model = input.model ?? optional(thread.model);
+    const model = input.model ?? optional(thread.model);
+    let selected = optional<DeepReadonly<ModelOption>>();
     if (images.length > 0 || originalImages.length > 0 || inheritedImages === true) {
-      model = await this.imageModel(model, !hasText(input.model));
+      selected = await imageModel(this.options.listModels, model, !hasText(input.model));
     }
     const imageInputs = [...await this.options.settings.images.inputs(images), ...originalImages];
     if (originalImages.length > 0) {
       checkImageLimits(imageInputs, "Reduce the new attachments. The discussion includes images from the original request.");
     }
-    return { imageInputs, model };
+    return { imageInputs, model: selected?.model ?? model, selected };
   }
 
-  private async draftSource(threadId: string, clientId: string): Promise<OriginalRequest & { thread: Thread }> {
+  private async draftSource(threadId: string, clientId: string): Promise<OriginalRequest & { thread: DiscussionSource["thread"] }> {
     const [{ thread }, turn] = await Promise.all([
       this.options.transport.request("thread/read", { threadId }),
       this.options.history.completedDraftTurn(threadId, clientId),
