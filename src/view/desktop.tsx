@@ -52,6 +52,7 @@ const bridge: AppBridge = {
   previewChatDeletion: async (params) => request.previewChatDeletion(params, { maxRequestTime: Infinity }),
   readChat: request.readChat,
   readChatSummary: request.readChatSummary,
+  readDraftTabStatus: request.readDraftTabStatus,
   readImage: request.readImage,
   readMarkdownImage: request.readMarkdownImage,
   reconnect: request.reconnect,

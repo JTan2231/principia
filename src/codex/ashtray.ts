@@ -180,6 +180,7 @@ const completeAshtrayDraft = async (
 export { type ImageInput, type OriginalRequest, checkImageLimits, originalRequest } from "./ashtray-input";
 export { type DiscussionContinuation, type DiscussionRecord, type DiscussionSeed, ashtrayRecordLabel, discussionInstructions, discussionPreview, discussionSeed, forkDiscussion } from "./draft-discussion";
 export { type DiscussionSource, discussionSource } from "./discussion-source";
+export { readDraftTabStatus } from "./draft-tab-status";
 export { AshtrayOutputError, ashtrayOutputSchema } from "./ashtray-schema";
 export { ashtrayObservationOutputSchema } from "./observation-schema";
 export { saveAshtrayDraft } from "./ashtray-storage";

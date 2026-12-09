@@ -1,9 +1,10 @@
 import type { ManagedCiAction, ManagedCiJob } from "#src/shared/managed-ci";
-import { queueCommand, succeeded, terminal } from "./telete-status";
+import { queueCommand, terminal } from "./telete-status";
 import type { Attempt } from "./managed-attempt";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { ManagedJobs } from "./managed-jobs";
 import { commitPattern } from "./telete-project";
+import { endpointPhase } from "#src/shared/managed-ci";
 import { isDefined } from "#src/shared/optional";
 
 const pollInterval = 5000;
@@ -24,12 +25,12 @@ const actionArgs = (job: DeepReadonly<ManagedCiJob>, action: ManagedCiAction, re
 };
 
 const observeNow = (record: DeepReadonly<Attempt>, job: DeepReadonly<ManagedCiJob>, elapsed: number): boolean => {
-  const settled = terminal(job.releasePhase ?? job.phase);
-  if (settled && (succeeded(job) || job.phase === "cancelled")) {
-    return succeeded(job) && record.scope.cleanup && record.cleanupComplete !== true && elapsed >= settledInterval;
+  const phase = endpointPhase(job);
+  if (phase === "succeeded") {
+    return record.scope.cleanup && record.cleanupComplete !== true && elapsed >= settledInterval;
   }
-  if (settled) {
-    return elapsed >= settledInterval;
+  if (terminal(phase)) {
+    return job.phase !== "cancelled" && elapsed >= settledInterval;
   }
   return elapsed >= pollInterval;
 };

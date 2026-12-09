@@ -7,6 +7,7 @@ import type {
   ChatPage,
   ChatSummary,
   DraftDiscussion,
+  DraftTabStatus,
   JobReportProgress,
   ModelOption,
   Page,
@@ -15,11 +16,11 @@ import type {
 } from "#src/shared/rpc";
 import type { CodexJobs, CodexServiceOptions, Params } from "./service-types";
 import type { JobReportContent, ManagedCiSummary } from "#src/shared/managed-ci";
+import { finalDraftText, readDraftTabStatus } from "./ashtray";
 import { CodexSession } from "./service-session";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { JobReportSignal } from "./job-report";
 import { draftInvocationAccess } from "./draft-invocation-access";
-import { finalDraftText } from "./ashtray";
 import { hasText } from "#src/shared/text";
 import { optional } from "./protocol-fields";
 
@@ -125,6 +126,10 @@ class CodexService implements Omit<
 
   public async readChatSummary(params: Params<"readChatSummary">): Promise<ChatSummary> {
     return this.session.history.readChatSummary(params);
+  }
+
+  public async readDraftTabStatus({ threadId }: Params<"readDraftTabStatus">): Promise<DraftTabStatus | null> {
+    return readDraftTabStatus(this.session, threadId);
   }
 
   public async listDraftDiscussions({ threadId }: Params<"listDraftDiscussions">): Promise<DraftDiscussion[]> {

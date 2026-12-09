@@ -23,7 +23,7 @@ import { projectInstructionOverrides } from "./project-instructions";
 import { verifyThreadFolder } from "./projects";
 
 interface Options {
-  readonly ashtrayApprovals: Readonly<Pick<AshtrayApprovals, "forget" | "isApproved">>;
+  readonly ashtrayApprovals: Readonly<Pick<AshtrayApprovals, "current" | "forget">>;
   readonly conversation: ConversationState;
   readonly transport: CodexTransport;
   readonly settings: Pick<CodexServiceOptions, "ashtray" | "chatPermissions" | "cwd" | "draftDiscussions" | "images" | "managedCi" | "readProjectInstructions">;
@@ -267,7 +267,7 @@ class ChatHistory extends TurnHistory {
       return { ...chat, permissions: "read-only", recordName: ashtray.observation?.name, type: ashtray.type };
     }
     if (ashtray) {
-      const approved = await this.options.ashtrayApprovals.isApproved(chat.id, ashtray);
+      const approved = Boolean(await this.options.ashtrayApprovals.current(chat.id, ashtray).catch(() => nullable()));
       return { ...chat, ...(ashtray.permissions && { permissions: ashtray.permissions }), approved, recordName: ashtray.draft?.name, type: "ashtray" };
     }
     const savedDiscussion = discussion ?? await this.options.settings.draftDiscussions?.read(chat.id);

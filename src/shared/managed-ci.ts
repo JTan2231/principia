@@ -82,6 +82,18 @@ type JobReportPosition = Pick<ManagedCiJob,
   "id" | "phase" | "stage" | "operation" | "releaseId" | "releasePhase" | "releaseStage" | "releaseOperation" | "retryId"
 >;
 
+type JobProgress = Pick<ManagedCiJob, "phase" | "releaseId" | "releasePhase">;
+
+const endpointPhase = (job: Readonly<JobProgress>): string | undefined => {
+  if (job.phase === "succeeded" && isDefined(job.releaseId)) {
+    return job.releasePhase;
+  }
+  if (job.releasePhase === "succeeded") {
+    return job.phase;
+  }
+  return job.releasePhase ?? job.phase;
+};
+
 interface JobReport {
   observedAt: number;
   job: JobReportPosition;
@@ -115,12 +127,13 @@ const jobReportIsStale = (captured: DeepReadonly<JobReportPosition>, current: De
   (isDefined(current.releaseOperation) && captured.releaseOperation !== current.releaseOperation) ||
   (isDefined(current.retryId) && captured.retryId !== current.retryId);
 
-export { jobReportIsStale, jobReportPosition };
+export { endpointPhase, jobReportIsStale, jobReportPosition };
 
 export type {
   JobReport,
   JobReportContent,
   JobReportPosition,
+  JobProgress,
   JobReportState,
   TimelineEntry,
   ManagedCiAction,

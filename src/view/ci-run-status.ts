@@ -1,6 +1,8 @@
-import type { ManagedCiAction, ManagedCiEndpoint, ManagedCiJob, ManagedCiSummary } from "#src/shared/managed-ci";
+import type { JobProgress, ManagedCiAction, ManagedCiEndpoint, ManagedCiSummary } from "#src/shared/managed-ci";
 import type { DeepReadonly } from "#src/shared/readonly";
 import { ciNeedsAttention } from "./managed-ci";
+import { endpointPhase } from "#src/shared/managed-ci";
+import { isDefined } from "#src/shared/optional";
 
 type CiActionHandler = (run: DeepReadonly<ManagedCiSummary>, action: ManagedCiAction, revision?: string) => Promise<void>;
 const actionLabels: Record<ManagedCiAction, string> = {
@@ -26,8 +28,11 @@ const phaseLabels: Record<ManagedCiSummary["phase"], string> = {
   skipped: "CI skipped",
   submitting: "Submitting to Telete",
 };
-const jobPhase = (job: DeepReadonly<Pick<ManagedCiJob, "phase" | "releasePhase">>): string =>
-  (job.releasePhase ?? job.phase).replaceAll("_", " ").replace(/^./u, char => char.toUpperCase());
+const jobPhase = (job: Readonly<JobProgress>): string => {
+  const phase = endpointPhase(job);
+  if (!isDefined(phase)) { return "Waiting for release status"; }
+  return phase.replaceAll("_", " ").replace(/^./u, char => char.toUpperCase());
+};
 
 type CiStatusTone = "attention" | "in-progress" | "neutral" | "success";
 
@@ -56,8 +61,8 @@ interface CiRunStatus {
 
 const runStatus = (run: DeepReadonly<ManagedCiSummary>): CiRunStatus => {
   const { job } = run;
-  const phase = job?.releasePhase ?? job?.phase;
-  const succeeded = job?.phase === "succeeded" && phase === "succeeded";
+  const phase = job && endpointPhase(job);
+  const succeeded = phase === "succeeded";
   let label = phaseLabels[run.phase];
   if (succeeded) {
     label = successLabels[run.endpoint];

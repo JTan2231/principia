@@ -1,9 +1,13 @@
+import type { AppBridge } from "#src/shared/rpc";
 import type { ChatSummary } from "./snapshots";
+import type { RunList } from "./use-managed-ci";
 import type { useChatFeeds } from "./use-chat-feeds";
 import type { useWorkspaceConnection } from "./use-workspace-connection";
 import type { useWorkspaceNavigation } from "./use-workspace-navigation";
 
 interface SidebarProps {
+  readonly bridge: AppBridge;
+  readonly runList: RunList;
   readonly connection: Pick<ReturnType<typeof useWorkspaceConnection>, "appState" | "online" | "ready">;
   readonly navigation: Pick<ReturnType<typeof useWorkspaceNavigation>,
     "newChat" | "openChat" | "openTelete" | "selectedId" | "sidebarOpen" | "setSidebarOpen" |

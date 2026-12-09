@@ -16,6 +16,14 @@ interface AshtrayDraft {
   changes: readonly AshtrayChange[];
 }
 
+interface DraftTabStatus {
+  readonly draftName?: string;
+  /** Identifies the implementation attempt for the current saved revision. */
+  readonly clientId?: string;
+  readonly phase: "drafting" | "saving" | "draftFailed" | "draftIncomplete" | "unavailable" | "awaitingApproval" | "approved" | "implementing" |
+    "permissionRequired" | "completed" | "failed" | "interrupted" | "unknown" | "readOnly";
+}
+
 interface AshtrayObservationConnection {
   id: number;
   pair: readonly [string, string];
@@ -46,4 +54,5 @@ export {
   type AshtrayDraft,
   type AshtrayObservation,
   type AshtrayObservationConnection,
+  type DraftTabStatus,
 };

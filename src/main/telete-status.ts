@@ -3,6 +3,7 @@ import { commandError, readObject, runCommand } from "./telete-runtime";
 import type { CommandResult } from "./telete-runtime";
 import type { DeepReadonly } from "#src/shared/readonly";
 import { access } from "node:fs/promises";
+import { endpointPhase } from "#src/shared/managed-ci";
 import { isDefined } from "#src/shared/optional";
 import { isJsonObject } from "./private-json";
 import nodePath from "node:path";
@@ -83,7 +84,7 @@ const queueCommand = async (queue: Readonly<TeleteQueue>, args: readonly string[
   return commandResponse(result, operation, mutation);
 };
 
-const terminal = (phase: string): boolean => phase === "failed" || phase === "succeeded" || phase === "cancelled";
+const terminal = (phase?: string): boolean => phase === "failed" || phase === "succeeded" || phase === "cancelled";
 
 const releaseActions = (release: JsonObject, phase: string): ManagedCiAction[] => {
   const actions: ManagedCiAction[] = ["refresh"];
@@ -114,8 +115,7 @@ const actionsFor = (value: JsonObject, id: string, phase: string): ManagedCiActi
   return actions;
 };
 
-const succeeded = (job: Readonly<Pick<ManagedCiJob, "phase" | "releasePhase">>): boolean =>
-  job.phase === "succeeded" && (!isDefined(job.releasePhase) || job.releasePhase === "succeeded");
+const succeeded = (job: DeepReadonly<ManagedCiJob>): boolean => endpointPhase(job) === "succeeded";
 const stageByPhase: Partial<Record<string, string>> = {
   analyzing: "analyze",
   checking: "check",
@@ -273,10 +273,10 @@ const describeJob = async (
   const readings = new Map(related.map(({ id, value: status }) => [id, status]));
   const job = await repairDetails(current, readings.get(current.responsibleJob ?? ""));
   if (isDefined(current.releaseId)) {
+    const releasePhase = current.releasePhase ?? textField(readings.get(current.releaseId)?.phase, maxTokenLength);
     readings.set(current.id, value);
-    const { operation, stage } = jobProgress(readings.get(current.releaseId) ?? { phase: current.releasePhase });
-    job.releaseStage = stage;
-    job.releaseOperation = operation;
+    const { operation, stage } = jobProgress(readings.get(current.releaseId) ?? { phase: releasePhase });
+    Object.assign(job, { releaseOperation: operation, releasePhase, releaseStage: stage });
   }
   return { job, related };
 };

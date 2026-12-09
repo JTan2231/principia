@@ -5,6 +5,16 @@ import type { LegacyDraft } from "./approval-history";
 import type { Turn } from "./generated/v2/Turn";
 import { hasText } from "#src/shared/text";
 import { isDefined } from "#src/shared/optional";
+import { nullable } from "./protocol-fields";
+
+interface Approval { readonly clientId?: string }
+
+const recordedApproval = (matches: boolean, clientId?: string): Approval | null => {
+  if (matches) {
+    return { clientId };
+  }
+  return nullable();
+};
 
 const LAST_ID = -1;
 
@@ -15,7 +25,7 @@ class AshtrayApprovals {
     {
       readonly draftName: string;
       readonly clientId: string;
-      readonly approved: Promise<boolean>;
+      readonly approved: Promise<Approval | null>;
       readonly history: ApprovalHistory;
     }
   >();
@@ -33,17 +43,17 @@ class AshtrayApprovals {
     this.legacy.clear();
   }
 
-  public async isApproved(threadId: string, chat: DeepReadonly<AshtrayChat>): Promise<boolean> {
+  public async current(threadId: string, chat: DeepReadonly<AshtrayChat>): Promise<Approval | null> {
     const { draft, approvedDraftName, clientId, implementationClientIds } = chat;
     if (!draft) {
-      return false;
-    }
-    if (isDefined(approvedDraftName)) {
-      return approvedDraftName === draft.name;
+      return nullable();
     }
     const lastId = implementationClientIds?.at(LAST_ID);
+    if (isDefined(approvedDraftName)) {
+      return recordedApproval(approvedDraftName === draft.name, lastId);
+    }
     if (!hasText(clientId) || !hasText(lastId) || !implementationClientIds) {
-      return false;
+      return nullable();
     }
     return this.legacyApproval(
       threadId,
@@ -52,7 +62,7 @@ class AshtrayApprovals {
     );
   }
 
-  private async legacyApproval(threadId: string, draft: DeepReadonly<LegacyDraft>, lastId: string): Promise<boolean> {
+  private async legacyApproval(threadId: string, draft: DeepReadonly<LegacyDraft>, lastId: string): Promise<Approval | null> {
     const cached = this.legacy.get(threadId);
     if (cached?.draftName === draft.name && cached.clientId === lastId) {
       return cached.approved;
@@ -63,15 +73,19 @@ class AshtrayApprovals {
     return approved;
   }
 
-  private async recover(threadId: string, history: Readonly<ApprovalHistory>): Promise<boolean> {
+  private async recover(threadId: string, history: Readonly<ApprovalHistory>): Promise<Approval | null> {
     try {
       await this.findTurn(threadId, (turn) => history.visit(turn));
-      return history.matches();
-    } catch {
+      const clientId = history.approvalClientId();
+      if (hasText(clientId)) {
+        return { clientId };
+      }
+      return nullable<Approval>();
+    } catch (error) {
       if (this.legacy.get(threadId)?.history === history) {
         this.forget(threadId);
       }
-      return false;
+      throw error;
     }
   }
 }

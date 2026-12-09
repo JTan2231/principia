@@ -13,7 +13,7 @@ interface LegacyDraft {
 
 class ApprovalHistory {
   private readonly draft: LegacyDraft;
-  private readonly prompts: string[] = [];
+  private readonly prompts: { readonly clientId: string; readonly text: string }[] = [];
   private original?: string;
 
   public constructor(draft: DeepReadonly<LegacyDraft>) {
@@ -28,7 +28,7 @@ class ApprovalHistory {
         } else if (this.draft.approvals.has(item.clientId)) {
           const prompt = displayMessage(item)?.text;
           if (hasText(prompt)) {
-            this.prompts.push(prompt);
+            this.prompts.push({ clientId: item.clientId, text: prompt });
           }
         }
       }
@@ -36,12 +36,9 @@ class ApprovalHistory {
     return isDefined(this.original);
   }
 
-  public matches(): boolean {
+  public approvalClientId(): string | undefined {
     const { original } = this;
-    return (
-      isDefined(original) &&
-      this.prompts.some((prompt) => approvalPromptMatchesDraft(prompt, original, this.draft.name))
-    );
+    return this.prompts.find(({ text }) => isDefined(original) && approvalPromptMatchesDraft(text, original, this.draft.name))?.clientId;
   }
 }
 
