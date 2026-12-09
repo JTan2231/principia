@@ -1,4 +1,4 @@
-import type { AppRequests, ApprovalRequest, ChatSummary, PermissionMode } from "#src/shared/rpc";
+import type { AppRequests, ApprovalRequest, ChatSummary, ModelSpeed, PermissionMode } from "#src/shared/rpc";
 import type { ManagedCiScope, ManagedCiSummary } from "#src/shared/managed-ci";
 import type { AshtrayStorage } from "./ashtray";
 import type { ChatImages } from "#src/main/chat-images";
@@ -9,6 +9,13 @@ import type { LiveTranscript } from "./transcript";
 import type { ProjectInstructions } from "#src/shared/project-instructions";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
 
+interface ChatPreference<Value> {
+  readonly flush: () => Promise<void>;
+  readonly read: (threadId: string) => Promise<Value | undefined>;
+  readonly write: (threadId: string, value: Value) => Promise<void>;
+  readonly remove: (threadId: string) => Promise<void>;
+}
+
 interface CodexServiceOptions {
   readonly images: Readonly<Pick<ChatImages, "projector" | "inputs" | "readMarkdown">>;
   readonly binary: string;
@@ -18,11 +25,8 @@ interface CodexServiceOptions {
   readonly codexHome: string;
   readonly cwd: string;
   readonly openSignInUrl: (url: string) => void;
-  readonly chatPermissions?: {
-    readonly read: (threadId: string) => Promise<PermissionMode | undefined>;
-    readonly write: (threadId: string, value: PermissionMode) => Promise<void>;
-    readonly remove: (threadId: string) => Promise<void>;
-  };
+  readonly chatPermissions?: ChatPreference<PermissionMode>;
+  readonly chatSpeeds?: ChatPreference<ModelSpeed>;
   readonly ashtray?: AshtrayStorage;
   readonly draftDiscussions?: DraftDiscussionStorage;
   readonly readAshtrayGuidelines?: () => Promise<string | null>;
@@ -47,6 +51,7 @@ interface FreshChat {
 interface Submission {
   clientId: string;
   turnRequested: boolean;
+  pendingSpeed?: ModelSpeed;
   previousTurnId?: string | null;
   interruptSent: boolean;
   transcript: LiveTranscript;
@@ -57,6 +62,7 @@ interface Submission {
 
 export {
   type ApprovalItem,
+  type ChatPreference,
   type CodexServiceOptions,
   type FreshChat,
   type Params,

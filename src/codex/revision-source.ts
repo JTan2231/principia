@@ -1,10 +1,11 @@
 /* oxlint-disable import/max-dependencies -- Revisions use the existing Codex and Ashtray request contracts. */
-import type { AppRequests, AppState, AshtrayChat } from "#src/shared/rpc";
+import type { AppRequests, AppState, AshtrayChat, ModelSpeed } from "#src/shared/rpc";
 import type { AshtrayConnectionComment, AshtrayDraft } from "#src/shared/ashtray";
 import type { CodexServiceOptions, ProjectInstructions } from "./service-types";
 import { ashtrayDeveloperInstructions, ashtrayOutputSchema, originalRequest } from "./ashtray";
 import { instructionMode, projectInstructionOverrides, projectTurnInstructions } from "./project-instructions";
 import { nullable, optional } from "./protocol-fields";
+import { speedFromTier, tierFromSpeed } from "#src/shared/model-speed";
 import type { CodexTransport } from "./transport";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { ImageInput } from "./ashtray";
@@ -20,6 +21,7 @@ interface ForkContext {
   readonly cwd: string;
   readonly guidelines: string | null | undefined;
   readonly lastTurnId: string;
+  readonly speed?: ModelSpeed;
   readonly instructions: Readonly<ProjectInstructions> | null;
   readonly imageInputs: DeepReadonly<readonly ImageInput[]>;
 }
@@ -28,6 +30,8 @@ type RevisionRequest = AppRequests["reviseAshtrayDraft"]["params"];
 interface RevisionOptions {
   readonly transport: CodexTransport;
   readonly images: Pick<CodexServiceOptions["images"], "projector">;
+  readonly rememberSpeed: (threadId: string, speed: ModelSpeed) => Promise<void>;
+  readonly chatSpeeds?: CodexServiceOptions["chatSpeeds"];
   readonly ashtray?: CodexServiceOptions["ashtray"];
   readonly readAshtrayGuidelines?: () => Promise<string | null>;
   readonly readProjectInstructions?: CodexServiceOptions["readProjectInstructions"];
@@ -100,10 +104,11 @@ class RevisionForks {
     return { comments: checkedComments, draft: ashtray.draft, sourceClientId: ashtray.clientId, threadId };
   }
   public async context({ threadId, sourceClientId }: RevisionSource): Promise<ForkContext> {
-    const [{ thread }, turn, guidelines] = await Promise.all([
+    const [{ thread }, turn, guidelines, speed] = await Promise.all([
       this.options.transport.request("thread/read", { threadId }),
       this.options.findTurn(threadId, sourceClientId),
       this.options.readAshtrayGuidelines?.(),
+      this.options.chatSpeeds?.read(threadId),
     ]);
     if (turn?.status !== "completed") {
       throw new Error("Could not find the original Ashtray drafting turn.");
@@ -116,7 +121,7 @@ class RevisionForks {
     const [cwd, instructions] = await Promise.all([
       this.options.checkCwd(thread), this.projectInstructions(thread.projectId),
     ]);
-    return { cwd, guidelines, imageInputs, instructions, lastTurnId: turn.id, source: thread };
+    return { cwd, guidelines, imageInputs, instructions, lastTurnId: turn.id, source: thread, speed };
   }
   private async projectInstructions(projectId: string | null): Promise<ProjectInstructions | null> {
     if (hasText(projectId)) {
@@ -126,9 +131,9 @@ class RevisionForks {
   }
   public async fork(
     threadId: string,
-    { source, cwd, instructions, lastTurnId }: ForkContext,
+    { source, cwd, instructions, lastTurnId, speed }: ForkContext,
   ): Promise<Methods["thread/fork"][1]> {
-    return this.options.transport.request("thread/fork", {
+    const fork = await this.options.transport.request("thread/fork", {
       approvalPolicy: "never",
       cwd,
       ...projectInstructionOverrides(hasText(source.projectId), instructions, ashtrayDeveloperInstructions),
@@ -137,9 +142,14 @@ class RevisionForks {
       lastTurnId,
       model: optional(source.model),
       sandbox: "read-only",
+      ...(speed && { serviceTier: tierFromSpeed(speed) }),
       threadId,
       threadSource: revisionThreadSource,
     });
+    if (fork.thread.forkedFromId === threadId && fork.thread.threadSource === revisionThreadSource && fork.thread.id !== threadId) {
+      await this.options.rememberSpeed(fork.thread.id, speedFromTier(fork.serviceTier));
+    }
+    return fork;
   }
   public async start(
     target: Readonly<{ forkId: string; clientId: string; model: string; reasoningEffort: string | null }>,

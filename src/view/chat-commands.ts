@@ -65,10 +65,11 @@ const useChatConfirmation = (workspace: ChatWorkspace): ChatConfirmationResult =
 };
 
 const branchOptions = (settings: ChatWorkspace["settings"]): ChatOptions => {
-  const { modelOverride, pendingEffort, selectedModel, effortValue } = settings;
-  if ((!hasText(modelOverride) && !hasText(pendingEffort)) || !selectedModel) { return { permissions: "read-only" }; }
-  if (effortValue !== "") { return { effort: effortValue, model: selectedModel.model, permissions: "read-only" }; }
-  return { model: selectedModel.model, permissions: "read-only" };
+  const { modelOverride, pendingEffort, selectedModel, effortValue, speedOverride } = settings;
+  const options: ChatOptions = { permissions: "read-only", speed: speedOverride };
+  if ((!hasText(modelOverride) && !hasText(pendingEffort)) || !selectedModel) { return options; }
+  if (effortValue !== "") { return { ...options, effort: effortValue, model: selectedModel.model }; }
+  return { ...options, model: selectedModel.model };
 };
 
 const branchChat = async (workspace: ChatWorkspace, choice: Extract<Confirmation, { readonly type: "branch"; }>, dialog: ChatConfirmationResult): Promise<void> => {

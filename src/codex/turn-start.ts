@@ -1,18 +1,20 @@
+import type { ModelSpeed, PermissionMode } from "#src/shared/rpc";
 import type { CollaborationMode } from "./generated/CollaborationMode";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { DiscussionRecord } from "./draft-discussion";
 import type { ImageInput } from "./ashtray-input";
 import type { Methods } from "./rpc-methods";
-import type { PermissionMode } from "#src/shared/rpc";
 import type { SandboxPolicy } from "./generated/v2/SandboxPolicy";
 import type { UserInput } from "./generated/v2/UserInput";
 import { hasText } from "#src/shared/text";
+import { tierFromSpeed } from "#src/shared/model-speed";
 
 type StartParams = Methods["turn/start"][0];
 type OutputSchema = StartParams["outputSchema"];
 
 interface Dispatch {
   readonly threadId: string;
+  readonly speed?: ModelSpeed;
   readonly collaborationMode?: DeepReadonly<CollaborationMode>;
   readonly imageInputs?: readonly ImageInput[];
   readonly worktree?: string;
@@ -62,7 +64,7 @@ const startParams = (
     discussion?: { text: string };
   }>,
   // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Forward the pinned recursive JSON schema to the transport.
-  { threadId, collaborationMode, worktree, outputSchema, imageInputs }: Dispatch,
+  { threadId, collaborationMode, worktree, outputSchema, imageInputs, speed }: Dispatch,
 ): StartParams => ({
   approvalPolicy: "never",
   ...(permissions === "ask" && { approvalPolicy: "on-request", approvalsReviewer: "user" }),
@@ -74,6 +76,7 @@ const startParams = (
   ...(!collaborationMode && hasText(input.threadId) && { model: input.model }),
   outputSchema,
   sandboxPolicy: sandboxPolicyFor(permissions, worktree ?? cwd),
+  ...(speed && { serviceTier: tierFromSpeed(speed) }),
   summary: "auto",
   threadId,
 });

@@ -50,6 +50,13 @@ interface Methods {
   "account/login/start": [Extract<LoginAccountParams, { type: "chatgpt" }>, LoginAccountResponse];
   "account/login/cancel": [CancelLoginAccountParams, CancelLoginAccountResponse];
   "account/logout": [undefined, LogoutAccountResponse];
+  "configRequirements/read": [
+    undefined,
+    {
+      requirements: { featureRequirements: Record<string, boolean> | null } | null;
+      supportsIndependentSpeedModes?: boolean | null;
+    },
+  ];
   "model/list": [
     { cursor?: string; limit: number; includeHidden: boolean },
     {
@@ -59,6 +66,7 @@ interface Methods {
         isDefault: boolean;
         inputModalities: string[];
         defaultReasoningEffort: string;
+        serviceTiers?: { id: string }[];
         supportedReasoningEfforts?: { reasoningEffort: string }[];
       }[];
       nextCursor: string | null;

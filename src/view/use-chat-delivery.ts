@@ -133,8 +133,8 @@ const sendFromDraft = (
   { bridge, connection: { latestApp, refresh }, navigation: { startFirstSend, resolveFirstSend, failFirstSend }, actions: { setActionError }, setOptions }: DeliverySources,
   { setDrafts, setSending }: DraftDelivery, setResponseError: ChatDeliveryResult["setResponseError"],
 ): ChatDeliveryResult["sendMessage"] => {
-  const recoverFirstSend = (targetId: string, { clientId, params: { effort, model, permissions }, chat }: { readonly clientId: string; readonly params: Readonly<Parameters<AppBridge["send"]>[0]>; readonly chat?: Parameters<typeof resolveFirstSend>[2] }): void => {
-    setOptions(targetId, { effort, model, permissions });
+  const recoverFirstSend = (targetId: string, { clientId, params: { effort, model, permissions, speed }, chat }: { readonly clientId: string; readonly params: Readonly<Parameters<AppBridge["send"]>[0]>; readonly chat?: Parameters<typeof resolveFirstSend>[2] }): void => {
+    setOptions(targetId, { effort, model, permissions, speed });
     resolveFirstSend(clientId, targetId, chat);
     refresh(targetId);
   };

@@ -1,11 +1,13 @@
 import type { AppEventListener } from "#src/shared/rpc";
 import type { AshtrayApprovals } from "./ashtray-approvals";
 import type { AshtrayRevisions } from "./ashtray-revisions";
+import type { ChatHistory } from "./chat-history";
 import type { ConversationState } from "./conversation-state";
 import type { DraftSaves } from "./draft-saves";
 
 interface Options {
   readonly ashtrayApprovals: Readonly<Pick<AshtrayApprovals, "forget">>;
+  readonly rememberSpeed: ChatHistory["rememberSpeed"];
   readonly conversation: ConversationState;
   readonly revisions: Pick<AshtrayRevisions, "notify">;
   readonly emit: AppEventListener;

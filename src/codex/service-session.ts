@@ -96,8 +96,7 @@ class CodexSession extends ServiceComponents {
     return this.closeAttempt;
   }
 
-  private async shutdown(): Promise<void> {
-    this.recovery.cancel();
+  private async stopPendingTurns(): Promise<void> {
     const stops = [
       ...[...this.conversation.submissions.keys()].map(async (clientId) => this.stopGeneration(clientId)),
       ...this.revisions.stopPending(),
@@ -114,8 +113,14 @@ class CodexSession extends ServiceComponents {
         clearTimeout(timer);
       }
     }
+  }
+
+  private async shutdown(): Promise<void> {
+    this.recovery.cancel();
+    await this.stopPendingTurns();
     await Promise.all([...this.conversation.drafts.pending.values(), ...this.revisions.pendingSaves()]);
     await this.transport.close();
+    await Promise.all([this.options.chatSpeeds?.flush(), this.options.chatPermissions?.flush()]);
   }
 
   private async connectAttempt(): Promise<AppState> {
