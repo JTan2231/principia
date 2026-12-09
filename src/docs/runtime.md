@@ -24,8 +24,9 @@ Codex executable. See [Build and install Principia](../../ci/docs/build.md).
 The main process starts `codex app-server --listen stdio://` as a child
 process. It sends one JSON-RPC message per line. The `initialize` request and
 `initialized` notification come before other requests. The transport allows
-128 pending requests. If a request exceeds 30 seconds, the transport
-disconnects and rejects pending requests.
+128 pending requests. If a quota request exceeds 30 seconds, the transport
+rejects that request and keeps the connection open. If any other request
+exceeds 30 seconds, the transport disconnects and rejects pending requests.
 
 ## Profile
 
@@ -50,6 +51,17 @@ ChatGPT plan and workspace settings. See
 
 Select **Cancel sign-in** to stop a pending sign-in. To sign out, select
 **Codex** in the sidebar when it shows **Connected**. Select **Sign out**.
+
+## Check your Codex quota
+
+Find **Codex** in the sidebar. Each quota window shows the percentage
+remaining. If Codex supplies a reset time, Principia shows it in your local
+time zone. If the quota request fails, the sidebar shows **Quota unavailable**.
+You can continue to use chat.
+
+Enter `/status` in an interactive Codex CLI session to see the limits for
+the account signed in to that session.
+See [Codex CLI slash commands](https://developers.openai.com/codex/cli/slash-commands/#inspect-the-session-with-status).
 
 ## Recovery
 

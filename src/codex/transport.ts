@@ -177,7 +177,12 @@ class CodexTransport {
         this.write(connection, { id, method, params });
       },
       () => {
-        this.disconnect(connection, `Codex did not answer ${method}.`);
+        const message = `Codex did not answer ${method}.`;
+        if (method === "account/rateLimits/read") {
+          connection.pending.reject(id, new Error(message));
+        } else {
+          this.disconnect(connection, message);
+        }
       },
     );
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The response ID selects the request and its pinned method contract.

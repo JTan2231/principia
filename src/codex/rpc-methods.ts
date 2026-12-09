@@ -14,6 +14,7 @@ import type { ProjectListParams } from "./generated/v2/ProjectListParams";
 import type { ProjectListResponse } from "./generated/v2/ProjectListResponse";
 import type { ProjectReadParams } from "./generated/v2/ProjectReadParams";
 import type { ProjectReadResponse } from "./generated/v2/ProjectReadResponse";
+import type { RateLimitWindow } from "./generated/v2/RateLimitWindow";
 import type { ThreadArchiveParams } from "./generated/v2/ThreadArchiveParams";
 import type { ThreadArchiveResponse } from "./generated/v2/ThreadArchiveResponse";
 import type { ThreadDeleteParams } from "./generated/v2/ThreadDeleteParams";
@@ -44,9 +45,23 @@ import type { TurnInterruptResponse } from "./generated/v2/TurnInterruptResponse
 import type { TurnStartParams } from "./generated/v2/TurnStartParams";
 import type { TurnStartResponse } from "./generated/v2/TurnStartResponse";
 
+interface RateLimitSnapshot {
+  readonly limitId: string | null;
+  readonly limitName: string | null;
+  readonly primary: Readonly<RateLimitWindow> | null;
+  readonly secondary: Readonly<RateLimitWindow> | null;
+}
+
 interface Methods {
   initialize: [InitializeParams, InitializeResponse];
   "account/read": [GetAccountParams, GetAccountResponse];
+  "account/rateLimits/read": [
+    undefined,
+    {
+      readonly rateLimits: RateLimitSnapshot;
+      readonly rateLimitsByLimitId: Readonly<Record<string, RateLimitSnapshot>> | null;
+    },
+  ];
   "account/login/start": [Extract<LoginAccountParams, { type: "chatgpt" }>, LoginAccountResponse];
   "account/login/cancel": [CancelLoginAccountParams, CancelLoginAccountResponse];
   "account/logout": [undefined, LogoutAccountResponse];

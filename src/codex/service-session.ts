@@ -36,7 +36,7 @@ class CodexSession extends ServiceComponents {
     const generations = this.disconnectedGenerations();
     this.revisions.disconnect();
     this.jobReports.disconnect();
-    this.conversation.update({ account: "unknown", connection: "offline", error: error.message, generations });
+    this.conversation.update({ account: "unknown", connection: "offline", error: error.message, generations, quota: optional() });
   }
   private disconnectedGenerations(): AppState["generations"] {
     const generations = { ...this.conversation.snapshot.generations };

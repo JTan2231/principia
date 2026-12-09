@@ -75,6 +75,10 @@ class RpcRequests {
     return pending;
   }
 
+  public reject(id: RequestId, error: Readonly<Error>): void {
+    this.take(id)?.reject(error);
+  }
+
   public disconnect(error: Readonly<Error>): void {
     for (const pending of this.pending.values()) {
       clearTimeout(pending.timer);

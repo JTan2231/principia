@@ -259,6 +259,22 @@ p, h1, h2 { margin: 0; }
 .status-dot { width: 6px; height: 6px; border-radius: 50%; background: #8a829d; }
 .status-dot.connected { background: #2e8a66; }
 
+.account-quota {
+  display: grid;
+  gap: 8px;
+  max-height: 25vh;
+  margin: 0;
+  padding: 3px 7px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  list-style: none;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.quota-balance { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 6px; }
+.quota-balance strong { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+
 .workspace {
   display: flex;
   flex-direction: column;
