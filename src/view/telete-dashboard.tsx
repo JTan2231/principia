@@ -1,5 +1,6 @@
 import { activityWarnings, codexWarning, processWarning } from "./telete-observation";
 import type { AppBridge } from "#src/shared/rpc";
+import type { JobTitleSource } from "./use-active-job-titles";
 import React from "react";
 import type { SidebarNavigation } from "./sidebar-toggle";
 import { SidebarToggle } from "./sidebar-toggle";
@@ -8,6 +9,7 @@ import { TeleteJobRow } from "./telete-job-row";
 import { activeJobs } from "./active-job-tree";
 import { hasText } from "#src/shared/text";
 import { labels } from "./labels";
+import { useActiveJobTitles } from "./use-active-job-titles";
 import { useTeleteDashboard } from "./use-telete-dashboard";
 
 const noTab = -1;
@@ -15,13 +17,17 @@ const loadingLabel = "Checking active jobs…";
 const emptyLabel = "No active jobs.";
 const loading = <output className="telete-dashboard-status">{loadingLabel}</output>;
 
-const renderDashboard = ({ snapshot, error }: ReturnType<typeof useTeleteDashboard>, openSourceChat: TeleteJobAction["openSourceChat"]): React.JSX.Element => {
+const renderDashboard = (
+  { snapshot, error }: ReturnType<typeof useTeleteDashboard>,
+  titles: ReadonlyMap<string, string>,
+  openSourceChat: TeleteJobAction["openSourceChat"],
+): React.JSX.Element => {
   if (!snapshot) {
     if (hasText(error)) { return <p className="telete-dashboard-error" role="alert">{error}</p>; }
     return loading;
   }
   const { codex, processes, queues, status } = snapshot;
-  const jobs = activeJobs(snapshot, hasText(error));
+  const jobs = activeJobs(snapshot, hasText(error), titles);
   const pending = status.phase === "observing" || (typeof processes.observedAt !== "number" && !hasText(processes.error));
   const complete = status.phase === "complete" && ![processes.error, codex.error, error, ...queues.map(queue => queue.error)].some(value => hasText(value));
   return <>
@@ -36,11 +42,12 @@ const renderDashboard = ({ snapshot, error }: ReturnType<typeof useTeleteDashboa
   </>;
 };
 
-const TeleteDashboard = ({ bridge, navigation }: {
+const TeleteDashboard = ({ bridge, navigation, ...titleSource }: JobTitleSource & {
   readonly bridge: AppBridge;
   readonly navigation: SidebarNavigation & TeleteJobAction;
 }): React.JSX.Element => {
   const result = useTeleteDashboard(bridge);
+  const titles = useActiveJobTitles(bridge, result.snapshot, titleSource);
   const heading = <div className="workspace-header-main">
     <SidebarToggle navigation={navigation} />
     <h1 className="workspace-heading" id="telete-dashboard-title">{labels.telete}</h1>
@@ -48,7 +55,7 @@ const TeleteDashboard = ({ bridge, navigation }: {
   const header = <header className="workspace-header">{heading}</header>;
   return <main className="workspace" id="telete-workspace" tabIndex={noTab} aria-labelledby="telete-dashboard-title">
     {header}
-    <div className="telete-dashboard-content">{renderDashboard(result, navigation.openSourceChat)}</div>
+    <div className="telete-dashboard-content">{renderDashboard(result, titles, navigation.openSourceChat)}</div>
   </main>;
 };
 

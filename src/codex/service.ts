@@ -123,6 +123,10 @@ class CodexService implements Omit<
     return this.session.history.readChat(params);
   }
 
+  public async readChatSummary(params: Params<"readChatSummary">): Promise<ChatSummary> {
+    return this.session.history.readChatSummary(params);
+  }
+
   public async listDraftDiscussions({ threadId }: Params<"listDraftDiscussions">): Promise<DraftDiscussion[]> {
     const { history, options } = this.session;
     const records = (await options.draftDiscussions?.list(threadId)) ?? [];

@@ -199,6 +199,7 @@ interface AppRequests {
   listChats: Request<{ cursor?: string; }, Page<ChatSummary>>;
   listDraftDiscussions: Request<{ threadId: string; }, DraftDiscussion[]>;
   readChat: Request<{ threadId: string; cursor?: string; }, ChatPage>;
+  readChatSummary: Request<{ threadId: string; }, ChatSummary>;
   readImage: Request<{ id: string; }, string>;
   readMarkdownImage: Request<{ threadId: string; path: string; }, string>;
   stageImage: Request<{ name: string; dataUrl: string; }, ChatImage>;

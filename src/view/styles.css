@@ -329,6 +329,16 @@ p, h1, h2 { margin: 0; }
   font-size: 13px;
 }
 .telete-job-identity, .telete-job-status { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.telete-job-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.telete-job-heading h2 { max-width: 100%; overflow: hidden; font-size: inherit; text-overflow: ellipsis; white-space: nowrap; }
+.telete-job-type {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--sidebar);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
 .telete-job-identity > span { color: var(--muted); font-size: 12px; }
 .telete-job-stale { color: var(--danger); font-size: 12px; }
 .telete-job-link {

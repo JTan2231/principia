@@ -184,12 +184,12 @@ const currentActivity = ({ live, generating, chatType, implementing, review, tur
   return { label: workLabel(implementing, chatType, live?.phase === "running") };
 };
 
-const displayName = (chat?: ChatSummary): string => {
+const displayName = (chat?: ChatSummary, fallback = "Untitled chat"): string => {
   const name = chat?.name?.trim();
   if (hasText(name)) { return name; }
   if (hasText(chat?.recordName)) { return chat.recordName; }
   const preview = chat?.preview.trim();
-  if (!hasText(preview)) { return "Untitled chat"; }
+  if (!hasText(preview)) { return fallback; }
   return preview;
 };
 

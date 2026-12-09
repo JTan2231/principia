@@ -51,6 +51,7 @@ const bridge: AppBridge = {
   openTeleteActivity: request.openTeleteActivity,
   previewChatDeletion: async (params) => request.previewChatDeletion(params, { maxRequestTime: Infinity }),
   readChat: request.readChat,
+  readChatSummary: request.readChatSummary,
   readImage: request.readImage,
   readMarkdownImage: request.readMarkdownImage,
   reconnect: request.reconnect,

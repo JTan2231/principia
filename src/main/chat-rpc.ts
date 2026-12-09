@@ -28,11 +28,10 @@ const validateForkIds = (value: unknown): void => {
   }
 };
 
-const chatActions = (
-  host: RpcHost,
-): RequestHandlers<
-  "branchChat" | "deleteChat" | "listChats" | "listDraftDiscussions" | "previewChatDeletion" | "readChat" | "renameChat" | "revertChat" | "stop"
-> => ({
+type ChatAction = "branchChat" | "deleteChat" | "listChats" | "listDraftDiscussions" | "previewChatDeletion"
+  | "readChat" | "readChatSummary" | "renameChat" | "revertChat" | "stop";
+
+const chatActions = (host: RpcHost): RequestHandlers<ChatAction> => ({
   branchChat: async (params): Reply<"branchChat"> => {
     validateThread(params);
     text(params.beforeTurnId, "turn ID", maxIdentifierLength);
@@ -59,6 +58,10 @@ const chatActions = (
     validateThread(params);
     validatePage(params.cursor);
     return host.codex().readChat(params);
+  },
+  readChatSummary: async (params): Reply<"readChatSummary"> => {
+    validateThread(params);
+    return host.codex().readChatSummary(params);
   },
   renameChat: async (params): Reply<"renameChat"> => {
     validateThread(params);

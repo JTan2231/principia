@@ -4,12 +4,13 @@ import React from "react";
 import { TeleteDashboard } from "./telete-dashboard";
 
 const WorkspaceMain = (props: ChatMainProps): React.ReactNode => {
-  const { bridge, navigation } = props.workspace;
+  const { bridge, connection, feeds, navigation } = props.workspace;
   return <>
     <ChatMain workspace={props.workspace} accountAction={props.accountAction} openConfirmation={props.openConfirmation}
       statusText={props.statusText} addProjectFolder={props.addProjectFolder}
       openProjectInstructions={props.openProjectInstructions} openTelete={props.openTelete} />
-    {navigation.surface === "telete" && <TeleteDashboard bridge={bridge} navigation={navigation} />}
+    {navigation.surface === "telete" && <TeleteDashboard bridge={bridge} navigation={navigation}
+      chats={feeds.chats} listedChats={feeds.listedChats} ready={connection.ready} revision={connection.revision} />}
   </>;
 };
 

@@ -3,9 +3,12 @@
 1. Select **Active jobs** in the sidebar.
 2. Check **Codex App Server** for the process ID and the active turn count.
    An idle server shows zero turns.
-3. Find a Telete job by repository and job ID. Read the stage or wait reason.
-   A job that waits for a committed repair or merge authorization stays active.
-4. Select **Open chat** on a linked entry to open its originating chat. For a
+3. Find linked work by its chat title. Read the tag beside the title to identify
+   the type of work, such as **Approved implementation** or **Telete job**.
+4. Check the item details for identifiers. A Telete job also shows its
+   repository and its stage or wait reason. If the chat title is unavailable,
+   the repository name appears as the job title.
+5. Select **Open chat** on a linked entry to open its originating chat. For a
    managed submission, use [CI status](../managed-ci/operation.md#apply-a-job-action)
    to act on the job.
 
@@ -17,7 +20,8 @@ descendant shell. This includes `./ci.sh submit` and `./ci.sh submit --follow`.
 Principia also matches saved managed CI receipts by queue state root and job
 ID. Other submissions can use the same repository and worker.
 
-Each owned Telete job stays in the monitor until it settles. A detached
+Each owned Telete job stays in the monitor until it settles. A job that
+waits for a committed repair or merge authorization stays active. A detached
 worker can continue after you close Principia or delete a chat. Reopen
 Principia to resume observation.
 

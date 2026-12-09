@@ -15,19 +15,25 @@ interface RowProps extends TeleteJobAction {
   readonly node: DeepReadonly<JobNode>;
 }
 
+const jobHeading = ({ title, type }: Pick<JobNode, "title" | "type">): React.JSX.Element =>
+  <div className="telete-job-heading">
+    <h2 title={title}>{title}</h2>
+    <span className="telete-job-type">{type}</span>
+  </div>;
+
 const jobDetails = (node: DeepReadonly<JobNode>, open: () => void): React.JSX.Element => {
   const { details, status, stale, chatId, title, tone } = node;
   const identity = <div className="telete-job-identity">
-    <strong>{title}</strong>
+    {jobHeading(node)}
     {details.map(detail => <span key={detail}>{detail}</span>)}
-    {hasText(chatId) && <span>{`Chat ${chatId}`}</span>}
+    {hasText(chatId) && <span>{`Chat ID · ${chatId}`}</span>}
   </div>;
   const state = <div className="telete-job-status">
     {hasText(status) && <span data-ci-status={tone}>{status}</span>}
     {stale && <span className="telete-job-stale">{staleLabel}</span>}
   </div>;
   const link = hasText(chatId) && <button className="telete-job-link" type="button" onClick={open}
-    aria-label={`Open chat for ${title} · ${chatId}`}>
+    aria-label={`Open chat for ${title}`}>
     {openLabel} <Icon name="chevron" size={14} />
   </button>;
   return <div className="telete-job-row">{identity}{state}{link}</div>;

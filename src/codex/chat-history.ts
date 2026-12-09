@@ -14,6 +14,7 @@ import type { DeepReadonly } from "#src/shared/readonly";
 import type { DiscussionRecord } from "./draft-discussion";
 import type { DraftSaves } from "./draft-saves";
 import { ProjectThreads } from "./project-thread";
+import type { Thread } from "./generated/v2/Thread";
 import type { Turn } from "./generated/v2/Turn";
 import { TurnHistory } from "./turn-history";
 import { chatDeletionScope } from "./chat-deletion";
@@ -70,15 +71,7 @@ class ChatHistory extends TurnHistory {
       },
       cursor,
     );
-    const listed = await Promise.all(data.map(async (thread) => {
-      const fresh = this.options.conversation.fresh.get(thread.id)?.chat;
-      const ashtray = await this.options.settings.ashtray?.read(thread.id);
-      const chat = summarize(thread, fresh?.type);
-      if (fresh && !chat.preview) {
-        return this.withChatMetadata({ ...fresh, name: chat.name ?? fresh.name }, ashtray);
-      }
-      return this.withChatMetadata(chat, ashtray);
-    }));
+    const listed = await Promise.all(data.map(async (thread) => this.threadSummary(thread)));
     if (hasText(cursor)) {
       return { data: listed, nextCursor };
     }
@@ -87,6 +80,21 @@ class ChatHistory extends TurnHistory {
       .map(({ chat }: DeepReadonly<FreshChat>) => chat)
       .filter((chat: DeepReadonly<ChatSummary>) => hasText(chat.preview) && !chat.draftDiscussion && !listedIds.has(chat.id));
     return { data: [...pending, ...listed], nextCursor };
+  }
+
+  private async threadSummary(thread: Thread): Promise<ChatSummary> {
+    const fresh = this.options.conversation.fresh.get(thread.id)?.chat;
+    const ashtray = await this.options.settings.ashtray?.read(thread.id);
+    const chat = summarize(thread, fresh?.type);
+    if (fresh && !chat.preview) {
+      return this.withChatMetadata({ ...fresh, name: chat.name ?? fresh.name }, ashtray);
+    }
+    return this.withChatMetadata(chat, ashtray);
+  }
+
+  public async readChatSummary({ threadId }: Params<"readChatSummary">): Promise<ChatSummary> {
+    const { thread } = await this.options.transport.request("thread/read", { threadId });
+    return this.threadSummary(thread);
   }
 
   public async readChat({ threadId, cursor }: Params<"readChat">): Promise<ChatPage> {
