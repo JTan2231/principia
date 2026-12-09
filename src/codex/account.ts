@@ -1,8 +1,10 @@
-import type { AppState, ModelOption } from "#src/shared/rpc";
+import type { AppState, ModelOption, QuotaLimit } from "#src/shared/rpc";
+import { mergeQuotaLimit, quotaLimits, quotaUpdate } from "./quota";
 import type { CodexTransport } from "./transport";
 import { hasText } from "#src/shared/text";
 import { isObject } from "./rpc-requests";
 import { modelOption } from "./model-catalog";
+import { optional } from "./protocol-fields";
 import { pages } from "./pages";
 
 const PAGE_SIZE = 25;
@@ -11,11 +13,13 @@ interface AccountOptions {
   readonly openSignInUrl: (url: string) => void;
   readonly state: () => AppState;
   readonly transport: Readonly<Pick<CodexTransport, "request">>;
-  readonly update: (change: Readonly<Partial<Pick<AppState, "account" | "error">>>) => void;
+  readonly update: (change: Readonly<Partial<Pick<AppState, "account" | "error" | "quota">>>) => void;
 }
 
 class CodexAccount {
   private loginId?: string;
+  private accountRead?: symbol;
+  private quotaRead?: symbol;
   private readonly options: AccountOptions;
 
   public constructor(options: AccountOptions) {
@@ -24,6 +28,8 @@ class CodexAccount {
 
   public disconnect(): void {
     delete this.loginId;
+    delete this.accountRead;
+    delete this.quotaRead;
   }
   public async login(): Promise<void> {
     if (hasText(this.loginId) || this.options.state().account === "signedIn") {
@@ -55,7 +61,10 @@ class CodexAccount {
   public async logout(): Promise<AppState> {
     await this.options.transport.request("account/logout");
     delete this.loginId;
-    this.publish(await this.readAccount());
+    if (this.options.state().connection === "ready") {
+      this.publish("signedOut");
+      await this.refreshAccount();
+    }
     return this.options.state();
   }
 
@@ -91,9 +100,11 @@ class CodexAccount {
   }
 
   public async refreshAccount(): Promise<void> {
+    const request = Symbol("account/read");
+    this.accountRead = request;
     const account = await this.readAccount();
-    if (!hasText(this.loginId)) {
-      this.options.update({ account });
+    if (this.accountRead === request && !hasText(this.loginId)) {
+      this.publish(account, this.options.state().error);
     }
   }
 
@@ -132,18 +143,66 @@ class CodexAccount {
 
   // oxlint-disable-next-line unicorn/no-null -- AppState.error is null when an operation clears the displayed error.
   private publish(account: AppState["account"], error: string | null = null): void {
-    this.options.update({ account, error });
+    delete this.accountRead;
+    delete this.quotaRead;
+    this.options.update({ account, error, quota: optional() });
+    if (account === "signedIn") {
+      const request = Symbol("account/rateLimits/read");
+      this.quotaRead = request;
+      void this.refreshQuota(request);
+    }
+  }
+
+  private currentLimits(): readonly QuotaLimit[] {
+    const { quota } = this.options.state();
+    if (quota === "unavailable") {
+      return [];
+    }
+    return quota ?? [];
+  }
+
+  private async refreshQuota(request: symbol): Promise<void> {
+    try {
+      const result = await this.options.transport.request("account/rateLimits/read");
+      if (this.quotaRead === request) {
+        // Notifications received during the read contain the latest values for those windows.
+        let quota = quotaLimits(result);
+        for (const update of this.currentLimits()) {
+          quota = mergeQuotaLimit(quota, update);
+        }
+        this.options.update({ quota });
+      }
+    } catch {
+      if (this.quotaRead === request && this.currentLimits().length === 0) {
+        this.options.update({ quota: "unavailable" });
+      }
+    }
+  }
+
+  private updateQuota(params: Readonly<Record<string, unknown>>): void {
+    const limit = quotaUpdate(params);
+    if (limit && this.options.state().account === "signedIn") {
+      this.options.update({ quota: mergeQuotaLimit(this.currentLimits(), limit) });
+    }
+  }
+
+  private loginCompleted(params: Readonly<Record<string, unknown>>): void {
+    if (
+      typeof params.loginId === "string" &&
+      params.loginId === this.loginId &&
+      typeof params.success === "boolean"
+    ) {
+      void this.finishLogin(params.loginId, params.success);
+    }
   }
 
   public notifyAccount(method: string, params: Readonly<Record<string, unknown>>): boolean {
+    if (method === "account/rateLimits/updated") {
+      this.updateQuota(params);
+      return true;
+    }
     if (method === "account/login/completed") {
-      if (
-        typeof params.loginId === "string" &&
-        params.loginId === this.loginId &&
-        typeof params.success === "boolean"
-      ) {
-        void this.finishLogin(params.loginId, params.success);
-      }
+      this.loginCompleted(params);
       return true;
     }
     if (method === "account/updated" && this.options.state().connection === "ready" && !hasText(this.loginId)) {

@@ -5,6 +5,7 @@ import type { TeleteConfigDocument, TeleteConfigFile, TeleteConfigSaveResult, Te
 import type { TeleteDashboardSnapshot, TeleteDashboardUpdate } from "./telete-dashboard";
 import type { DeepReadonly } from "./readonly";
 import type { ProjectInstructions } from "./project-instructions";
+import type { QuotaLimit } from "./quota";
 import type { RPCSchema } from "electrobun/view";
 
 type TurnStatus = "inProgress" | "completed" | "interrupted" | "failed";
@@ -154,6 +155,7 @@ interface Generation {
 interface AppState {
   connection: "connecting" | "ready" | "offline";
   account: "unknown" | "signedOut" | "signingIn" | "signedIn";
+  quota?: "unavailable" | readonly QuotaLimit[];
   /** Keyed by client message ID, including sends that have no thread ID yet. */
   generations: Record<string, Generation>;
   ashtrayRevisions?: Partial<Record<string, AshtrayRevision>>;
@@ -264,6 +266,7 @@ interface DesktopRPC {
 }
 
 export type { DraftTabStatus } from "./ashtray";
+export type { QuotaLimit } from "./quota";
 export type {
   ActivityMessage,
   AppBridge,

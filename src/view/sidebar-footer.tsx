@@ -2,6 +2,7 @@ import { Icon } from "./icon";
 import React from "react";
 import { SidebarAccount } from "./sidebar-account";
 import type { SidebarProps } from "./chat-sidebar-types";
+import { SidebarQuota } from "./sidebar-quota";
 import { labels } from "./labels";
 
 const SidebarFooter = ({
@@ -21,6 +22,8 @@ const SidebarFooter = ({
       {labels.ashtrayGuidelines}
     </button>
   );
+  const { appState, ready } = connection;
+  const quota = ready && appState.account === "signedIn" && <SidebarQuota quota={appState.quota} />;
   return (
     <div className="sidebar-footer">
       {chatLink}
@@ -31,6 +34,7 @@ const SidebarFooter = ({
         busy={busy}
         statusText={statusText}
       />
+      {quota}
     </div>
   );
 };
