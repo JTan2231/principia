@@ -1,18 +1,18 @@
 /* oxlint-disable import/max-dependencies -- A submission coordinates Codex threads, proposals, input, and activity. */
 import { ASHTRAY_APPROVAL_LABEL, LiveTranscript, PREVIEW_LENGTH } from "./transcript";
 import type { AshtrayChat, Message, ProjectFolder } from "#src/shared/rpc";
-import type { Context, TurnMode } from "./submission-context";
 import type { Params, Submission } from "./service-types";
+import { ashtrayObservationOutputSchema, ashtrayOutputSchema } from "./ashtray";
 import { draftAttempt, submissionMode } from "./submission-context";
 import { nullable, optional } from "./protocol-fields";
 import { CodexConnectionError } from "./connection-error";
+import type { Context } from "./submission-context";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { Dispatch } from "./turn-start";
 import type { Options } from "./turn-options";
 import type { Request } from "./turn-requests";
 import { TurnDelivery } from "./turn-delivery";
 import { TurnRequests } from "./turn-requests";
-import { ashtrayOutputSchema } from "./ashtray";
 import { checkProjectPath } from "./projects";
 import { hasText } from "#src/shared/text";
 import { prepareThread } from "./submission-thread";
@@ -129,7 +129,7 @@ class TurnSubmission {
     if (folder) {
       await checkProjectPath(folder.path);
     }
-    const outputSchema = await this.outputSchema(mode);
+    const outputSchema = await this.outputSchema({ attempt, mode });
     if (attempt) {
       await this.storeDraftAttempt(threadId, clientId, attempt);
     } else if (input.permissions) {
@@ -138,11 +138,15 @@ class TurnSubmission {
     return outputSchema;
   }
 
-  private async outputSchema(mode: TurnMode): Promise<Dispatch["outputSchema"]> {
-    if (mode === "drafting") {
-      return ashtrayOutputSchema(await this.options.settings.readAshtrayGuidelines?.());
+  private async outputSchema({ attempt, mode }: DeepReadonly<Pick<Context, "attempt" | "mode">>): Promise<Dispatch["outputSchema"]> {
+    if (mode !== "drafting") {
+      return optional();
     }
-    return optional();
+    const guidelines = await this.options.settings.readAshtrayGuidelines?.();
+    if (attempt?.type === "ashtray-observation") {
+      return ashtrayObservationOutputSchema(guidelines);
+    }
+    return ashtrayOutputSchema(guidelines);
   }
 
   private previousGeneration(threadId?: string): ReturnType<Options["conversation"]["findGeneration"]> {
@@ -198,7 +202,7 @@ class TurnSubmission {
     fresh.chat = {
       ...fresh.chat,
       preview: (text.trim() || (input.images?.[0]?.name ?? "")).slice(0, PREVIEW_LENGTH),
-      ...(discussion && { draftDiscussion: { draftName: discussion.draftName } }),
+      ...(discussion && { draftDiscussion: { draftName: discussion.draftName, type: discussion.type } }),
       ...(hasText(effort) && { reasoningEffort: effort }),
       ...((Boolean(input.permissions) || Boolean(attempt)) && { permissions }),
     };
@@ -209,9 +213,9 @@ class TurnSubmission {
   private async storeDraftAttempt(threadId: string, clientId: string, attempt: DeepReadonly<AshtrayChat>): Promise<void> {
     const storage = this.options.settings.ashtray;
     if (!storage) {
-      throw new Error("Ashtray drafting is unavailable.");
+      throw new Error("Ashtray saving is unavailable.");
     }
-    if (!attempt.draft) {
+    if (!attempt.draft || attempt.type === "ashtray-observation") {
       await storage.write(threadId, attempt);
       return;
     }

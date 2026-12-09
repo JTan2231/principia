@@ -4,11 +4,18 @@ import { Icon } from "./icon";
 import React from "react";
 import { displayName } from "./conversation";
 
+const newChatTitles = {
+  ashtray: "New Ashtray draft",
+  "ashtray-observation": "New Ashtray observation",
+  chat: "New chat",
+} as const;
+
 const WorkspaceHeading = ({ workspace }: Pick<HeaderProps, "workspace">): React.ReactNode => {
-  const { navigation: { selected }, conversation: { isAshtray }, feeds: { activeChat } } = workspace;
+  const { navigation: { selected }, conversation: { chatType, isAshtray }, feeds: { activeChat } } = workspace;
   let title = displayName(activeChat);
-  if (!selected && isAshtray) { title = "New Ashtray draft"; }
-  if (!selected && !isAshtray) { title = "New chat"; }
+  if (!selected) {
+    title = newChatTitles[chatType];
+  }
 
   let iconName: "message" | "matrix" = "message";
   if (isAshtray) { iconName = "matrix"; }

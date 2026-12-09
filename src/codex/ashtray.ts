@@ -1,4 +1,5 @@
 import { AshtrayOutputError, JSON_INDENT, draftFields } from "./ashtray-schema";
+import { saveAshtrayDraft, saveAshtrayObservation } from "./ashtray-storage";
 import type { AshtrayChat } from "#src/shared/rpc";
 import type { AshtrayDraft } from "#src/shared/ashtray";
 import type { DeepReadonly } from "#src/shared/readonly";
@@ -6,7 +7,6 @@ import type { ThreadItem } from "./generated/v2/ThreadItem";
 import { hasText } from "#src/shared/text";
 import { isDefined } from "#src/shared/optional";
 import { nullable } from "./protocol-fields";
-import { saveAshtrayDraft } from "./ashtray-storage";
 
 const LAST_ITEM = -1;
 type AgentMessage = Extract<ThreadItem, { type: "agentMessage" }>;
@@ -31,6 +31,12 @@ Each change must use systems and a layer declared in the draft. Repeat the syste
 Give each change a concrete, single-line objective. Put relevant file paths or interface locations on separate lines in references.
 Use an empty string if there are no references.
 When the user approves the saved Ashtray draft for implementation, implement it with the available access and report progress and results in plain language.`;
+
+const ashtrayObservationInstructions = `Put the complete observation in the final response using the Ashtray observation schema.
+Choose a short, descriptive name. Use one or more layers to group related connections.
+Use only declared systems and layers. Repeat the system for a connection within one system.
+Give each connection a concrete, single-line description of the current state.
+Read the available context to make the observation. Keep the project unchanged.`;
 
 const ashtrayImplementationInstructions =
   "The drafting instructions apply to the earlier proposal. Implement the approved Ashtray draft with the available access and report progress and results in plain language.";
@@ -123,10 +129,14 @@ const storeOutput = async (
   { output, result, turnId }: DeepReadonly<{ result: AshtrayChat } & DraftSaveOptions>,
 ): Promise<AshtrayChat> => {
   if (!hasText(output?.trim())) {
-    throw new AshtrayOutputError("Codex did not return an Ashtray draft.");
+    throw new AshtrayOutputError("Codex did not return an Ashtray record.");
   }
-  const draft = await saveDraft(storage, threadId, output);
-  const completed = { ...result, draft, draftSource: { threadId, turnId } };
+  const completed: AshtrayChat = { ...result, draftSource: { threadId, turnId } };
+  if (result.type === "ashtray-observation") {
+    completed.observation = await saveAshtrayObservation(threadId, output);
+  } else {
+    completed.draft = await saveDraft(storage, threadId, output);
+  }
   await storage.write(threadId, completed);
   return completed;
 };
@@ -136,7 +146,8 @@ const completeAshtrayDraft = async (
   { attempt, output, retry, turnId }: DeepReadonly<{ attempt: AshtrayChat } & DraftSaveOptions>,
 ): Promise<AshtrayChat> => {
   const result = {
-    approvedDraftName: nullable(),
+    ...(attempt.type && { type: attempt.type }),
+    ...(!attempt.type && { approvedDraftName: nullable() }),
     clientId: attempt.clientId,
     draft: nullable(),
     originalDraftPermissions: attempt.originalDraftPermissions,
@@ -147,10 +158,12 @@ const completeAshtrayDraft = async (
     if (
       !current ||
       current.clientId !== attempt.clientId ||
+      current.type !== attempt.type ||
       current.draft ||
+      current.observation ||
       (hasText(current.error) && retry !== true)
     ) {
-      return current ?? { ...result, error: "Could not find the Ashtray drafting chat." };
+      return current ?? { ...result, error: "Could not find the Ashtray source chat." };
     }
     return await storeOutput(storage, threadId, { output, result, turnId });
   } catch (error) {
@@ -165,9 +178,10 @@ const completeAshtrayDraft = async (
 };
 
 export { type ImageInput, type OriginalRequest, checkImageLimits, originalRequest } from "./ashtray-input";
-export { type DiscussionContinuation, type DiscussionRecord, type DiscussionSeed, discussionInstructions, discussionPreview, discussionSeed, forkDiscussion } from "./draft-discussion";
+export { type DiscussionContinuation, type DiscussionRecord, type DiscussionSeed, ashtrayRecordLabel, discussionInstructions, discussionPreview, discussionSeed, forkDiscussion } from "./draft-discussion";
 export { type DiscussionSource, discussionSource } from "./discussion-source";
 export { AshtrayOutputError, ashtrayOutputSchema } from "./ashtray-schema";
+export { ashtrayObservationOutputSchema } from "./observation-schema";
 export { saveAshtrayDraft } from "./ashtray-storage";
 export {
   type AgentMessage,
@@ -178,6 +192,7 @@ export {
   ashtrayDeveloperInstructions,
   ashtrayImplementationInstructions,
   ashtrayManagedImplementationInstructions,
+  ashtrayObservationInstructions,
   completeAshtrayDraft,
   finalDraftText,
   saveDraft,

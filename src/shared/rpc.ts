@@ -1,4 +1,4 @@
-import type { AshtrayConnectionComment, AshtrayDraft } from "./ashtray";
+import type { AshtrayConnectionComment, AshtrayDraft, AshtrayObservation } from "./ashtray";
 import type { JobReportState, ManagedCiAction, ManagedCiOptions, ManagedCiScope, ManagedCiSummary } from "./managed-ci";
 import type { TeleteAttentionDismissal, TeleteDashboardSnapshot, TeleteDashboardUpdate } from "./telete-dashboard";
 import type { TeleteConfigDocument, TeleteConfigFile, TeleteConfigSaveResult, TeleteDryRun } from "./telete-configuration";
@@ -8,7 +8,7 @@ import type { RPCSchema } from "electrobun/view";
 
 type TurnStatus = "inProgress" | "completed" | "interrupted" | "failed";
 
-type ChatType = "chat" | "ashtray";
+type ChatType = "chat" | "ashtray" | "ashtray-observation";
 type PermissionMode = "read-only" | "ask" | "full-access";
 
 interface NewChatDefaults {
@@ -33,6 +33,8 @@ interface JobReportProgress {
 }
 
 interface AshtrayChat {
+  type?: "ashtray-observation";
+  observation?: AshtrayObservation;
   draft: AshtrayDraft | null;
   draftSource?: { readonly threadId: string; readonly turnId: string };
   error?: string;
@@ -56,6 +58,7 @@ interface AshtrayRevision {
 }
 
 interface DraftDiscussion {
+  readonly type?: "ashtray-observation";
   readonly threadId: string;
   readonly draftName: string;
   readonly createdAt: number;
@@ -70,7 +73,7 @@ interface ChatSummary {
   model: string | null;
   reasoningEffort: string | null;
   type?: ChatType;
-  draftDiscussion?: Pick<DraftDiscussion, "draftName">;
+  draftDiscussion?: Pick<DraftDiscussion, "draftName" | "type">;
   approved?: boolean;
   permissions?: PermissionMode;
   projectId?: string | null;
@@ -79,7 +82,7 @@ interface ChatSummary {
 interface ChatDeletionFork {
   readonly id: string;
   readonly name: string;
-  readonly type: "chat" | "ashtray-revision" | "draft-discussion";
+  readonly type: "chat" | "ashtray-revision" | "draft-discussion" | "observation-discussion";
   readonly archived: boolean;
 }
 

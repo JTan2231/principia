@@ -12,6 +12,7 @@ const validRecord = (value: unknown): value is DiscussionRecord =>
   typeof value.firstClientId === "string" &&
   typeof value.question === "string" &&
   typeof value.posted === "boolean" &&
+    (!isDefined(value.type) || value.type === "ashtray-observation") &&
   (!isDefined(value.forked) || typeof value.forked === "boolean") &&
   (!isDefined(value.firstTurnId) || typeof value.firstTurnId === "string") &&
   typeof value.createdAt === "number" &&
@@ -23,7 +24,7 @@ const readRecords = async (path: string): Promise<readonly DiscussionRecord[]> =
   try {
     const value: unknown = JSON.parse(await readFile(path, "utf8"));
     if (!Array.isArray(value) || !value.every((entry: unknown) => validRecord(entry))) {
-      throw new Error("The saved draft discussions have an invalid format.");
+      throw new Error("The saved Ashtray discussions have an invalid format.");
     }
     return value;
   } catch (error) {

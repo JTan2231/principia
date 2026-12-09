@@ -48,7 +48,7 @@ const validatePermissions = (permissions: unknown): void => {
 };
 
 const validateChatType = (type: unknown): void => {
-  if (isDefined(type) && type !== "chat" && type !== "ashtray") {
+  if (isDefined(type) && type !== "chat" && type !== "ashtray" && type !== "ashtray-observation") {
     throw new Error("Select a chat type.");
   }
 };

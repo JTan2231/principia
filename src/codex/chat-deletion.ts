@@ -208,6 +208,19 @@ const listedName = ({ name, preview }: Readonly<Pick<Thread, "name" | "preview">
   return optional();
 };
 
+const describeDiscussionFork = (
+  fork: Readonly<Pick<ChatDeletionFork, "archived" | "id" | "name">>,
+  discussion?: Readonly<DiscussionRecord>,
+): ChatDeletionFork => {
+  if (discussion?.type === "ashtray-observation") {
+    return { ...fork, name: discussionPreview(discussion), type: "observation-discussion" };
+  }
+  if (discussion) {
+    return { ...fork, name: discussionPreview(discussion), type: "draft-discussion" };
+  }
+  return { ...fork, type: "draft-discussion" };
+};
+
 const describeFork = async (
   { archived, thread }: Readonly<ListedThread>,
   readDiscussion?: (threadId: string) => Promise<DiscussionRecord | undefined>,
@@ -219,10 +232,7 @@ const describeFork = async (
   }
   if (threadSource === discussionThreadSource) {
     const discussion = await readDiscussion?.(id).catch(() => optional<DiscussionRecord>());
-    if (discussion) {
-      return { archived, id, name: discussionPreview(discussion), type: "draft-discussion" };
-    }
-    return { archived, id, name: name ?? "Draft discussion", type: "draft-discussion" };
+    return describeDiscussionFork({ archived, id, name: name ?? "Draft discussion" }, discussion);
   }
   return { archived, id, name: name ?? "Untitled chat", type: "chat" };
 };

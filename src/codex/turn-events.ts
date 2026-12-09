@@ -173,7 +173,7 @@ class TurnEvents {
       ...(turn.status !== "inProgress" && { approvals: optional() }),
     });
     if (turn.status !== "inProgress") {
-      if (generation.ashtray?.draft) {
+      if (generation.ashtray?.draft && generation.ashtray.type !== "ashtray-observation") {
         this.options.finishImplementation(threadId, clientId, turn.status === "completed");
       }
       this.options.conversation.historyChanged(threadId);

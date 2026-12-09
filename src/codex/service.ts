@@ -125,7 +125,7 @@ class CodexService implements Omit<
     const records = (await options.draftDiscussions?.list(threadId)) ?? [];
     const checked = await Promise.allSettled(records.map(async (record): Promise<DraftDiscussion | undefined> => {
       if (await history.discussionPosted(record)) {
-        return { createdAt: record.createdAt, draftName: record.draftName, threadId: record.threadId };
+        return { createdAt: record.createdAt, draftName: record.draftName, threadId: record.threadId, type: record.type };
       }
       return optional();
     }));
@@ -237,7 +237,8 @@ class CodexService implements Omit<
   public async retryAshtraySave({ threadId }: Params<"retryAshtraySave">): Promise<void> {
     await this.session.mutate(threadId, async () => {
       const ashtray = await this.session.options.ashtray?.read(threadId);
-      if (!hasText(ashtray?.clientId) || ashtray.canRetrySave !== true) {
+      if (!hasText(ashtray?.clientId) || ashtray.draft || ashtray.observation ||
+        (hasText(ashtray.error) && ashtray.canRetrySave !== true)) {
         throw new Error("This chat has no Ashtray save to retry.");
       }
       const turn = await this.session.history.completedDraftTurn(threadId, ashtray.clientId);

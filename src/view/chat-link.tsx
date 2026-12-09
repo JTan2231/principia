@@ -25,7 +25,7 @@ const ChatLink = ({
   const date = new Date(item.updatedAt * millisecondsPerSecond);
   const validDate = item.updatedAt > 0 && Number.isFinite(date.getTime());
   let icon: "matrix" | "message" = "message";
-  if (item.type === "ashtray") {
+  if (item.type === "ashtray" || item.type === "ashtray-observation") {
     icon = "matrix";
   }
   const chatLinkTitle = (

@@ -16,7 +16,7 @@ const chatThread = (thread: Thread, discussion?: DiscussionRecord): Thread => {
     throw new Error("Open the saved Ashtray draft to see its revision.");
   }
   if (thread.threadSource === discussionThreadSource && !discussion) {
-    throw new Error("Start a discussion from the saved draft.");
+    throw new Error("Start a discussion from the saved Ashtray record.");
   }
   return thread;
 };

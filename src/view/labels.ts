@@ -1,9 +1,13 @@
+import type { ChatType } from "#src/shared/rpc";
+
 const labels = {
   addFolder: "Add folder",
   approvalCommentsOptional: "Approval comments (optional)",
   approveOnce: "Approve once",
   archived: "Archived",
+  ashtrayDraft: "Ashtray draft",
   ashtrayGuidelines: "Ashtray guidelines",
+  ashtrayObservation: "Ashtray observation",
   back: "Back",
   blocker: "Blocker",
   branchChatNotice: "The new chat starts with the messages before this turn. The original chat is kept.",
@@ -23,6 +27,7 @@ const labels = {
   config: "Config",
   confirm: "Confirm ",
   connectionCommentsLimit: "Connection comments can contain up to 65,536 characters in total.",
+  connectionsBySystem: "Connections by system pair in ",
   copyMessage: "Copy message",
   copyMessageFailed: "Could not copy.",
   decline: "Decline",
@@ -36,6 +41,7 @@ const labels = {
   developmentWorktree: "Development worktree",
   diagnostics: "Diagnostics",
   discussDraft: "Discuss draft",
+  discussObservation: "Discuss observation",
   draftApproval: "Draft approval",
   draftDiscussion: "Draft discussion",
   draftRevision: "Draft revision",
@@ -44,7 +50,7 @@ const labels = {
   endpoint: "Endpoint",
   evidenceGaps: "Evidence gaps",
   forksToDelete: "Forks to delete",
-  guidelinesHint: "Codex uses these guidelines to create and revise Ashtray drafts. Clear the field and save to remove the guidelines.",
+  guidelinesHint: "Codex uses these guidelines to create observations and to create or revise Ashtray drafts. Clear the field and save to remove the guidelines.",
   history: "History",
   historyTypes: "History types",
   job: "Job",
@@ -70,7 +76,10 @@ const labels = {
   newDiscussion: "New discussion",
   noChanges: "No changes",
   noCiRecord: "No managed CI record.",
+  noConnections: "No connections",
   noSystemsInThisDraft: "No systems in this draft.",
+  noSystemsInThisObservation: "No systems in this observation.",
+  observationDiscussion: "Observation discussion",
   preparingImages: "Preparing images…",
   principia: "Principia",
   projectFolder: "Project folder ",
@@ -94,6 +103,8 @@ const labels = {
   revertChatNotice: "This removes the selected turn and all later turns.",
   savedDiscussions: "Saved discussions",
   savedDraftNotice: "Any saved proposal files stay in Ashtray.",
+  savedObservation: "Saved observation",
+  savedObservationNotice: "Any saved observation files stay in Ashtray.",
   savedToAshtray: "Saved to Ashtray",
   selectApprovalAccess: "Select Ask for Approval or Full Access to implement this draft.",
   selectImageModel: "Select a model that supports image input.",
@@ -117,4 +128,17 @@ const labels = {
   you: "You",
 } as const;
 
-export { labels };
+interface DiscussionLabels {
+  readonly action: string;
+  readonly record: string;
+  readonly title: string;
+}
+
+const discussionLabels = (type: ChatType): DiscussionLabels => {
+  if (type === "ashtray-observation") {
+    return { action: labels.discussObservation, record: labels.savedObservation, title: labels.observationDiscussion };
+  }
+  return { action: labels.discussDraft, record: labels.draftRevision, title: labels.draftDiscussion };
+};
+
+export { discussionLabels, labels };

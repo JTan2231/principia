@@ -145,10 +145,10 @@ const validateDiscussion = ({ draftDiscussion, projectId, threadId, type }: Read
   if (!isDefined(draftDiscussion)) {
     return;
   }
-  if (!isJsonObject(draftDiscussion) || isDefined(projectId) || isDefined(threadId) || type === "ashtray") {
-    throw new Error("Select a saved draft before starting a discussion.");
+  if (!isJsonObject(draftDiscussion) || isDefined(projectId) || isDefined(threadId) || (isDefined(type) && type !== "chat")) {
+    throw new Error("Select a saved Ashtray draft or observation before starting a discussion.");
   }
-  text(draftDiscussion.threadId, "draft chat ID", maxIdentifierLength);
+  text(draftDiscussion.threadId, "Ashtray chat ID", maxIdentifierLength);
 };
 
 const sessionActions = (

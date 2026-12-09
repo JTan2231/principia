@@ -16,6 +16,21 @@ interface AshtrayDraft {
   changes: readonly AshtrayChange[];
 }
 
+interface AshtrayObservationConnection {
+  id: number;
+  pair: readonly [string, string];
+  layer: string;
+  description: string;
+}
+
+interface AshtrayObservation {
+  name: string;
+  systems: readonly string[];
+  layers: readonly string[];
+  connections: readonly AshtrayObservationConnection[];
+  matrices: Readonly<Record<string, string>>;
+}
+
 interface AshtrayConnectionComment {
   connectionId: number;
   text: string;
@@ -29,4 +44,6 @@ export {
   type AshtrayChangeKind,
   type AshtrayConnectionComment,
   type AshtrayDraft,
+  type AshtrayObservation,
+  type AshtrayObservationConnection,
 };

@@ -1,7 +1,7 @@
 /* oxlint-disable eslint/max-lines -- Keep chat history mutations and the related Codex thread lifecycle together. */
-import type { AshtrayChat, ChatPage, ChatSummary, Generation, Page, ProjectFolder } from "#src/shared/rpc";
+import type { AshtrayChat, ChatPage, ChatSummary, ChatType, Generation, Page, ProjectFolder } from "#src/shared/rpc";
 import type { CodexServiceOptions, FreshChat, Params, ProjectInstructions } from "./service-types";
-import { ashtrayDeveloperInstructions, discussionInstructions, discussionPreview, finalDraftText } from "./ashtray";
+import { ashtrayRecordLabel, discussionInstructions, discussionPreview, finalDraftText } from "./ashtray";
 import { chatThread, listChatThreads } from "./chat-list";
 import { displayTurn, matchesClient, summarize } from "./transcript";
 import { nullable, optional } from "./protocol-fields";
@@ -73,7 +73,7 @@ class ChatHistory extends TurnHistory {
     const listed = await Promise.all(data.map(async (thread) => {
       const fresh = this.options.conversation.fresh.get(thread.id)?.chat;
       const ashtray = await this.options.settings.ashtray?.read(thread.id);
-      const chat = summarize(thread, Boolean(ashtray) || fresh?.type === "ashtray");
+      const chat = summarize(thread, fresh?.type);
       if (fresh && !chat.preview) {
         return this.withChatMetadata({ ...fresh, name: chat.name ?? fresh.name }, ashtray);
       }
@@ -112,7 +112,7 @@ class ChatHistory extends TurnHistory {
     const projectImage = this.options.settings.images.projector(threadId, thread.cwd);
     const ashtray = await this.resolveDraft({ cursor, data, stored, threadId });
     return {
-      chat: await this.withChatMetadata(summarize(thread, Boolean(ashtray)), ashtray, discussion),
+      chat: await this.withChatMetadata(summarize(thread), ashtray, discussion),
       data: data.toReversed().map((turn) => displayTurn(turn, { ashtray, discussion, projectImage })),
       nextCursor,
       ...(ashtray && { ashtray }),
@@ -142,6 +142,7 @@ class ChatHistory extends TurnHistory {
       !hasText(cursor) &&
       hasText(stored?.clientId) &&
       !stored.draft &&
+      !stored.observation &&
       !hasText(stored.error) &&
       !inProgress(this.options.conversation.findGeneration(threadId)?.[1])
     ) {
@@ -169,11 +170,16 @@ class ChatHistory extends TurnHistory {
   }
 
   private async checkEditable(threadId: string, ashtrayMessage: string): Promise<void> {
-    if (await this.options.settings.ashtray?.read(threadId)) {
+    const ashtray = await this.options.settings.ashtray?.read(threadId);
+    if (ashtray?.type === "ashtray-observation") {
+      throw new Error("Start a new chat to create another Ashtray observation.");
+    }
+    if (ashtray) {
       throw new Error(ashtrayMessage);
     }
-    if (await this.options.settings.draftDiscussions?.read(threadId)) {
-      throw new Error("Start another discussion from the saved draft.");
+    const discussion = await this.options.settings.draftDiscussions?.read(threadId);
+    if (discussion) {
+      throw new Error(`Start another discussion from the saved ${ashtrayRecordLabel(discussion.type)}.`);
     }
   }
 
@@ -249,15 +255,18 @@ class ChatHistory extends TurnHistory {
     ashtray: DeepReadonly<AshtrayChat | null | undefined>,
     discussion?: DiscussionRecord,
   ): Promise<ChatSummary> {
+    if (ashtray?.type === "ashtray-observation") {
+      return { ...chat, permissions: "read-only", type: ashtray.type };
+    }
     if (ashtray) {
       const approved = await this.options.ashtrayApprovals.isApproved(chat.id, ashtray);
-      return { ...chat, ...(ashtray.permissions && { permissions: ashtray.permissions }), approved };
+      return { ...chat, ...(ashtray.permissions && { permissions: ashtray.permissions }), approved, type: "ashtray" };
     }
     const savedDiscussion = discussion ?? await this.options.settings.draftDiscussions?.read(chat.id);
     if (savedDiscussion) {
       return {
         ...chat,
-        draftDiscussion: { draftName: savedDiscussion.draftName },
+        draftDiscussion: { draftName: savedDiscussion.draftName, type: savedDiscussion.type },
         permissions: "read-only",
         preview: discussionPreview(savedDiscussion),
       };
@@ -278,18 +287,17 @@ class ChatHistory extends TurnHistory {
 
   public async startEmpty({
     model,
-    ashtray = false,
+    type,
     folder,
     instructions,
     developerInstructions,
   }: DeepReadonly<{
-    model?: string; ashtray?: boolean; folder?: ProjectFolder; instructions: ProjectInstructions | null; developerInstructions?: string;
+    model?: string; type?: ChatType; folder?: ProjectFolder; instructions: ProjectInstructions | null; developerInstructions?: string;
   }>): Promise<string> {
-    const workflow = (ashtray && ashtrayDeveloperInstructions) || developerInstructions;
     const { thread, cwd } = await this.options.transport.request("thread/start", {
       approvalPolicy: "never",
       cwd: folder?.path ?? this.options.settings.cwd,
-      ...projectInstructionOverrides(Boolean(folder), instructions, workflow),
+      ...projectInstructionOverrides(Boolean(folder), instructions, developerInstructions),
       ephemeral: false,
       model,
       projectId: folder?.id,
@@ -297,22 +305,22 @@ class ChatHistory extends TurnHistory {
     });
     verifyThreadFolder({ cwd, projectId: thread.projectId }, folder, "Codex could not assign the new chat to the project.");
     this.projectThreads.remember(thread.id, instructions);
-    this.options.conversation.fresh.set(thread.id, { chat: summarize(thread, ashtray), cwd });
+    this.options.conversation.fresh.set(thread.id, { chat: summarize(thread, type), cwd });
     return thread.id;
   }
 
   public async resumeIdle(threadId: string, cwd: string | undefined, {
-    discussion, drafting, instructions, linked,
-  }: DeepReadonly<{ discussion?: DiscussionRecord; drafting?: boolean; instructions: ProjectInstructions | null; linked: boolean }>): Promise<FreshChat> {
+    discussion, developerInstructions, instructions, linked,
+  }: DeepReadonly<{
+    discussion?: DiscussionRecord; developerInstructions?: string; instructions: ProjectInstructions | null; linked: boolean;
+  }>): Promise<FreshChat> {
     const fresh = this.options.conversation.fresh.get(threadId);
     if (fresh && !this.projectThreads.requiresReload(threadId, instructions)) {
       return fresh;
     }
-    let workflow = optional<string>();
+    let workflow = developerInstructions;
     if (discussion) {
-      workflow = discussionInstructions;
-    } else if (drafting === true) {
-      workflow = ashtrayDeveloperInstructions;
+      workflow = discussionInstructions(discussion.type);
     }
     const resumed = await this.projectThreads.resume(threadId, { cwd, fresh: fresh?.chat, instructions, linked, workflow });
     return this.resumedChat(resumed, { discussion, fresh, instructions });

@@ -1,8 +1,8 @@
+import { discussionLabels, labels } from "./labels";
 import type { ChatWorkspace } from "./use-chat-workspace";
 import type { DraftDiscussion } from "#src/shared/rpc";
 import React from "react";
 import { hasText } from "#src/shared/text";
-import { labels } from "./labels";
 import { useFeed } from "./feed";
 
 interface DiscussionControlsProps {
@@ -42,10 +42,11 @@ const useDiscussions = ({ source, sourceId, discussion }: DiscussionControlsProp
 };
 
 const DraftDiscussionControls = (props: DiscussionControlsProps): React.ReactNode => {
-  const { source: { feeds }, discussion } = props;
+  const { source: { conversation, feeds }, discussion } = props;
   const { newChat, openChat, selectedId, submission } = discussion.navigation;
   const { error, retry, saved, selected } = useDiscussions(props);
-  const revision = selected?.draftName ?? discussion.feeds.activeChat?.draftDiscussion?.draftName;
+  const recordName = selected?.draftName ?? discussion.feeds.activeChat?.draftDiscussion?.draftName;
+  const discussionText = discussionLabels(conversation.chatType);
   const handleSelect = React.useCallback((event: React.ChangeEvent<HTMLSelectElement>) => {
     const id = event.currentTarget.value;
     if (hasText(id)) { openChat({ id, projectId: feeds.projectId }); }
@@ -53,17 +54,18 @@ const DraftDiscussionControls = (props: DiscussionControlsProps): React.ReactNod
   }, [feeds.projectId, newChat, openChat]);
   const options = saved.map(({ threadId, createdAt }) =>
     <option key={threadId} value={threadId}>{titleFor(createdAt, feeds.listedChats.get(threadId))}</option>);
-  const select = <select className="settings-picker" title={labels.savedDiscussions}
-    value={selectedId ?? ""} disabled={submission?.pending === true} onChange={handleSelect}>
-    <option value="">{labels.newDiscussion}</option>
-    {hasText(selectedId) && !selected && <option value={selectedId}>{labels.draftDiscussion}</option>}
-    {options}
-  </select>;
+  const picker = (saved.length > 0 || hasText(selectedId)) && <label>{labels.savedDiscussions}
+    <select className="settings-picker" title={labels.savedDiscussions}
+      value={selectedId ?? ""} disabled={submission?.pending === true} onChange={handleSelect}>
+      <option value="">{labels.newDiscussion}</option>
+      {hasText(selectedId) && !selected && <option value={selectedId}>{discussionText.title}</option>}
+      {options}
+    </select>
+  </label>;
   const retryNotice = hasText(error) && <p role="alert">{error} <button type="button" className="text-button" onClick={retry}>{labels.retry}</button></p>;
-  const picker = (saved.length > 0 || hasText(selectedId)) && <label>{labels.savedDiscussions}{select}</label>;
   return <div className="draft-discussion-controls">
     {picker}
-    {hasText(revision) && <p>{labels.draftRevision} <code>{revision}</code></p>}
+    {hasText(recordName) && <p>{discussionText.record} <code>{recordName}</code></p>}
     {retryNotice}
   </div>;
 };

@@ -1,7 +1,7 @@
-import type { AshtrayDraft, ChatTurn } from "./snapshots";
+import type { AppBridge, ChatType } from "#src/shared/rpc";
+import type { AshtrayDraft, AshtrayObservation, ChatTurn } from "./snapshots";
 import type { Connection, ConversationSources, Delivery, Feeds, Navigation, Settings } from "./conversation-sources";
 import { currentActivity, mergeTurns } from "./conversation";
-import type { AppBridge } from "#src/shared/rpc";
 import { hasText } from "#src/shared/text";
 import { isGenerating } from "./use-workspace-connection";
 import { useAshtrayReview } from "./ashtray-review";
@@ -21,11 +21,14 @@ type WorkspaceConversationResult = ReturnType<typeof conversationLayout> &
     readonly activityLabel: string;
     readonly anyGenerating: boolean;
     readonly ashtrayDraft: AshtrayDraft | null | undefined;
+    readonly ashtrayObservation?: AshtrayObservation;
     readonly turns: ReturnType<typeof mergeTurns>;
   };
 
 interface ConversationLayoutResult {
   readonly canCompose: boolean;
+  readonly chatType: ChatType;
+  readonly hasSavedAshtray: boolean;
   readonly isAshtray: boolean;
   readonly isNewChat: boolean;
   readonly isTranscript: boolean;
@@ -53,23 +56,23 @@ const conversationLayout = (
     settings: { newChatReady, newChatType },
     connection: { ready, signedIn },
   }: ConversationSources,
-  hasDraft: boolean
+  hasSavedAshtray: boolean
 ): ConversationLayoutResult => {
-  const isAshtray =
-    Boolean(ashtray) ||
-    (Boolean(selected) && activeChat?.type === "ashtray") ||
-    (!selected && newChatType === "ashtray");
+  let chatType = newChatType;
+  if (ashtray) { chatType = ashtray.type ?? "ashtray"; }
+  else if (selected) { chatType = activeChat?.type ?? "chat"; }
+  const isAshtray = chatType !== "chat";
   const isNewChat = view.kind === "composer";
   const isTranscript = view.kind === "first-send" || view.kind === "chat";
   const canCompose =
     ready &&
     signedIn &&
-    !hasDraft &&
+    !hasSavedAshtray &&
     ashtray?.canRetrySave !== true &&
     ((Boolean(selected) && Boolean(activeChat)) || (!selected && newChatReady));
   const showComposer =
-    !hasDraft && ashtray?.canRetrySave !== true && (!isAshtray || !hasText(selectedId) || Boolean(ashtray));
-  return { canCompose, isAshtray, isNewChat, isTranscript, showComposer };
+    !hasSavedAshtray && ashtray?.canRetrySave !== true && (!isAshtray || !hasText(selectedId) || Boolean(ashtray));
+  return { canCompose, chatType, hasSavedAshtray, isAshtray, isNewChat, isTranscript, showComposer };
 };
 
 const generationStatus = ({
@@ -126,6 +129,7 @@ const implementationAccess = (
     implementationTurn?.status !== "inProgress" &&
     !implementationComplete &&
     !review.revising &&
+    Boolean(review.draft) &&
     review.draftCanSubmit;
   const canApproveAshtray = canChooseAshtrayAccess && permissions !== "read-only";
   return { canApproveAshtray, canChooseAshtrayAccess, implementationComplete, implementationTurn };
@@ -154,11 +158,11 @@ const useImplementationReview = ({
 }): ImplementationReviewResult => {
   const { appState, ready, signedIn } = connection;
   const { selected, selectedId } = navigation;
-  const { implementationId, live, page, projectId } = feeds;
+  const { activeChat, ashtray, implementationId, live, page, projectId } = feeds;
   const review = useAshtrayReview({
     bridge,
     busy: busy || generating || live?.phase === "unknown",
-    canReview: Boolean(selected && !hasText(implementationId)),
+    canReview: (ashtray?.type ?? activeChat?.type) !== "ashtray-observation" && Boolean(selected && !hasText(implementationId)),
     liveDraft: live?.ashtray?.draft,
     ready: ready && signedIn,
     reportError: delivery.setResponseError,
@@ -200,15 +204,15 @@ const useWorkspaceConversation = (sources: {
     generating: status.generating,
     turns,
   });
-  const { review } = implementation;
-  const ashtrayDraft = review.draft;
-  const layout = conversationLayout(sources, Boolean(ashtrayDraft));
+  const ashtrayDraft = implementation.review.draft;
+  const ashtrayObservation = live?.ashtray?.observation ?? feeds.page?.ashtray?.observation;
+  const layout = conversationLayout(sources, Boolean(ashtrayDraft ?? ashtrayObservation));
   const { label: activityLabel, grouped: activityGrouped = false } = currentActivity({
-    ashtray: layout.isAshtray,
+    chatType: layout.chatType,
     generating: status.generating,
     implementing: Boolean(ashtrayDraft),
     live,
-    review: review.controls,
+    review: implementation.review.controls,
     turns,
   });
   return {
@@ -217,8 +221,9 @@ const useWorkspaceConversation = (sources: {
     ...implementation,
     activityGrouped,
     activityLabel,
-    anyGenerating: status.active || review.anyRevising,
+    anyGenerating: status.active || implementation.review.anyRevising,
     ashtrayDraft,
+    ashtrayObservation,
     turns,
   };
 };

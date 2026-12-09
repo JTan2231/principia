@@ -1,5 +1,6 @@
 import {
-  ashtrayDeveloperInstructions, ashtrayImplementationInstructions, ashtrayManagedImplementationInstructions, discussionInstructions, forkDiscussion,
+  ashtrayDeveloperInstructions, ashtrayImplementationInstructions, ashtrayManagedImplementationInstructions, ashtrayObservationInstructions,
+  discussionInstructions, forkDiscussion,
 } from "./ashtray";
 import { instructionMode, projectTurnInstructions } from "./project-instructions";
 import type { CollaborationMode } from "./generated/CollaborationMode";
@@ -17,8 +18,18 @@ interface PreparedThread {
   readonly collaborationMode?: CollaborationMode;
 }
 
+const structuredInstructions = ({ attempt, mode }: DeepReadonly<Pick<Context, "attempt" | "mode">>): string | undefined => {
+  if (attempt?.type === "ashtray-observation") {
+    return ashtrayObservationInstructions;
+  }
+  if (mode !== "drafting") {
+    return optional();
+  }
+  return ashtrayDeveloperInstructions;
+};
+
 const workflowInstructions = ({
-  mode, ciScope, discussion, discussionContinuation, instructions,
+  attempt, mode, ciScope, discussion, discussionContinuation, instructions,
 }: DeepReadonly<Context>): string | undefined => {
   if (mode === "implementing") {
     if (ciScope) {
@@ -26,11 +37,11 @@ const workflowInstructions = ({
     }
     return ashtrayImplementationInstructions;
   }
-  if (instructions && mode === "drafting") {
-    return ashtrayDeveloperInstructions;
-  }
   if (instructions && (discussionContinuation || discussion?.fork)) {
-    return discussionInstructions;
+    return discussionInstructions(discussionContinuation?.record.type ?? discussion?.type);
+  }
+  if (instructions) {
+    return structuredInstructions({ attempt, mode });
   }
   return optional();
 };
@@ -53,20 +64,24 @@ const startThread = async (
   { conversation, history, transport }: Readonly<ThreadOptions>,
   context: DeepReadonly<Context>,
 ): Promise<PreparedThread> => {
-  const { discussion, folder, instructions, mode, input: { model } } = context;
+  const { attempt, discussion, folder, instructions, input: { model } } = context;
   if (discussion?.fork) {
-    const fresh = await forkDiscussion(transport, { folder, fork: discussion.fork, instructions, model });
+    const fresh = await forkDiscussion(transport, { folder, fork: discussion.fork, instructions, model, type: discussion.type });
     history.projectThreads.remember(fresh.chat.id, instructions);
     conversation.fresh.set(fresh.chat.id, fresh);
     return { collaborationMode: collaborationMode(context, fresh), threadId: fresh.chat.id };
   }
+  let developerInstructions = structuredInstructions(context);
+  if (discussion) {
+    developerInstructions = discussionInstructions(discussion.type);
+  }
   return {
     threadId: await history.startEmpty({
-      ashtray: mode === "drafting",
-      developerInstructions: discussion && discussionInstructions,
+      developerInstructions,
       folder,
       instructions,
       model,
+      type: attempt?.type ?? (attempt && "ashtray"),
     }),
   };
 };
@@ -76,14 +91,14 @@ const prepareThread = async (
   options: Readonly<ThreadOptions>,
   context: DeepReadonly<Context>,
 ): Promise<PreparedThread> => {
-  const { input: { threadId }, folder, instructions, cwd, mode, discussionContinuation } = context;
+  const { input: { threadId }, folder, instructions, cwd, discussionContinuation } = context;
   if (!hasText(threadId)) {
     return startThread(options, context);
   }
   const fresh = options.conversation.fresh.has(threadId);
   const current = await options.history.resumeIdle(threadId, cwd, {
+    developerInstructions: structuredInstructions(context),
     discussion: discussionContinuation?.record,
-    drafting: mode === "drafting",
     instructions,
     linked: Boolean(folder),
   });

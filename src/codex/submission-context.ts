@@ -31,17 +31,17 @@ const draftAttempt = (
   clientId: string,
   permissions: PermissionMode,
 ): AshtrayChat | undefined => {
-  if (ashtray?.draft) {
+  if (ashtray?.draft && ashtray.type !== "ashtray-observation") {
     return { ...ashtray, implementationClientIds: [...(ashtray.implementationClientIds ?? []), clientId], permissions };
   }
   if (ashtray) {
-    return { clientId, draft: nullable(), originalDraftPermissions: permissions, permissions };
+    return { clientId, draft: nullable(), originalDraftPermissions: permissions, permissions, type: ashtray.type };
   }
   return optional();
 };
 
 const submissionMode = (ashtray?: DeepReadonly<AshtrayChat>): TurnMode => {
-  if (ashtray?.draft) {
+  if (ashtray?.draft && ashtray.type !== "ashtray-observation") {
     return "implementing";
   }
   if (ashtray) {

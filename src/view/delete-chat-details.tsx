@@ -8,6 +8,7 @@ const forkTypes = {
   "ashtray-revision": labels.draftRevision,
   chat: labels.chat,
   "draft-discussion": labels.draftDiscussion,
+  "observation-discussion": labels.observationDiscussion,
 } as const;
 
 const forkList = (title: string, forks: readonly Readonly<ChatDeletionFork>[]): React.ReactNode => {
@@ -21,7 +22,9 @@ const forkList = (title: string, forks: readonly Readonly<ChatDeletionFork>[]): 
 
 const DeleteChatDetails = ({ choice, busy }: { readonly choice: DeleteConfirmation; readonly busy: boolean }): React.ReactNode => {
   const { chat, deletedForks = [], preview } = choice;
-  const hasAshtrayChat = chat.type === "ashtray" || preview?.forks.some(fork => fork.type !== "chat") === true;
+  const forks = preview?.forks ?? [];
+  const hasDraft = chat.type === "ashtray" || forks.some(fork => fork.type === "ashtray-revision" || fork.type === "draft-discussion");
+  const hasObservation = chat.type === "ashtray-observation" || forks.some(fork => fork.type === "observation-discussion");
   let notice: string = labels.deleteChatNotice;
   if (preview && preview.forks.length > 0) { notice = labels.deleteChatAndForksNotice; }
   return <>
@@ -31,7 +34,8 @@ const DeleteChatDetails = ({ choice, busy }: { readonly choice: DeleteConfirmati
     {preview && <>
       <p>{notice}</p>
       {forkList(labels.forksToDelete, preview.forks)}
-      {hasAshtrayChat && <p>{labels.savedDraftNotice}</p>}
+      {hasDraft && <p>{labels.savedDraftNotice}</p>}
+      {hasObservation && <p>{labels.savedObservationNotice}</p>}
     </>}
   </>;
 };

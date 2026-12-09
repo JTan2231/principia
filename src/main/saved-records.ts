@@ -1,4 +1,4 @@
-import type { AshtrayChange, AshtrayDraft } from "#src/shared/ashtray";
+import type { AshtrayChange, AshtrayDraft, AshtrayObservation, AshtrayObservationConnection } from "#src/shared/ashtray";
 import type { ManagedCiJob, ManagedCiSummary } from "#src/shared/managed-ci";
 import { isJsonObject, isMissingFile, writePrivateJson } from "./private-json";
 import { readFile, readdir, rm } from "node:fs/promises";
@@ -35,14 +35,46 @@ const draft = (value: unknown): value is AshtrayDraft =>
   Array.isArray(value.changes) &&
   value.changes.every(change);
 
+const observationConnection = (value: unknown): value is AshtrayObservationConnection =>
+  isJsonObject(value) &&
+  typeof value.id === "number" &&
+  Number.isSafeInteger(value.id) &&
+  value.id > 0 &&
+  strings(value.pair) &&
+  value.pair.length === pairSize &&
+  textFields(value, ["description", "layer"]);
+
+const observation = (value: unknown): value is AshtrayObservation => {
+  if (!isJsonObject(value) || typeof value.name !== "string" ||
+    !strings(value.systems) || !strings(value.layers) || value.layers.length === 0 ||
+    !isJsonObject(value.matrices) || !Array.isArray(value.connections)) {
+    return false;
+  }
+  const { layers, matrices, systems } = value;
+  return layers.every(layer => Object.hasOwn(matrices, layer) && typeof matrices[layer] === "string") &&
+    value.connections.every((entry: unknown) => observationConnection(entry) &&
+      layers.includes(entry.layer) && entry.pair.every(system => systems.includes(system)));
+};
+
+const source = (value: unknown): boolean => isJsonObject(value) && textFields(value, ["threadId", "turnId"]);
+
+const ashtrayPayload = (value: Fields): boolean => {
+  if (value.type === "ashtray-observation") {
+    return value.draft === null && (!isDefined(value.observation) ||
+      (observation(value.observation) && source(value.draftSource))) &&
+      !isDefined(value.implementationClientIds) && !isDefined(value.approvedDraftName);
+  }
+  return !isDefined(value.type) && !isDefined(value.observation) && (value.draft === null || draft(value.draft));
+};
+
 const permissionMode = (value: unknown): boolean =>
   !isDefined(value) || value === "ask" || value === "read-only" || value === "full-access";
 
 const savedChat = (value: unknown): value is AshtrayChat | null =>
   value === null ||
   (isJsonObject(value) &&
-    (value.draft === null || draft(value.draft)) &&
-    (!isDefined(value.draftSource) || (isJsonObject(value.draftSource) && textFields(value.draftSource, ["threadId", "turnId"]))) &&
+    ashtrayPayload(value) &&
+    (!isDefined(value.draftSource) || source(value.draftSource)) &&
     optionalFields(value, ["error", "clientId"], "string") &&
     (!isDefined(value.implementationClientIds) || strings(value.implementationClientIds)) &&
     permissionMode(value.permissions) && permissionMode(value.originalDraftPermissions) &&

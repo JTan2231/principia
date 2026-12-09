@@ -40,7 +40,7 @@ class TurnDelivery {
     threadId: string,
     { clientId, input, seed }: DeepReadonly<{ clientId: string; input: Context["input"]; seed: DiscussionSeed }>,
   ): Promise<DiscussionRecord> {
-    const { draftName, fork, sourceThreadId } = seed;
+    const { draftName, fork, sourceThreadId, type } = seed;
     const record: DiscussionRecord = {
       createdAt: Date.now(),
       draftName,
@@ -51,6 +51,7 @@ class TurnDelivery {
       question: input.text,
       sourceThreadId,
       threadId,
+      type,
     };
     try {
       await this.options.settings.draftDiscussions?.write(record);
