@@ -1,5 +1,5 @@
-import type { ModelSpeed, PermissionMode } from "#src/shared/rpc";
-import { isMissingFile, serializeWrites, writePrivateJson } from "./private-json";
+import type { ChatStartingSettings, ModelSpeed, PermissionMode } from "#src/shared/rpc";
+import { isJsonObject, isMissingFile, serializeWrites, writePrivateJson, writePrivateJsonOnce } from "./private-json";
 import { readFile, rm } from "node:fs/promises";
 import type { ChatPreference } from "#src/codex/service-types";
 import { createHash } from "node:crypto";
@@ -7,7 +7,7 @@ import { isDefined } from "#src/shared/optional";
 import { isModelSpeed } from "#src/shared/model-speed";
 import nodePath from "node:path";
 
-const chatPreference = <Value extends string>(directory: string, accepts: (value: unknown) => value is Value): ChatPreference<Value> => {
+const chatPreference = <Value>(directory: string, accepts: (value: unknown) => value is Value, save = writePrivateJson): ChatPreference<Value> => {
   const pathFor = (threadId: string): string => {
     const hash = createHash("sha256").update(threadId).digest("hex");
     return nodePath.join(directory, `${hash}.json`);
@@ -16,7 +16,7 @@ const chatPreference = <Value extends string>(directory: string, accepts: (value
   const writes = serializeWrites(async ({ threadId, value }: { readonly threadId: string; readonly value?: Value }): Promise<void> => {
     const path = pathFor(threadId);
     if (isDefined(value)) {
-      return writePrivateJson(path, value);
+      return save(path, value);
     }
     return rm(path, { force: true });
   });
@@ -54,4 +54,11 @@ const chatPermissions = (dataDirectory: string): ChatPreference<PermissionMode> 
 const chatSpeeds = (dataDirectory: string): ChatPreference<ModelSpeed> =>
   chatPreference(nodePath.join(dataDirectory, "chat-speeds"), isModelSpeed);
 
-export { chatPermissions, chatSpeeds };
+const validStartingSettings = (value: unknown): value is ChatStartingSettings =>
+  isJsonObject(value) && typeof value.model === "string" && value.model.trim().length > 0 &&
+  (value.effort === null || typeof value.effort === "string") && isModelSpeed(value.speed);
+
+const chatStartingSettings = (dataDirectory: string): ChatPreference<ChatStartingSettings> =>
+  chatPreference(nodePath.join(dataDirectory, "chat-starting-settings"), validStartingSettings, writePrivateJsonOnce);
+
+export { chatPermissions, chatSpeeds, chatStartingSettings };

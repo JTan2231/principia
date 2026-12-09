@@ -1,6 +1,6 @@
+import type { ChatImage, ChatStartingSettings } from "#src/shared/rpc";
 import { confirmDeletion, previewDeletion } from "./chat-deletion";
 import { useCallback, useState } from "react";
-import type { ChatImage } from "#src/shared/rpc";
 import type { ChatOptions } from "./model-settings";
 import type { ChatSummary } from "./snapshots";
 import type { ChatWorkspace } from "./use-chat-workspace";
@@ -64,7 +64,10 @@ const useChatConfirmation = (workspace: ChatWorkspace): ChatConfirmationResult =
   return { ...dialog, closeConfirmation, dialogValue, openConfirmation, replaceConfirmation, setDialogValue };
 };
 
-const branchOptions = (settings: ChatWorkspace["settings"]): ChatOptions => {
+const branchOptions = (settings: ChatWorkspace["settings"], starting?: Readonly<ChatStartingSettings>): ChatOptions => {
+  if (starting) {
+    return { model: starting.model, permissions: "read-only", speed: starting.speed, ...(hasText(starting.effort) && { effort: starting.effort }) };
+  }
   const { modelOverride, pendingEffort, selectedModel, effortValue, speedOverride } = settings;
   const options: ChatOptions = { permissions: "read-only", speed: speedOverride };
   if ((!hasText(modelOverride) && !hasText(pendingEffort)) || !selectedModel) { return options; }
@@ -73,8 +76,10 @@ const branchOptions = (settings: ChatWorkspace["settings"]): ChatOptions => {
 };
 
 const branchChat = async (workspace: ChatWorkspace, choice: Extract<Confirmation, { readonly type: "branch"; }>, dialog: ChatConfirmationResult): Promise<void> => {
-  const options = branchOptions(workspace.settings);
-  const { threadId } = await workspace.bridge.branchChat({ beforeTurnId: choice.turnId, threadId: choice.chat.id });
+  const { threadId, settings } = await workspace.bridge.branchChat({
+    beforeTurnId: choice.turnId, edit: choice.regenerate !== true, threadId: choice.chat.id,
+  });
+  const options = branchOptions(workspace.settings, settings);
   workspace.navigation.openChat({ id: threadId, projectId: workspace.feeds.projectId });
   workspace.settings.setOptions(threadId, options);
   dialog.closeConfirmation();

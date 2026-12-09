@@ -157,7 +157,7 @@ class TurnDelivery {
     submission.transcript = new LiveTranscript(context.mode, {
       discussion, projectImage: this.options.settings.images.projector(threadId, worktree ?? context.cwd),
     });
-    submission.pendingSpeed = dispatch.speed;
+    submission.pendingSettings = { speed: dispatch.speed, startingSettings: dispatch.startingSettings };
     submission.turnRequested = true;
     const { turn } = await this.sendTurn(context, dispatch);
     if (this.options.conversation.submissions.get(context.clientId) === submission) {

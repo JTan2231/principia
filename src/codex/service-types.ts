@@ -1,4 +1,4 @@
-import type { AppRequests, ApprovalRequest, ChatSummary, ModelSpeed, PermissionMode } from "#src/shared/rpc";
+import type { AppRequests, ApprovalRequest, ChatStartingSettings, ChatSummary, ModelSpeed, PermissionMode } from "#src/shared/rpc";
 import type { ManagedCiScope, ManagedCiSummary } from "#src/shared/managed-ci";
 import type { AshtrayStorage } from "./ashtray";
 import type { ChatImages } from "#src/main/chat-images";
@@ -27,6 +27,7 @@ interface CodexServiceOptions {
   readonly openSignInUrl: (url: string) => void;
   readonly chatPermissions?: ChatPreference<PermissionMode>;
   readonly chatSpeeds?: ChatPreference<ModelSpeed>;
+  readonly chatStartingSettings?: ChatPreference<ChatStartingSettings>;
   readonly ashtray?: AshtrayStorage;
   readonly draftDiscussions?: DraftDiscussionStorage;
   readonly readAshtrayGuidelines?: () => Promise<string | null>;
@@ -51,7 +52,7 @@ interface FreshChat {
 interface Submission {
   clientId: string;
   turnRequested: boolean;
-  pendingSpeed?: ModelSpeed;
+  pendingSettings?: { readonly speed?: ModelSpeed; readonly startingSettings?: ChatStartingSettings };
   previousTurnId?: string | null;
   interruptSent: boolean;
   transcript: LiveTranscript;

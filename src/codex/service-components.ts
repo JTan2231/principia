@@ -115,6 +115,7 @@ class ServiceComponents {
       interruptDelegate: async (threadId, turnId): Promise<void> => this.interruptDelegate(threadId, turnId),
       notifyAccount: (method, params): boolean => this.account.notifyAccount(method, params),
       rememberSpeed: async (threadId, speed): Promise<void> => this.history.rememberSpeed(threadId, speed),
+      rememberStartingSettings: async (id, settings) => this.history.rememberStartingSettings(id, settings),
       revisions: this.revisions,
     });
   }

@@ -223,6 +223,11 @@ actions create a branch that starts with the history before the selected
 turn. The original chat stays in history. The first turn in the branch uses
 **Read-only**.
 
+When you edit a message, the new chat uses the **Model**, **Reasoning effort**,
+and **Speed** that the original chat used for its first message. For older
+chats without a record of those settings, Principia uses the latest saved
+value for each setting. Codex supplies a default for each missing value.
+
 Select **Remove this turn and later turns**, then **Remove turns**, to
 delete the selected turn and every later turn. Codex supports this action
 for chats with paginated history. These turn actions apply to regular chats.

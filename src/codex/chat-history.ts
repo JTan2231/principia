@@ -1,5 +1,5 @@
 /* oxlint-disable eslint/max-lines -- Keep chat history mutations and the related Codex thread lifecycle together. */
-import type { AshtrayChat, ChatPage, ChatSummary, ChatType, Generation, ModelSpeed, Page, ProjectFolder } from "#src/shared/rpc";
+import type { AppBridge, AshtrayChat, ChatPage, ChatStartingSettings, ChatSummary, ChatType, Generation, ModelSpeed, Page, ProjectFolder } from "#src/shared/rpc";
 import type { CodexServiceOptions, FreshChat, Params, ProjectInstructions } from "./service-types";
 import { ashtrayRecordLabel, discussionInstructions, discussionPreview, finalDraftText } from "./ashtray";
 import { chatThread, listChatThreads } from "./chat-list";
@@ -25,12 +25,15 @@ interface Options {
   readonly ashtrayApprovals: Readonly<Pick<AshtrayApprovals, "current" | "forget">>;
   readonly conversation: ConversationState;
   readonly transport: CodexTransport;
-  readonly settings: Pick<CodexServiceOptions, "ashtray" | "chatPermissions" | "chatSpeeds" | "cwd" | "draftDiscussions" | "images" | "managedCi" | "readProjectInstructions">;
+  readonly settings: Pick<CodexServiceOptions, "ashtray" | "chatPermissions" | "chatSpeeds" | "chatStartingSettings" | "cwd" | "draftDiscussions" | "images" | "managedCi" | "readProjectInstructions">;
   readonly projects: Pick<CodexProjects, "requireFolder">;
   readonly draftSaves: ReadonlyMap<string, Promise<AshtrayChat>>;
   readonly clearRevision: (threadId: string) => void;
   readonly completeDraft: DraftSaves["complete"];
 }
+
+type NewChatOptions = Omit<Parameters<ProjectThreads["create"]>[0], "cwd" | "fork"> & { readonly type?: ChatType };
+type CreatedChat = FreshChat & { chat: { model: string; speed: ModelSpeed } };
 
 const inProgress = (generation: DeepReadonly<Generation | undefined>): boolean =>
   generation?.phase === "sending" || generation?.phase === "running" || generation?.phase === "stopping" || generation?.phase === "saving";
@@ -53,6 +56,7 @@ const chatTitle = (name: string): string => {
 class ChatHistory extends TurnHistory {
   private readonly options: Options;
   public readonly projectThreads: ProjectThreads;
+  public readonly awaitingFirstTurn = new Set<string>();
 
   // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The service shares live session state with its owner.
   public constructor(options: Options) {
@@ -190,20 +194,30 @@ class ChatHistory extends TurnHistory {
     }
   }
 
-  public async branchChat({ threadId, beforeTurnId }: Params<"branchChat">): Promise<{ threadId: string }> {
+  public async branchChat({ threadId, beforeTurnId, edit = false }: Params<"branchChat">): ReturnType<AppBridge["branchChat"]> {
     await this.checkEditable(threadId, "Start a new chat to make another Ashtray draft.");
     const [previous, settings] = await Promise.all([
-      this.previousTurn(threadId, beforeTurnId), this.branchSettings(threadId),
+      this.previousTurn(threadId, beforeTurnId), this.branchSettings(threadId, edit),
     ]);
-    if (!previous) {
-      const fresh = await this.startEmpty(settings);
-      return { threadId: fresh.chat.id };
+    const fork = previous && { lastTurnId: previous.id, threadId };
+    const { chat } = await this.createChat(settings, fork);
+    if (edit) { return this.saveEditBranch(chat, settings); }
+    this.awaitingFirstTurn.add(chat.id);
+    return { threadId: chat.id };
+  }
+
+  private async saveEditBranch(
+    { id, model, reasoningEffort, speed }: DeepReadonly<CreatedChat["chat"]>,
+    source: Partial<ChatStartingSettings>,
+  ): ReturnType<AppBridge["branchChat"]> {
+    const settings = { effort: source.effort ?? reasoningEffort, model: source.model ?? model, speed: source.speed ?? speed };
+    try {
+      await this.options.settings.chatStartingSettings?.write(id, settings);
+    } catch (error) {
+      await this.deleteChat(id);
+      throw error;
     }
-    const { thread, serviceTier } = await this.projectThreads.create({
-      ...settings, cwd: settings.folder?.path ?? this.options.settings.cwd, fork: { lastTurnId: previous.id, threadId },
-    });
-    await this.rememberSpeed(thread.id, speedFromTier(serviceTier));
-    return { threadId: thread.id };
+    return { settings, threadId: id };
   }
 
   public async revertChat({ threadId, beforeTurnId }: Params<"revertChat">): Promise<void> {
@@ -239,9 +253,11 @@ class ChatHistory extends TurnHistory {
       this.options.settings.ashtray?.remove?.(threadId),
       this.options.settings.chatPermissions?.remove(threadId),
       this.options.settings.chatSpeeds?.remove(threadId),
+      this.options.settings.chatStartingSettings?.remove(threadId),
       this.options.settings.draftDiscussions?.remove(threadId),
       this.options.settings.managedCi?.remove(threadId),
     ]);
+    this.awaitingFirstTurn.delete(threadId);
     this.options.conversation.fresh.delete(threadId);
     this.projectThreads.forget(threadId);
     this.options.ashtrayApprovals.forget(threadId);
@@ -285,6 +301,15 @@ class ChatHistory extends TurnHistory {
     return { ...chat, ...(permissions && { permissions }) };
   }
 
+  public async rememberStartingSettings(threadId: string, settings: ChatStartingSettings): Promise<void> {
+    this.awaitingFirstTurn.delete(threadId);
+    try {
+      await this.options.settings.chatStartingSettings?.write(threadId, settings);
+    } catch {
+      this.options.conversation.update({ error: "Principia could not save the chat’s starting settings." });
+    }
+  }
+
   public async rememberSpeed(threadId: string, speed: ModelSpeed): Promise<void> {
     const { conversation } = this.options;
     this.updateLiveSpeed(threadId, speed);
@@ -308,38 +333,44 @@ class ChatHistory extends TurnHistory {
     }
   }
 
-  private async branchSettings(threadId: string): Promise<{
-    folder?: ProjectFolder; instructions: ProjectInstructions | null; model?: string; speed?: ModelSpeed;
-  }> {
-    const [{ thread }, speed] = await Promise.all([
-      this.options.transport.request("thread/read", { threadId }), this.options.settings.chatSpeeds?.read(threadId),
-    ]);
+  private async branchSettings(threadId: string, edit: boolean): Promise<NewChatOptions> {
+    const { thread } = await this.options.transport.request("thread/read", { threadId });
     let folder = optional<ProjectFolder>();
     if (hasText(thread.projectId)) { folder = await this.options.projects.requireFolder(thread.projectId); }
-    return {
-      folder, instructions: await this.projectThreads.instructions(folder?.id), speed,
-      ...(speed && speed !== "normal" && { model: optional(thread.model) }),
-    };
+    const [instructions, modelSettings] = await Promise.all([
+      this.projectThreads.instructions(folder?.id), this.branchModelSettings(thread, edit),
+    ]);
+    return { ...modelSettings, folder, instructions };
   }
 
-  public async startEmpty({
-    model,
-    speed,
-    type,
-    folder,
-    instructions,
-    developerInstructions,
-  }: DeepReadonly<{
-    model?: string; speed?: ModelSpeed; type?: ChatType; folder?: ProjectFolder; instructions: ProjectInstructions | null; developerInstructions?: string;
-  }>): Promise<FreshChat> {
-    const { thread, cwd, serviceTier } = await this.projectThreads.create({
-      cwd: folder?.path ?? this.options.settings.cwd,
-      developerInstructions, folder, instructions, model, speed,
+  private async branchModelSettings(
+    { id, model, reasoningEffort }: Readonly<Pick<Thread, "id" | "model" | "reasoningEffort">>, edit: boolean,
+  ): Promise<Partial<ChatStartingSettings>> {
+    const { chatSpeeds, chatStartingSettings } = this.options.settings;
+    if (edit) {
+      const initial = await chatStartingSettings?.read(id);
+      if (initial) { return initial; }
+      return { effort: reasoningEffort, model: optional(model), speed: await chatSpeeds?.read(id) };
+    }
+    const speed = await chatSpeeds?.read(id);
+    return { speed, ...(speed && speed !== "normal" && { model: optional(model) }) };
+  }
+
+  public async startEmpty(settings: NewChatOptions): Promise<FreshChat> {
+    return this.createChat(settings);
+  }
+
+  private async createChat(
+    { folder, type, ...settings }: NewChatOptions, fork?: Readonly<{ threadId: string; lastTurnId: string }>,
+  ): Promise<CreatedChat> {
+    const { thread, cwd, model, reasoningEffort, serviceTier } = await this.projectThreads.create({
+      ...settings, cwd: folder?.path ?? this.options.settings.cwd, folder, fork,
     });
-    const fresh = { chat: { ...summarize(thread, type), speed: speedFromTier(serviceTier) }, cwd };
-    this.options.conversation.fresh.set(thread.id, fresh);
-    await this.rememberSpeed(thread.id, fresh.chat.speed);
-    return fresh;
+    const chat = { ...summarize(thread, type), model, reasoningEffort, speed: speedFromTier(serviceTier) };
+    const current = { chat, cwd };
+    if (!fork) { this.options.conversation.fresh.set(thread.id, current); }
+    await this.rememberSpeed(thread.id, chat.speed);
+    return current;
   }
 
   public async resumeIdle(threadId: string, cwd: string | undefined, {

@@ -1,22 +1,23 @@
+import type { ChatStartingSettings, ModelOption, ModelSpeed } from "#src/shared/rpc";
 import {
   ashtrayDeveloperInstructions, ashtrayImplementationInstructions, ashtrayManagedImplementationInstructions, ashtrayObservationInstructions,
   discussionInstructions, forkDiscussion,
 } from "./ashtray";
 import { instructionMode, projectTurnInstructions } from "./project-instructions";
+import { nullable, optional } from "./protocol-fields";
 import type { CollaborationMode } from "./generated/CollaborationMode";
 import type { Context } from "./submission-context";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { FreshChat } from "./service-types";
-import type { ModelSpeed } from "#src/shared/rpc";
 import type { Options } from "./turn-options";
 import { hasText } from "#src/shared/text";
-import { optional } from "./protocol-fields";
 import { verifyAssignment } from "./submission-context";
 
-type ThreadOptions = Pick<Options, "conversation" | "history" | "transport">;
+type ThreadOptions = Pick<Options, "conversation" | "history" | "listModels" | "transport">;
 interface PreparedThread {
   readonly threadId: string;
   readonly speed: ModelSpeed;
+  readonly startingSettings?: ChatStartingSettings;
   readonly collaborationMode?: CollaborationMode;
 }
 
@@ -64,20 +65,39 @@ const collaborationMode = (
   return optional();
 };
 
+const defaultEffort = async (listModels: ThreadOptions["listModels"], model: string): Promise<string | undefined> => {
+  const catalog = await listModels().catch(() => []);
+  return catalog.find((entry: DeepReadonly<ModelOption>) => entry.model === model)?.defaultReasoningEffort;
+};
+
+const preparedSettings = async (
+  { chat }: DeepReadonly<FreshChat>,
+  { input }: DeepReadonly<Context>,
+  { history: { awaitingFirstTurn }, listModels }: DeepReadonly<Pick<ThreadOptions, "history" | "listModels">>,
+): Promise<PreparedThread> => {
+  const speed = input.speed ?? chat.speed ?? "normal";
+  const prepared = { speed, threadId: chat.id };
+  let { model } = chat;
+  if (hasText(input.threadId)) { model = input.model ?? model; }
+  if (!awaitingFirstTurn.has(chat.id) || !hasText(model)) { return prepared; }
+  const effort = input.effort ?? chat.reasoningEffort ?? await defaultEffort(listModels, model);
+  return { ...prepared, startingSettings: { effort: nullable(effort), model, speed } };
+};
+
 const startThread = async (
   // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Preparing a thread records live conversation state.
   { conversation, history, transport }: Readonly<ThreadOptions>,
   context: DeepReadonly<Context>,
-): Promise<PreparedThread> => {
+): Promise<FreshChat> => {
   const { attempt, discussion, folder, instructions, input: { model, speed } } = context;
   if (discussion?.fork) {
     const fresh = await forkDiscussion(transport, { folder, fork: discussion.fork, instructions, model, speed, type: discussion.type });
     history.projectThreads.remember(fresh.chat.id, instructions);
     conversation.fresh.set(fresh.chat.id, fresh);
     await history.rememberSpeed(fresh.chat.id, fresh.chat.speed ?? "normal");
-    return { collaborationMode: collaborationMode(context, fresh), speed: speed ?? fresh.chat.speed ?? "normal", threadId: fresh.chat.id };
+    return fresh;
   }
-  const fresh = await history.startEmpty({
+  return history.startEmpty({
     developerInstructions: structuredInstructions(context),
     folder,
     instructions,
@@ -85,18 +105,15 @@ const startThread = async (
     speed,
     type: attempt?.type ?? (attempt && "ashtray"),
   });
-  return { speed: speed ?? fresh.chat.speed ?? "normal", threadId: fresh.chat.id };
 };
 
-const prepareThread = async (
+const resumeThread = async (
   // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Preparing a thread records live conversation state.
   options: Readonly<ThreadOptions>,
   context: DeepReadonly<Context>,
-): Promise<PreparedThread> => {
-  const { input: { threadId }, folder, instructions, cwd, discussionContinuation } = context;
-  if (!hasText(threadId)) {
-    return startThread(options, context);
-  }
+  threadId: string,
+): Promise<FreshChat> => {
+  const { folder, instructions, cwd, discussionContinuation } = context;
   const fresh = options.conversation.fresh.has(threadId);
   const current = await options.history.resumeIdle(threadId, cwd, {
     developerInstructions: structuredInstructions(context),
@@ -105,8 +122,30 @@ const prepareThread = async (
     linked: Boolean(folder),
   });
   await verifyAssignment({ cwd, folder, fresh }, current);
-  const speed = context.input.speed ?? current.chat.speed ?? "normal";
-  return { collaborationMode: collaborationMode(context, current), speed, threadId };
+  return current;
+};
+
+const prepareThread = async (
+  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Preparing a thread records live conversation state.
+  options: Readonly<ThreadOptions>,
+  context: DeepReadonly<Context>,
+): Promise<PreparedThread> => {
+  const { threadId } = context.input;
+  if (hasText(threadId)) {
+    const current = await resumeThread(options, context, threadId);
+    return {
+      ...await preparedSettings(current, context, options),
+      collaborationMode: collaborationMode(context, current),
+    };
+  }
+  const created = await startThread(options, context);
+  if (!context.attempt && !context.discussion) {
+    options.history.awaitingFirstTurn.add(created.chat.id);
+  }
+  return {
+    ...await preparedSettings(created, context, options),
+    ...(context.discussion?.fork && { collaborationMode: collaborationMode(context, created) }),
+  };
 };
 
 export { prepareThread };

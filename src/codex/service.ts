@@ -279,7 +279,7 @@ class CodexService implements Omit<
     return this.session.deleteChat(params);
   }
 
-  public async branchChat(params: Params<"branchChat">): Promise<{ threadId: string }> {
+  public async branchChat(params: Params<"branchChat">): ReturnType<AppBridge["branchChat"]> {
     return this.session.mutate(params.threadId, async () => this.session.history.branchChat(params));
   }
 

@@ -120,7 +120,7 @@ class CodexSession extends ServiceComponents {
     await this.stopPendingTurns();
     await Promise.all([...this.conversation.drafts.pending.values(), ...this.revisions.pendingSaves()]);
     await this.transport.close();
-    await Promise.all([this.options.chatSpeeds?.flush(), this.options.chatPermissions?.flush()]);
+    await Promise.all([this.options.chatSpeeds?.flush(), this.options.chatPermissions?.flush(), this.options.chatStartingSettings?.flush()]);
   }
 
   private async connectAttempt(): Promise<AppState> {

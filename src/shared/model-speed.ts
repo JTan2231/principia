@@ -1,5 +1,11 @@
 type ModelSpeed = "normal" | "fast" | "ultra";
 
+interface ChatStartingSettings {
+  readonly model: string;
+  readonly effort: string | null;
+  readonly speed: ModelSpeed;
+}
+
 interface ModelOption {
   model: string;
   displayName: string;
@@ -23,4 +29,4 @@ const speedFromTier = (tier: string | null): ModelSpeed => {
   return "normal";
 };
 
-export { type ModelOption, type ModelSpeed, isModelSpeed, speedFromTier, tierFromSpeed };
+export { type ChatStartingSettings, type ModelOption, type ModelSpeed, isModelSpeed, speedFromTier, tierFromSpeed };

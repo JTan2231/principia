@@ -1,4 +1,4 @@
-import { chatPermissions, chatSpeeds } from "./chat-preferences";
+import { chatPermissions, chatSpeeds, chatStartingSettings } from "./chat-preferences";
 import type { AppEvent } from "#src/shared/rpc";
 import { CodexService } from "#src/codex/service";
 import type { DeepReadonly } from "#src/shared/readonly";
@@ -46,6 +46,7 @@ const connectService = async (startup: Startup): Promise<CodexService | undefine
           binary,
           chatPermissions: chatPermissions(startup.dataDirectory),
           chatSpeeds: chatSpeeds(startup.dataDirectory),
+          chatStartingSettings: chatStartingSettings(startup.dataDirectory),
           draftDiscussions: draftDiscussions(startup.dataDirectory),
           images: startup.host.images,
           managedCi: startup.managedCi,

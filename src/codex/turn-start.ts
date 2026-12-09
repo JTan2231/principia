@@ -1,4 +1,4 @@
-import type { ModelSpeed, PermissionMode } from "#src/shared/rpc";
+import type { ChatStartingSettings, ModelSpeed, PermissionMode } from "#src/shared/rpc";
 import type { CollaborationMode } from "./generated/CollaborationMode";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { DiscussionRecord } from "./draft-discussion";
@@ -15,6 +15,7 @@ type OutputSchema = StartParams["outputSchema"];
 interface Dispatch {
   readonly threadId: string;
   readonly speed?: ModelSpeed;
+  readonly startingSettings?: ChatStartingSettings;
   readonly collaborationMode?: DeepReadonly<CollaborationMode>;
   readonly imageInputs?: readonly ImageInput[];
   readonly worktree?: string;

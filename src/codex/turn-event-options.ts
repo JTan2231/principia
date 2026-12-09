@@ -7,6 +7,7 @@ import type { DraftSaves } from "./draft-saves";
 
 interface Options {
   readonly ashtrayApprovals: Readonly<Pick<AshtrayApprovals, "forget">>;
+  readonly rememberStartingSettings: ChatHistory["rememberStartingSettings"];
   readonly rememberSpeed: ChatHistory["rememberSpeed"];
   readonly conversation: ConversationState;
   readonly revisions: Pick<AshtrayRevisions, "notify">;

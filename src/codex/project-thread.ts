@@ -97,15 +97,17 @@ class ProjectThreads {
   }
 
   public async create({
-    cwd, developerInstructions, folder, fork, instructions, model, speed,
+    cwd, developerInstructions, effort, folder, fork, instructions, model, speed,
   }: Readonly<{
     cwd: string; developerInstructions?: string; folder?: Readonly<ProjectFolder>; fork?: Readonly<{ threadId: string; lastTurnId: string }>;
-    instructions: Readonly<ProjectInstructions> | null; model?: string; speed?: ModelSpeed;
+    instructions: Readonly<ProjectInstructions> | null; effort?: string | null; model?: string; speed?: ModelSpeed;
   }>): Promise<Created> {
+    const project = projectInstructionOverrides(Boolean(folder), instructions, developerInstructions);
     const params = {
+      ...project,
+      ...(hasText(effort) && { config: { ...project.config, model_reasoning_effort: effort } }),
       approvalPolicy: "never" as const,
       cwd,
-      ...projectInstructionOverrides(Boolean(folder), instructions, developerInstructions),
       ephemeral: false,
       model,
       sandbox: "read-only" as const,

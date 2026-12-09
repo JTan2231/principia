@@ -106,10 +106,11 @@ class TurnEvents {
       this.handleDelegatedTurn(threadId, turn, turn.status !== "inProgress");
       return;
     }
-    const speed = submission.pendingSpeed;
-    delete submission.pendingSpeed;
+    const settings = submission.pendingSettings;
+    delete submission.pendingSettings;
     await Promise.all([
-      speed && this.options.rememberSpeed(threadId, speed),
+      settings?.startingSettings && this.options.rememberStartingSettings(threadId, settings.startingSettings),
+      settings?.speed && this.options.rememberSpeed(threadId, settings.speed),
       this.handleRootTurn({ generation, submission, threadId }, turn),
     ]);
   }

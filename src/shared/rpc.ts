@@ -1,6 +1,6 @@
 import type { AshtrayConnectionComment, AshtrayDraft, AshtrayObservation, DraftTabStatus } from "./ashtray";
+import type { ChatStartingSettings, ModelOption, ModelSpeed } from "./model-speed";
 import type { JobReportState, ManagedCiAction, ManagedCiOptions, ManagedCiScope, ManagedCiSummary } from "./managed-ci";
-import type { ModelOption, ModelSpeed } from "./model-speed";
 import type { TeleteConfigDocument, TeleteConfigFile, TeleteConfigSaveResult, TeleteDryRun } from "./telete-configuration";
 import type { TeleteDashboardSnapshot, TeleteDashboardUpdate } from "./telete-dashboard";
 import type { DeepReadonly } from "./readonly";
@@ -248,7 +248,7 @@ interface AppRequests {
   renameChat: Request<{ threadId: string; name: string; }, void>;
   previewChatDeletion: Request<{ readonly threadId: string; }, ChatDeletionPreview>;
   deleteChat: Request<{ readonly threadId: string; readonly forkIds: readonly string[]; }, ChatDeletionResult>;
-  branchChat: Request<{ threadId: string; beforeTurnId: string; }, { threadId: string; }>;
+  branchChat: Request<{ threadId: string; beforeTurnId: string; edit?: boolean; }, { threadId: string; settings?: ChatStartingSettings; }>;
   revertChat: Request<{ threadId: string; beforeTurnId: string; }, void>;
 }
 
@@ -295,4 +295,4 @@ export type {
   TurnStatus,
 };
 
-export type { ModelOption, ModelSpeed } from "./model-speed";
+export type { ChatStartingSettings, ModelOption, ModelSpeed } from "./model-speed";
