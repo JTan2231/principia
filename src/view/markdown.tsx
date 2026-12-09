@@ -15,8 +15,8 @@ const markdownComponents: Components = {
   "a": MarkdownLink,
   h2: MarkdownHeading,
   img: MarkdownImage,
-  // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard users scroll overflowing code when the block has focus.
-  pre: ({ children }: ContentProps) => <pre tabIndex={0}>{children}</pre>,
+  // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard users scroll overflowing code when the wrapper has focus.
+  pre: ({ children }: ContentProps) => <div className="markdown-code-block" tabIndex={0}><pre>{children}</pre></div>,
   // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard users scroll overflowing tables when the wrapper has focus.
   table: ({ children }: ContentProps) => <div className="markdown-table" tabIndex={0}><table>{children}</table></div>,
 };
