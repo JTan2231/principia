@@ -6,7 +6,8 @@ import { hasText } from "#src/shared/text";
 import { useFeed } from "./feed";
 
 interface DiscussionControlsProps {
-  readonly source: ChatWorkspace;
+  readonly chatType: ChatWorkspace["conversation"]["chatType"];
+  readonly projectId?: string | null;
   readonly sourceId: string;
   readonly discussion: ChatWorkspace;
 }
@@ -17,13 +18,13 @@ const titleFor = (createdAt: number, chat?: ChatWorkspace["feeds"]["activeChat"]
   return new Date(createdAt).toLocaleString();
 };
 
-const useDiscussions = ({ source, sourceId, discussion }: DiscussionControlsProps): {
+const useDiscussions = ({ sourceId, discussion }: DiscussionControlsProps): {
   readonly saved: readonly DraftDiscussion[];
   readonly selected?: DraftDiscussion;
   readonly error?: string;
   readonly retry: () => void;
 } => {
-  const { bridge, connection, feeds: { deletedChats } } = source;
+  const { bridge, connection, feeds: { deletedChats } } = discussion;
   const { closeChat, selectedId } = discussion.navigation;
   const read = React.useCallback(async () => bridge.listDraftDiscussions({ threadId: sourceId }), [bridge, sourceId]);
   const { busy, error, load, pages } = useFeed({ key: sourceId, read, ready: connection.ready, revision: connection.revision });
@@ -42,18 +43,18 @@ const useDiscussions = ({ source, sourceId, discussion }: DiscussionControlsProp
 };
 
 const DraftDiscussionControls = (props: DiscussionControlsProps): React.ReactNode => {
-  const { source: { conversation, feeds }, discussion } = props;
+  const { chatType, projectId, discussion } = props;
   const { newChat, openChat, selectedId, submission } = discussion.navigation;
   const { error, retry, saved, selected } = useDiscussions(props);
   const recordName = selected?.draftName ?? discussion.feeds.activeChat?.draftDiscussion?.draftName;
-  const discussionText = discussionLabels(conversation.chatType);
+  const discussionText = discussionLabels(chatType);
   const handleSelect = React.useCallback((event: React.ChangeEvent<HTMLSelectElement>) => {
     const id = event.currentTarget.value;
-    if (hasText(id)) { openChat({ id, projectId: feeds.projectId }); }
+    if (hasText(id)) { openChat({ id, projectId }); }
     else { newChat(); }
-  }, [feeds.projectId, newChat, openChat]);
+  }, [newChat, openChat, projectId]);
   const options = saved.map(({ threadId, createdAt }) =>
-    <option key={threadId} value={threadId}>{titleFor(createdAt, feeds.listedChats.get(threadId))}</option>);
+    <option key={threadId} value={threadId}>{titleFor(createdAt, discussion.feeds.listedChats.get(threadId))}</option>);
   const picker = (saved.length > 0 || hasText(selectedId)) && <label>{labels.savedDiscussions}
     <select className="settings-picker" title={labels.savedDiscussions}
       value={selectedId ?? ""} disabled={submission?.pending === true} onChange={handleSelect}>

@@ -47,7 +47,7 @@ const useConnectionRevisions = (isCurrentChat: NavigationEvents["isCurrentChat"]
   const projectsChanged = useCallback(() => { setProjectRevision(nextRevision); }, []);
   return { chatRevision, projectRevision, projectsChanged, refresh, revision };
 };
-const useConnectionEvents = ({ bridge, isCurrentChat, recordLateActivity, setApp, projectsChanged, refresh }: Pick<NavigationEvents, "isCurrentChat" | "recordLateActivity"> & Pick<RevisionState, "refresh" | "projectsChanged"> & { readonly bridge: AppBridge; readonly setApp: WorkspaceConnectionResult["setApp"]; }): void => {
+const useConnectionEvents = ({ bridge, recordLateActivity, setApp, projectsChanged, refresh }: Pick<NavigationEvents, "recordLateActivity"> & Pick<RevisionState, "refresh" | "projectsChanged"> & { readonly bridge: AppBridge; readonly setApp: WorkspaceConnectionResult["setApp"]; }): void => {
   useEffect(() => {
     let active = true;
     let receivedState = false;
@@ -60,8 +60,8 @@ const useConnectionEvents = ({ bridge, isCurrentChat, recordLateActivity, setApp
         projectsChanged();
       } else if (event.type === "historyChanged") {
         refresh(event.threadId);
-      } else if (event.type === "chatActivity" && isCurrentChat(event.threadId)) {
-        recordLateActivity(event.turnId, event.message);
+      } else if (event.type === "chatActivity") {
+        recordLateActivity(event.threadId, event.turnId, event.message);
       }
     });
     const readState = async (): Promise<void> => {
@@ -78,7 +78,7 @@ const useConnectionEvents = ({ bridge, isCurrentChat, recordLateActivity, setApp
       active = false;
       unsubscribe();
     };
-  }, [bridge, isCurrentChat, projectsChanged, recordLateActivity, refresh, setApp]);
+  }, [bridge, projectsChanged, recordLateActivity, refresh, setApp]);
 
 };
 
@@ -92,7 +92,7 @@ const useWorkspaceConnection = (bridge: AppBridge, { isCurrentChat, observeAppSt
   }, [observeAppState]);
   const revisions = useConnectionRevisions(isCurrentChat);
 
-  useConnectionEvents({ bridge, isCurrentChat, recordLateActivity, setApp, ...revisions });
+  useConnectionEvents({ bridge, recordLateActivity, setApp, ...revisions });
   return {
     ...revisions, appState, generations: Object.values(appState.generations), latestApp, online: appState.connection !== "offline", ready: appState.connection === "ready", setApp, signedIn: appState.account === "signedIn", signingIn: appState.account === "signingIn",
   };

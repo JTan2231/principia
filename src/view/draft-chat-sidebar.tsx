@@ -1,11 +1,11 @@
 import { discussionLabels, labels } from "./labels";
-import { AshtrayDraftFooter } from "./ashtray-chat";
+import type { AppBridge } from "#src/shared/rpc";
 import { DraftDiscussionPanel } from "./draft-discussion-panel";
 import React from "react";
+import { SidebarLog } from "./sidebar-log";
 import type { SidebarResize } from "./sidebar-separator";
 import { SidebarSeparator } from "./sidebar-separator";
 import type { TranscriptProps } from "./chat-transcript-types";
-import { TranscriptRegion } from "./transcript-region";
 
 type Panel = "discussion" | "initial" | "log";
 
@@ -24,7 +24,7 @@ const panelLabels = (panel: Panel, chatType: TranscriptProps["workspace"]["conve
 };
 
 const useDraftPanel = (
-  restorePosition: (busy: boolean) => void, busy: boolean, chatType: TranscriptProps["workspace"]["conversation"]["chatType"],
+  source?: TranscriptProps,
 ): {
   readonly panel: Panel;
   readonly panelText: ReturnType<typeof panelLabels>;
@@ -34,41 +34,38 @@ const useDraftPanel = (
   const handleSwitchPanel = React.useCallback(() => {
     if (panel === "discussion") {
       setPanel("log");
-      globalThis.requestAnimationFrame(() => { restorePosition(busy); });
+      globalThis.requestAnimationFrame(() => { source?.workspace.viewport.restorePosition(source.workspace.feeds.chat.busy); });
     } else {
       setPanel("discussion");
     }
-  }, [busy, panel, restorePosition]);
-  return { handleSwitchPanel, panel, panelText: panelLabels(panel, chatType) };
+  }, [panel, source]);
+  return { handleSwitchPanel, panel, panelText: panelLabels(panel, source?.workspace.conversation.chatType ?? "ashtray") };
 };
 
-const DraftChatSidebar = ({ workspace, openConfirmation, sourceId, resize }: TranscriptProps & {
+type SidebarSource = TranscriptProps & { readonly resize: SidebarResize; };
+
+const DraftChatSidebar = ({ bridge, source, sourceId }: {
+  readonly bridge: AppBridge;
+  readonly source?: SidebarSource;
   readonly sourceId: string;
-  readonly resize: SidebarResize;
 }): React.ReactNode => {
-  const { following, jumpToLatest: handleJumpToLatest, restorePosition } = workspace.viewport;
-  const { handleSwitchPanel, panel, panelText } = useDraftPanel(restorePosition, workspace.feeds.chat.busy, workspace.conversation.chatType);
+  const { handleSwitchPanel, panel, panelText } = useDraftPanel(source);
   const labelId = React.useId();
   const paneId = React.useId();
   const pane = React.useRef<HTMLElement>(null);
-  const { dimension, edge } = sidebarDimensions[resize.orientation];
-  const style = React.useMemo(() => ({ [dimension]: resize.size }), [dimension, resize.size]);
-  const discussionOpen = panel === "discussion";
-  const jump = !following && <div className="ashtray-log-actions">
-    <button className="text-button" type="button" onClick={handleJumpToLatest}>{labels.jumpToLatest}</button>
-  </div>;
+  const resize = source?.resize;
+  const { dimension, edge } = sidebarDimensions[resize?.orientation ?? "vertical"];
+  const style = React.useMemo(() => ({ [dimension]: resize?.size }), [dimension, resize?.size]);
+  if (!source && panel === "initial") { return false; }
   return <aside className="ashtray-chat-sidebar" aria-labelledby={labelId} id={paneId} ref={pane} style={style}>
-    <SidebarSeparator edge={edge} label="Resize chat sidebar" pane={pane} paneId={paneId} resize={resize} />
+    {resize && <SidebarSeparator edge={edge} label="Resize chat sidebar" pane={pane} paneId={paneId} resize={resize} />}
     <div className="ashtray-log-heading">
       <h2 id={labelId}>{panelText.title}</h2>
       <button type="button" className="text-button" onClick={handleSwitchPanel}>{panelText.action}</button>
     </div>
-    <div className="ashtray-sidebar-panel" hidden={discussionOpen}>
-      {jump}
-      <TranscriptRegion workspace={workspace} openConfirmation={openConfirmation} labelId={labelId} />
-      {Boolean(workspace.conversation.ashtrayDraft) && <AshtrayDraftFooter workspace={workspace} />}
-    </div>
-    {panel !== "initial" && <DraftDiscussionPanel source={workspace} sourceId={sourceId} labelId={labelId} open={discussionOpen} />}
+    {source && <SidebarLog workspace={source.workspace} openConfirmation={source.openConfirmation} discussionOpen={panel === "discussion"} labelId={labelId} />}
+    {panel !== "initial" && <DraftDiscussionPanel bridge={bridge} sourceId={sourceId} labelId={labelId}
+      chatType={source?.workspace.conversation.chatType ?? "ashtray"} projectId={source?.workspace.feeds.projectId} open={panel === "discussion" && Boolean(source)} />}
   </aside>;
 };
 

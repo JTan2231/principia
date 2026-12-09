@@ -58,13 +58,13 @@ const App = ({ bridge }: { readonly bridge: AppBridge }): React.ReactNode => {
         anyGenerating={workspace.conversation.anyGenerating}
         statusText={statusText}
         accountAction={commands.accountAction}
-        addProjectFolder={commands.addProjectFolder}
         deleteChat={commands.confirmDeleteChat}
         openGuidelines={guidelines.openGuidelines}
-        openProjectInstructions={setInstructionProjectId}
-        openTelete={telete.open}
       />
       <WorkspaceMain
+        addProjectFolder={commands.addProjectFolder}
+        openProjectInstructions={setInstructionProjectId}
+        openTelete={telete.open}
         workspace={workspace}
         openConfirmation={dialog.openConfirmation}
         accountAction={commands.accountAction}

@@ -77,7 +77,7 @@ const conversationLayout = (
 
 const generationStatus = ({
   connection,
-  navigation: { selectedId, submission },
+  navigation: { selectedId, submission, tabs },
   feeds: { live, chat },
   delivery: { sendingThreads, stoppingThreads },
 }: ConversationSources): GenerationStatusResult => {
@@ -93,7 +93,8 @@ const generationStatus = ({
   }
   const unreachableChat = live?.phase === "unknown" && Boolean(hasText(selectedId) && chat.error);
   const active =
-    connection.generations.some((generation) => isGenerating(generation)) || sendingThreads.size > 0 || sendingDraft;
+    connection.generations.some((generation) => isGenerating(generation)) || sendingThreads.size > 0 ||
+    tabs.some(({ view }) => view.kind === "first-send" && view.pending);
   return { active, generating, sendingDraft, stopThreadId, stopping, unreachableChat };
 };
 

@@ -256,11 +256,11 @@ class ChatHistory extends TurnHistory {
     discussion?: DiscussionRecord,
   ): Promise<ChatSummary> {
     if (ashtray?.type === "ashtray-observation") {
-      return { ...chat, permissions: "read-only", type: ashtray.type };
+      return { ...chat, permissions: "read-only", recordName: ashtray.observation?.name, type: ashtray.type };
     }
     if (ashtray) {
       const approved = await this.options.ashtrayApprovals.isApproved(chat.id, ashtray);
-      return { ...chat, ...(ashtray.permissions && { permissions: ashtray.permissions }), approved, type: "ashtray" };
+      return { ...chat, ...(ashtray.permissions && { permissions: ashtray.permissions }), approved, recordName: ashtray.draft?.name, type: "ashtray" };
     }
     const savedDiscussion = discussion ?? await this.options.settings.draftDiscussions?.read(chat.id);
     if (savedDiscussion) {

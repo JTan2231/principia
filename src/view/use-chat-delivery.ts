@@ -1,6 +1,6 @@
 import type { Connection, Navigation, Settings } from "./conversation-sources";
 import { emptyDraft, hasDraftContent, submittedDraft } from "./message-draft";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { AppBridge } from "#src/shared/rpc";
 import type { MessageDraft } from "./message-draft";
 import { generationFor } from "./conversation";
@@ -143,8 +143,8 @@ const sendFromDraft = (
     const clientId = globalThis.crypto.getRandomValues(new Uint32Array(clientIdWordCount)).join("-");
     if (!hasText(threadId) && !startFirstSend(clientId, key)) { return; }
     setActionError("");
+    setResponseError(threadId ?? key);
     if (hasText(threadId)) {
-      setResponseError(threadId);
       setSending(threadId, true);
     }
     setDrafts(previous => {
@@ -161,16 +161,13 @@ const sendFromDraft = (
       const generation = generationFor(latestApp.current, clientId);
       const targetId = generation?.threadId ?? threadId;
 
+      if (!hasText(targetId) && !failFirstSend(clientId, Boolean(generation))) { return; }
       setDrafts(previous => {
         if (hasDraftContent(previous[targetId ?? key] ?? emptyDraft)) { return previous; }
         return { ...previous, [targetId ?? key]: { images, text } };
       });
-      if (hasText(targetId)) {
-        if (!hasText(threadId)) { recoverFirstSend(targetId, { chat: generation?.chat, clientId, params }); }
-        if (!hasText(generation?.error)) { setResponseError(targetId, messageFor(error)); }
-      } else if (failFirstSend(clientId, Boolean(generation)) && !hasText(generation?.error)) {
-        setActionError(messageFor(error));
-      }
+      if (hasText(targetId) && !hasText(threadId)) { recoverFirstSend(targetId, { chat: generation?.chat, clientId, params }); }
+      if (!hasText(generation?.error)) { setResponseError(targetId ?? key, messageFor(error)); }
     }, () => {
       if (hasText(threadId)) { setSending(threadId, false); }
     });
@@ -178,9 +175,25 @@ const sendFromDraft = (
 
   return sendMessage;
 };
+const useReleaseComposerDrafts = (
+  { tabs, isOpenComposer }: Navigation, { clearDraft }: DraftDelivery, { setResponseError }: ReturnType<typeof useErrors>,
+): void => {
+  const previous = useRef(tabs);
+  useEffect(() => {
+    for (const { id, view } of previous.current) {
+      if ((view.kind === "composer" || view.kind === "first-send") && !isOpenComposer(id)) {
+        clearDraft(id);
+        setResponseError(id);
+      }
+    }
+    previous.current = tabs;
+  }, [clearDraft, isOpenComposer, setResponseError, tabs]);
+};
+
 const useChatDelivery = (sources: DeliverySources): ChatDeliveryResult => {
   const errors = useErrors();
   const drafts = useDraftDelivery();
+  useReleaseComposerDrafts(sources.navigation, drafts, errors);
   const stop = useStopResponse(sources.bridge, errors.setResponseError);
   const approvals = useApprovals(sources.bridge, errors.setResponseError, sources.actions.setActionError);
   const sendMessage = sendFromDraft(sources, drafts, errors.setResponseError);

@@ -1,143 +1,136 @@
-import type { AppState, ChatSummary, NewChatDefaults } from "./snapshots";
-import { useCallback, useRef, useState } from "react";
-import { generationFor } from "./conversation";
+import type { ActivityMessage, AppState, ChatSummary, NewChatDefaults } from "./snapshots";
+import type { ComposerView, FirstSend, SelectedChat, WorkspaceTab } from "./workspace-tabs";
+import { findChatTab, findSubmission, finishSubmission, replaceView } from "./workspace-tabs";
+import { generationFor, upsertLateActivity } from "./conversation";
+import type { TabNavigation } from "./use-tab-navigation";
 import { hasText } from "#src/shared/text";
+import { useCallback } from "react";
+import { useTabNavigation } from "./use-tab-navigation";
 
-interface NavigationResult {
-  readonly closeChat: (threadId: string) => void;
+interface Selection {
+  readonly composerOptions?: NewChatDefaults;
   readonly composerProjectId?: string;
   readonly draftKey: string;
-  readonly failFirstSend: (clientId: string, hasGeneration: boolean) => boolean;
-  readonly isCurrentChat: (threadId: string) => boolean;
-  readonly observeAppState: (state: AppState) => void;
-  readonly openChat: (chat: SelectedChat) => void;
-  readonly openComposer: (projectId?: string | null, recoveredOptions?: NewChatDefaults) => void;
   readonly recoveredOptions?: NewChatDefaults;
-  readonly resolveFirstSend: (clientId: string, threadId: string, summary?: ChatSummary) => void;
   readonly selected?: SelectedChat;
-  readonly startFirstSend: (clientId: string, draftKey: string) => boolean;
-  readonly submission?: { readonly kind: "first-send"; readonly composer: ComposerView; readonly clientId: string; readonly pending: boolean; };
-  readonly updateRecoveredOptions: (changes: NewChatDefaults) => void;
-  readonly view: NavigationView;
+  readonly submission?: FirstSend;
 }
 
-interface SelectedChat { readonly id: string; readonly summary?: ChatSummary; readonly projectId?: string | null; }
+interface SubmissionActions {
+  readonly failFirstSend: (clientId: string, hasGeneration: boolean) => boolean;
+  readonly observeAppState: (state: AppState) => void;
+  readonly resolveFirstSend: (clientId: string, threadId: string, summary?: ChatSummary) => void;
+  readonly startFirstSend: (clientId: string, draftKey: string) => boolean;
+}
 
-interface ComposerView { readonly kind: "composer"; readonly projectId?: string; readonly recoveredOptions?: NewChatDefaults; }
-type NavigationView =
-  | ComposerView
-  | { readonly kind: "first-send"; readonly composer: ComposerView; readonly clientId: string; readonly pending: boolean; }
-  | { readonly kind: "chat"; readonly chat: SelectedChat; };
+type Store = Pick<TabNavigation, "current" | "setTabs">;
 
-const recent: ComposerView = { kind: "composer" };
+interface ComposerActions {
+  readonly setComposerOptions: (key: string, options: NewChatDefaults) => void;
+  readonly setComposerProject: (projectId?: string | null, tabId?: string) => void;
+  readonly updateRecoveredOptions: (changes: NewChatDefaults) => void;
+}
 
-const newDraftKey = (projectId?: string | null): string => {
-  if (hasText(projectId)) { return `project:${projectId}`; }
-  return "";
-};
+const useComposerActions = ({ current, setTabs }: Store): ComposerActions => {
+  const updateComposer = useCallback((id: string, changes: Partial<ComposerView>) => {
+    const workspace = current.current;
+    const tab = workspace.tabs.find(item => item.id === id);
+    if (tab?.view.kind === "composer") { setTabs(replaceView(workspace, tab, { ...tab.view, ...changes })); }
+  }, [current, setTabs]);
 
-const submittedComposer = (active: NavigationView): Exclude<NavigationView, { readonly kind: "first-send"; }> => {
-  if (active.kind === "first-send") { return active.composer; }
-  return active;
-};
+  const setComposerProject = useCallback((projectId?: string | null, tabId?: string) => {
+    updateComposer(tabId ?? current.current.active.id, { projectId });
+  }, [current, updateComposer]);
 
-const useViewNavigation = (resetView: () => void): Pick<NavigationResult, "view" | "isCurrentChat" | "openComposer" | "closeChat" | "openChat"> & { readonly current: React.RefObject<NavigationView>; readonly setNavigation: (view: NavigationView) => void; } => {
-  const [view, setView] = useState<NavigationView>(recent);
-  // Bridge events and RPC replies can arrive before React renders the new view.
-  const current = useRef<NavigationView>(recent);
+  const setComposerOptions = useCallback((key: string, options: NewChatDefaults) => {
+    updateComposer(key, { options });
+  }, [updateComposer]);
 
-  const setNavigation = useCallback((next: NavigationView) => {
-    current.current = next;
-    setView(next);
-  }, []);
-
-  const navigate = useCallback((next: NavigationView) => {
-    setNavigation(next);
-    resetView();
-  }, [resetView, setNavigation]);
-
-  const openComposer = useCallback((projectId?: string | null, recoveredOptions?: NewChatDefaults) => {
-    const next: ComposerView = { kind: "composer", recoveredOptions };
-    if (hasText(projectId)) { navigate({ ...next, projectId }); return; }
-    navigate(next);
-  }, [navigate]);
-
-  const isCurrentChat = useCallback((threadId: string) => {
-    const active = current.current;
-    return active.kind === "chat" && active.chat.id === threadId;
-  }, []);
-
-  const openChat = useCallback((chat: SelectedChat) => {
-    navigate({ chat, kind: "chat" });
-  }, [navigate]);
-
-  const closeChat = useCallback((threadId: string) => {
-    if (isCurrentChat(threadId)) { navigate(recent); }
-  }, [isCurrentChat, navigate]);
-
-  return { closeChat, current, isCurrentChat, openChat, openComposer, setNavigation, view };
-};
-
-const useSubmission = ({ current, setNavigation }: Pick<ReturnType<typeof useViewNavigation>, "current" | "setNavigation" | "openChat">): Pick<NavigationResult, "updateRecoveredOptions" | "startFirstSend"> => {
   const updateRecoveredOptions = useCallback((changes: NewChatDefaults) => {
-    const active = current.current;
-    const composer = submittedComposer(active);
-    if (composer.kind !== "composer" || !composer.recoveredOptions) { return; }
-    const updated = { ...composer, recoveredOptions: { ...composer.recoveredOptions, ...changes } };
-    if (active.kind === "first-send") { setNavigation({ ...active, composer: updated }); return; }
-    setNavigation(updated);
-  }, [current, setNavigation]);
-
-  const startFirstSend = useCallback((clientId: string, draftKey: string) => {
-    const active = current.current;
-    if (active.kind === "first-send" && active.pending) { return false; }
-    const composer = submittedComposer(active);
-    if (composer.kind !== "composer" || newDraftKey(composer.projectId) !== draftKey) { return false; }
-    setNavigation({ clientId, composer, kind: "first-send", pending: true });
-    return true;
-  }, [current, setNavigation]);
-
-  return { startFirstSend, updateRecoveredOptions };
+    const { active } = current.current;
+    if (active.view.kind === "composer" && active.view.recoveredOptions) {
+      updateComposer(active.id, { recoveredOptions: { ...active.view.recoveredOptions, ...changes } });
+    }
+  }, [current, updateComposer]);
+  return { setComposerOptions, setComposerProject, updateRecoveredOptions };
 };
 
-const useSubmissionResult = ({ openChat, current, setNavigation }: Pick<ReturnType<typeof useViewNavigation>, "current" | "setNavigation" | "openChat">): Pick<NavigationResult, "resolveFirstSend" | "observeAppState" | "failFirstSend"> => {
+const availableComposer = ({ view }: WorkspaceTab): ComposerView | false => {
+  if (view.kind === "composer") { return view; }
+  if (view.kind === "first-send" && !view.pending) { return view.composer; }
+  return false;
+};
+
+const useSubmissionActions = ({ current, setTabs }: Store): SubmissionActions => {
+  const startFirstSend = useCallback((clientId: string, draftKey: string) => {
+    const workspace = current.current;
+    const { active } = workspace;
+    if (active.id !== draftKey) { return false; }
+    const composer = availableComposer(active);
+    if (composer === false) { return false; }
+    setTabs(replaceView(workspace, active, { clientId, composer, kind: "first-send", pending: true }));
+    return true;
+  }, [current, setTabs]);
+
   const resolveFirstSend = useCallback((clientId: string, threadId: string, summary?: ChatSummary) => {
-    const active = current.current;
-    if (active.kind !== "first-send" || active.clientId !== clientId) { return; }
-    openChat({ id: threadId, projectId: active.composer.projectId, summary });
-  }, [current, openChat]);
+    const workspace = current.current;
+    const tab = findSubmission(workspace, clientId);
+    if (tab) { setTabs(finishSubmission(workspace, tab, { id: threadId, projectId: tab.view.composer.projectId, summary })); }
+  }, [current, setTabs]);
 
   const observeAppState = useCallback((state: AppState) => {
-    const active = current.current;
-    if (active.kind !== "first-send") { return; }
-    const generation = generationFor(state, active.clientId);
-    // A failed discussion start can remove the provisional thread before it accepts a turn.
-    if (hasText(generation?.threadId) && (!generation.chat?.draftDiscussion || hasText(generation.turnId))) {
-      resolveFirstSend(active.clientId, generation.threadId, generation.chat);
+    for (const { view } of current.current.tabs) {
+      if (view.kind === "first-send") {
+        const generation = generationFor(state, view.clientId);
+        // A discussion thread is provisional until it accepts a turn.
+        if (hasText(generation?.threadId) && (!generation.chat?.draftDiscussion || hasText(generation.turnId))) {
+          resolveFirstSend(view.clientId, generation.threadId, generation.chat);
+        }
+      }
     }
   }, [current, resolveFirstSend]);
 
   const failFirstSend = useCallback((clientId: string, hasGeneration: boolean) => {
-    const active = current.current;
-    if (active.kind !== "first-send" || active.clientId !== clientId) { return false; }
-    if (hasGeneration) { setNavigation({ ...active, pending: false }); }
-    else { setNavigation(active.composer); }
+    const workspace = current.current;
+    const tab = findSubmission(workspace, clientId);
+    if (!tab) { return false; }
+    if (hasGeneration) { setTabs(replaceView(workspace, tab, { ...tab.view, pending: false })); }
+    else { setTabs(replaceView(workspace, tab, tab.view.composer)); }
     return true;
-  }, [current, setNavigation]);
-
-  return { failFirstSend, observeAppState, resolveFirstSend };
+  }, [current, setTabs]);
+  return { failFirstSend, observeAppState, resolveFirstSend, startFirstSend };
 };
 
-const navigationSelection = (view: NavigationView): Pick<NavigationResult, "selected" | "submission" | "composerProjectId" | "recoveredOptions" | "draftKey"> => {
+const navigationSelection = ({ id, view }: WorkspaceTab): Selection => {
   if (view.kind === "chat") { return { draftKey: view.chat.id, selected: view.chat }; }
-  if (view.kind === "first-send") { return { ...navigationSelection(view.composer), submission: view }; }
-  return { composerProjectId: view.projectId, draftKey: newDraftKey(view.projectId), recoveredOptions: view.recoveredOptions };
-};
-const useNavigation = (resetView: () => void): NavigationResult => {
-  const navigation = useViewNavigation(resetView);
-  const submission = useSubmission(navigation);
-  const result = useSubmissionResult(navigation);
-  return { ...navigation, ...submission, ...result, ...navigationSelection(navigation.view) };
+  if (view.kind === "telete") { return { draftKey: id }; }
+  if (view.kind === "first-send") { return { ...navigationSelection({ id, view: view.composer }), submission: view }; }
+  const selection = { composerOptions: view.options, draftKey: id, recoveredOptions: view.recoveredOptions };
+  if (hasText(view.projectId)) { return { ...selection, composerProjectId: view.projectId }; }
+  return selection;
 };
 
-export { newDraftKey, type SelectedChat, useNavigation };
+interface TabActivity {
+  readonly recordLateActivity: (threadId: string, turnId: string, message: ActivityMessage) => void;
+}
+
+const useTabActivity = ({ current, setTabs }: Store): TabActivity => {
+  const recordLateActivity = useCallback((threadId: string, turnId: string, message: ActivityMessage) => {
+    const workspace = current.current;
+    const tab = findChatTab(workspace, threadId);
+    if (tab?.view.kind === "chat") {
+      const { chat } = tab.view;
+      const lateActivity = upsertLateActivity(chat.lateActivity ?? new Map(), turnId, message);
+      setTabs(replaceView(workspace, tab, { chat: { ...chat, lateActivity }, kind: "chat" }));
+    }
+  }, [current, setTabs]);
+  return { recordLateActivity };
+};
+
+const useNavigation = (resetView: () => void, discussion: boolean): Omit<TabNavigation, "current" | "setTabs"> & Selection & ComposerActions & SubmissionActions & TabActivity => {
+  const navigation = useTabNavigation(resetView, discussion);
+  return { ...navigation, ...navigationSelection({ id: navigation.activeTabId, view: navigation.view }), ...useComposerActions(navigation), ...useSubmissionActions(navigation), ...useTabActivity(navigation) };
+};
+
+export type { SelectedChat } from "./workspace-tabs";
+export { useNavigation };

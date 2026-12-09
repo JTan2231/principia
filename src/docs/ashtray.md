@@ -24,7 +24,7 @@ observation. Clear the field and select **Save** to remove the guidelines.
 
 ## Create a draft
 
-1. Select the plus button beside the
+1. Select **New tab**. Choose the
    [project folder](conversations.md#project-folders).
 2. Select **Ashtray draft** with the **Chat type** toggle in the chat header.
 3. Describe the proposed changes. Select **Send message**.
@@ -123,7 +123,7 @@ write access.
 
 ### Approval status
 
-The [sidebar approval filter](conversations.md#manage-history) uses the
+The [Chat history approval filter](conversations.md#manage-history) uses the
 approval status of the current saved draft. **Unapproved** includes chats
 where drafting or saving is still in progress. A saved revision starts as
 **Unapproved**.
@@ -167,7 +167,7 @@ Deletion removes their local chat history. Saved proposal files stay in Ashtray.
 
 ## Create an observation
 
-1. Select the plus button beside the
+1. Select **New tab**. Choose the
    [project folder](conversations.md#project-folders).
 2. Select **Ashtray observation** with the **Chat type** toggle in the chat
    header.

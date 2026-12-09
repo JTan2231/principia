@@ -2,7 +2,7 @@
 
 ## Follow work
 
-1. Select **Telete** in the sidebar.
+1. Select **Telete** in the sidebar to open or return to the monitor tab.
 2. Check **Needs attention** for the required action and its job ID.
 3. Check **Running** for each job's repository, phase, and reported stage.
 4. Check **Waiting** for the reason Telete gives for each waiting job.
@@ -16,7 +16,7 @@
    history filters. Use [CI status](../managed-ci/operation.md#read-the-result)
    for job details and [job actions](../managed-ci/operation.md#apply-a-job-action).
 
-Select **Chat** to return to the last chat or composer.
+Select a chat or composer in the [tab list](../conversations.md#use-workspace-tabs) to return to it.
 
 Job and release status labels use the same colors as
 [CI status](../managed-ci/operation.md#read-the-result).

@@ -1,6 +1,7 @@
 import { useCallback, useEffect } from "react";
 import { useWorkspaceNavigation, useWorkspaceViewport } from "./use-workspace-navigation";
 import type { AppBridge } from "#src/shared/rpc";
+import { optionalAttribute } from "./optional-attribute";
 import { useChatDelivery } from "./use-chat-delivery";
 import { useChatFeeds } from "./use-chat-feeds";
 import { useChatSettings } from "./use-chat-settings";
@@ -79,29 +80,49 @@ const useDeletedChats = ({
   return removeDeletedChat;
 };
 
+const useWorkspaceFeeds = (
+  bridge: AppBridge, connection: ChatWorkspaceResult["connection"], navigation: ChatWorkspaceResult["navigation"],
+): ChatWorkspaceResult["feeds"] => {
+  const feeds = useChatFeeds(bridge, connection, navigation);
+  const { rememberChat } = navigation;
+  const loadedChat = feeds.page?.chat;
+  useEffect(() => {
+    if (loadedChat) { rememberChat(loadedChat); }
+  }, [loadedChat, rememberChat]);
+  return feeds;
+};
+
+const useWorkspaceSettings = ({
+  bridge, connection, discussionSourceId, feeds, navigation,
+}: Pick<ChatWorkspaceResult, "bridge" | "connection" | "discussionSourceId" | "feeds" | "navigation">): ChatWorkspaceResult["settings"] =>
+  useChatSettings({
+    account: connection.appState.account,
+    activeChat: feeds.activeChat,
+    ashtrayPermissions: feeds.ashtray?.permissions,
+    ashtrayType: feeds.ashtray?.type,
+    bridge,
+    composerKey: optionalAttribute(navigation.view.kind === "composer", navigation.draftKey),
+    composerOptions: navigation.composerOptions,
+    composerProjectId: navigation.composerProjectId,
+    discussion: Boolean(discussionSourceId),
+    ready: connection.ready,
+    recoveredOptions: navigation.recoveredOptions,
+    selectedId: navigation.selectedId,
+    setComposerOptions: navigation.setComposerOptions,
+    signedIn: connection.signedIn,
+    updateRecoveredOptions: navigation.updateRecoveredOptions,
+  });
+
 const useChatWorkspace = (
   bridge: AppBridge,
   { discussionSourceId, visible = true }: WorkspaceOptions = {},
 ): ChatWorkspaceResult => {
   const actions = useWorkspaceActions(bridge);
   const viewport = useWorkspaceViewport();
-  const navigation = useWorkspaceNavigation(viewport, actions.setActionError);
+  const navigation = useWorkspaceNavigation(viewport, actions.setActionError, Boolean(discussionSourceId));
   const connection = useWorkspaceConnection(bridge, navigation);
-  const feeds = useChatFeeds(bridge, connection, navigation);
-  const settings = useChatSettings({
-    account: connection.appState.account,
-    activeChat: feeds.activeChat,
-    ashtrayPermissions: feeds.ashtray?.permissions,
-    ashtrayType: feeds.ashtray?.type,
-    bridge,
-    composerProjectId: navigation.composerProjectId,
-    discussion: Boolean(discussionSourceId),
-    ready: connection.ready,
-    recoveredOptions: navigation.recoveredOptions,
-    selectedId: navigation.selectedId,
-    signedIn: connection.signedIn,
-    updateRecoveredOptions: navigation.updateRecoveredOptions,
-  });
+  const feeds = useWorkspaceFeeds(bridge, connection, navigation);
+  const settings = useWorkspaceSettings({ bridge, connection, discussionSourceId, feeds, navigation });
   const delivery = useChatDelivery({ actions, bridge, connection, navigation, setOptions: settings.setOptions });
   const conversation = useWorkspaceConversation({
     bridge,

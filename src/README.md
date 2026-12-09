@@ -16,7 +16,7 @@ and output. It uses the bundled Telete executable for managed CI.
 | ChatGPT session credentials | Codex uses macOS Keychain. |
 | Saved proposals and observation matrices | Ashtray stores these files in `~/.ashtray`. |
 
-Open Principia and [sign in](docs/runtime.md#sign-in). Select **New chat**.
+Open Principia and [sign in](docs/runtime.md#sign-in). Select **New tab**.
 Enter a message and select **Send message**. To open Principia from a checkout,
 follow [Run from source](../ci/docs/build.md#run-from-source).
 

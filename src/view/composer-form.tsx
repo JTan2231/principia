@@ -30,12 +30,12 @@ const ComposerForm = ({ workspace, observationDiscussion = false }: {
 }): React.ReactNode => {
   const { conversation, viewport } = workspace;
   const inputId = React.useId();
-  const { canCompose, isAshtray, generating } = conversation;
+  const { canCompose, isAshtray, generating, sendingDraft } = conversation;
   const { draft, attach, remove, supportsImages } = useComposerImages(workspace);
   const incompatible = Boolean(draft.images?.length) && !supportsImages;
   const canSend = hasDraftContent(draft) && draft.staging !== true && !incompatible;
   const { change, keyDown, submit } = useComposerInput(workspace, draft, canSend);
-  const inputDisabled = !canCompose || (isAshtray && generating);
+  const inputDisabled = !canCompose || sendingDraft || (isAshtray && generating);
   const imageEvents = useImageEvents(attach, inputDisabled);
   // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The form accepts dropped files and the attach button provides keyboard access.
   return <form className="composer" onSubmit={submit} onPaste={imageEvents.handlePaste} onDrop={imageEvents.handleDrop} onDragOver={imageEvents.handleDragOver}>

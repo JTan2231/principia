@@ -7,27 +7,28 @@ import { WorkspaceNotices } from "./workspace-notices";
 import { labels } from "./labels";
 import { useChatWorkspace } from "./use-chat-workspace";
 
-const DraftDiscussionPanel = ({ source, sourceId, labelId, open }: {
-  readonly source: ChatWorkspace;
+const DraftDiscussionPanel = ({ bridge, chatType, projectId, sourceId, labelId, open }: {
+  readonly bridge: ChatWorkspace["bridge"];
+  readonly chatType: ChatWorkspace["conversation"]["chatType"];
+  readonly projectId?: string | null;
   readonly sourceId: string;
   readonly labelId: string;
   readonly open: boolean;
 }): React.ReactNode => {
-  const visible = open && source.navigation.surface === "chat";
-  const discussion = useChatWorkspace(source.bridge, { discussionSourceId: sourceId, visible });
+  const discussion = useChatWorkspace(bridge, { discussionSourceId: sourceId, visible: open });
   const { composer, following, jumpToLatest: handleJumpToLatest } = discussion.viewport;
   const { canCompose } = discussion.conversation;
-  const observationDiscussion = source.conversation.chatType === "ashtray-observation";
+  const observationDiscussion = chatType === "ashtray-observation";
   const focused = React.useRef(false);
   React.useEffect(() => {
-    if (visible && canCompose && !focused.current) {
+    if (open && canCompose && !focused.current) {
       focused.current = true;
       composer.current?.focus();
     }
-  }, [canCompose, composer, visible]);
+  }, [canCompose, composer, open]);
   const jump = !following && <button type="button" className="text-button" onClick={handleJumpToLatest}>{labels.jumpToLatest}</button>;
   return <div className="ashtray-sidebar-panel" hidden={!open}>
-    <DraftDiscussionControls source={source} sourceId={sourceId} discussion={discussion} />
+    <DraftDiscussionControls chatType={chatType} projectId={projectId} sourceId={sourceId} discussion={discussion} />
     <WorkspaceNotices workspace={discussion} />
     <TranscriptRegion workspace={discussion} labelId={labelId} />
     <div className="draft-discussion-composer">

@@ -6,7 +6,7 @@ import { hasText } from "#src/shared/text";
 
 const ChatTitle = ({ chat }: { readonly chat?: ChatSummary }): React.ReactNode => {
   const title = displayName(chat);
-  if (hasText(chat?.name?.trim()) || !hasText(chat?.preview.trim())) { return title; }
+  if (hasText(chat?.name?.trim()) || hasText(chat?.recordName) || !hasText(chat?.preview.trim())) { return title; }
   return <MarkdownPreview text={title} />;
 };
 

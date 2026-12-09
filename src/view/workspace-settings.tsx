@@ -23,7 +23,7 @@ const WorkspaceSettings = ({ workspace }: { readonly workspace: ChatWorkspace })
     if (choice) { updateChatSettings({ type: choice.value }); }
   }, [updateChatSettings]);
 
-  const chatProject = hasText(projectId) && <span className="chat-project" title={project?.path}>
+  const chatProject = !isNewChat && hasText(projectId) && <span className="chat-project" title={project?.path}>
     <Icon name="folder" size={15} />
     <span>{project && <span className="visually-hidden">{labels.projectFolder}</span>}{project?.name ?? "Project folder"}</span>
   </span>;

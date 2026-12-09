@@ -4,9 +4,26 @@ A turn starts with a user message and contains the related Codex response
 and activity. Codex stores chat history. Principia uses the term *chat* for
 a Codex thread in the interface.
 
+## Use workspace tabs
+
+A tab shows a chat, an Ashtray record, or the Telete monitor. The sidebar
+lists the open tabs for this window. Enter part of a title in the tab search
+field to find an open page. Select the title to switch to that page.
+
+Select **New tab** to open another composer. Each composer keeps its text,
+attachments, settings, and project while you switch tabs. The first message
+opens the new thread in the same tab.
+
+Select the close button beside a tab title to close the page. A running
+turn continues. Open the saved chat again from [Chat history](#manage-history).
+When you close the active tab, Principia selects the next tab in the list,
+or the preceding tab if you closed the last entry. An empty window opens a
+fresh chat composer.
+
 ## Start a chat
 
-1. Select **New chat** to start a regular chat in the profile workspace.
+1. Select **New tab**. Choose a project above the message input, or keep
+   **Profile workspace** for a chat without a project.
 2. Set **Model**, **Reasoning effort**, and [**Permissions**](#permissions).
 3. Enter a message. Select **Send message**.
 
@@ -57,7 +74,7 @@ progress, the image, or the reason generation failed. See
 [Follow Codex activity](#follow-codex-activity).
 
 Select an image to open a larger view. Principia can display an image file
-up to 20 MiB and 32 million pixels. Open the chat in **History** to see
+up to 20 MiB and 32 million pixels. Open the chat in **Chat history** to see
 its images again. An Ashtray chat shows images in its **Chat log**. If an
 image is unavailable, attach a local copy or ask Codex to create it again.
 
@@ -92,19 +109,17 @@ Principia keeps your selected width for the current app session.
 
 ## Project folders
 
-1. Select **Add folder** under **Projects** in the sidebar. Choose an existing local folder.
-2. Select the plus button beside the folder to start a chat in that project.
+1. Select **New tab**.
+2. Choose a project above the message input. To add a project, select
+   **Add folder** and choose an existing local folder.
 3. Select **Chat**, **Ashtray draft**, or **Ashtray observation** with the
    **Chat type** toggle in the chat header.
 
+You can change the project before you send the first message. The composer
+keeps the message text and attachments.
+
 Follow the Ashtray guide to [create a draft](ashtray.md#create-a-draft) or
 [create an observation](ashtray.md#create-an-observation).
-
-Select a folder name to hide its chats. Select the name again to show them.
-The current chat stays open, and the plus button stays available.
-
-Principia keeps each folder's state for the current app session. All folders
-show their chats when you open the app.
 
 Codex stores the project and uses its folder as the chat's working directory.
 The chat header shows the project folder. A chat keeps that project when you
@@ -117,7 +132,7 @@ Project folders support
 
 ### Set project instructions
 
-1. Select **Project instructions** beside the project in the sidebar.
+1. Select the project in a new tab. Select **Project instructions**.
 2. Enter up to 32 KiB of UTF-8 Markdown in **AGENTS.md**.
 3. Select **Use Principia’s AGENTS.md** to replace automatic checkout
    instructions. Clear the checkbox to use checkout instructions and keep
@@ -159,32 +174,32 @@ or **Decline**. A request can come from a delegated agent or another chat.
 
 ## Manage history
 
-**History** in the sidebar shows recent chats, with newer updates first.
-Codex retains archived chats in the profile.
+1. Select **Chat history** below **New tab**.
+2. Enter text to search chat titles and previews. Select **Regex** to use a
+   regular expression. Correct the expression if the field shows a pattern error.
+3. Choose a project filter. **Any** includes all chats. **Only** shows chats
+   from the project you select. **All** shows chats that belong to a project.
+4. Choose a chat type to narrow the results. For **Ashtray draft**, you can
+   also filter by [approval status](ashtray.md#approval-status).
+5. Select a result to open its tab. Select **Load more chats** to see older
+   matches.
 
-1. Select **All**, **Chat**, **Ashtray draft**, or **Ashtray observation**
-   in the sidebar. **All** shows all three chat types.
-2. Select **All**, **Approved**, or **Unapproved** after you select
-   **Ashtray draft**. Read the [draft approval rules](ashtray.md#approval-status)
-   to see which drafts match each filter.
-3. Open a chat from the list. Select **Load more chats** to see older results.
-
-Each filter starts with **All**. The open chat stays open when you change a
-filter or when its approval changes.
+Text search ignores letter case. Principia applies the search and filters
+together. The project filter starts at **Any**. The chat type and approval
+filters start at **All**. Codex retains archived chats in the profile.
 
 Select **Rename chat** in the header's **Chat actions** menu to change the
 name of the open chat.
 
-1. Select **Delete chat** beside a saved chat in the sidebar. For the open
+1. Select **Delete chat** beside a saved chat in **Chat history**. For the open
    chat, you can also select **Delete chat** in **Chat actions**.
 2. Review the selected chat and its forks in the confirmation. The list
-   includes forks of forks, archived forks, and forks hidden from **History**.
+   includes forks of forks, archived forks, and forks hidden from **Chat history**.
 3. Select **Delete chat and forks** to delete the listed chats. Select
    **Delete chat** when the selected chat has no forks.
 
 Deletion removes each confirmed chat, its messages, and its subagent chats
-from local history. If you delete the open chat, Principia shows the new chat
-composer.
+from local history. Principia closes the tabs for the deleted chats.
 
 Review the new list if the forks change before deletion. If deletion stops
 partway, check which chats Principia deleted and why it stopped. Review the

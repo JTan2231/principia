@@ -187,6 +187,7 @@ const currentActivity = ({ live, generating, chatType, implementing, review, tur
 const displayName = (chat?: ChatSummary): string => {
   const name = chat?.name?.trim();
   if (hasText(name)) { return name; }
+  if (hasText(chat?.recordName)) { return chat.recordName; }
   const preview = chat?.preview.trim();
   if (!hasText(preview)) { return "Untitled chat"; }
   return preview;

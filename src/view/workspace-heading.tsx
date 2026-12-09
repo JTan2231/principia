@@ -3,12 +3,7 @@ import type { HeaderProps } from "./workspace-header-types";
 import { Icon } from "./icon";
 import React from "react";
 import { displayName } from "./conversation";
-
-const newChatTitles = {
-  ashtray: "New Ashtray draft",
-  "ashtray-observation": "New Ashtray observation",
-  chat: "New chat",
-} as const;
+import { newChatTitles } from "./labels";
 
 const WorkspaceHeading = ({ workspace }: Pick<HeaderProps, "workspace">): React.ReactNode => {
   const { navigation: { selected }, conversation: { chatType, isAshtray }, feeds: { activeChat } } = workspace;

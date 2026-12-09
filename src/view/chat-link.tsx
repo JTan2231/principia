@@ -14,13 +14,13 @@ const fullDate = new Intl.DateTimeFormat([], { dateStyle: "medium", timeStyle: "
 const millisecondsPerSecond = 1000;
 
 const ChatLink = ({
-  item,
-  navigation: { selectedId, openChat },
-  attention,
+  item, navigation: { selectedId, openChat, setSidebarOpen }, attention, closeHistory, project,
 }: {
   readonly item: ChatSummary;
   readonly navigation: SidebarProps["navigation"];
   readonly attention: boolean;
+  readonly closeHistory: () => void;
+  readonly project?: string;
 }): React.ReactNode => {
   const date = new Date(item.updatedAt * millisecondsPerSecond);
   const validDate = item.updatedAt > 0 && Number.isFinite(date.getTime());
@@ -29,8 +29,9 @@ const ChatLink = ({
     icon = "matrix";
   }
   const chatLinkTitle = (
-    <span className="chat-link-title">
-      <ChatTitle chat={item} />
+    <span className="history-item-label">
+      <span className="chat-link-title"><ChatTitle chat={item} /></span>
+      <span className="history-item-project">{project ?? item.projectId ?? "Profile workspace"}</span>
     </span>
   );
   const chatCiAttention = attention && (
@@ -40,11 +41,12 @@ const ChatLink = ({
     </span>
   );
   const openLink = React.useCallback(() => {
+    closeHistory();
+    setSidebarOpen(false);
     openChat({ id: item.id, summary: item });
-  }, [item, openChat]);
-  const chatLink = (
-    <button
-      type="button"
+  }, [item, openChat, closeHistory, setSidebarOpen]);
+  return (
+    <button type="button"
       aria-current={optionalAttribute(item.id === selectedId, "true")}
       className="chat-link"
       title={displayName(item)}
@@ -60,7 +62,6 @@ const ChatLink = ({
       )}
     </button>
   );
-  return chatLink;
 };
 
 export { ChatLink };

@@ -45,7 +45,6 @@ const HistoryFilters = ({ feeds }: { readonly feeds: SidebarProps["feeds"] }): R
     </label>)}
   </fieldset>;
   return <div className="history-heading">
-    <h2>{labels.history}</h2>
     {historyFilter}
     {historyFilterContent}
   </div>;

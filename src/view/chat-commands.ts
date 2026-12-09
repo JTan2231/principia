@@ -125,7 +125,11 @@ const chatCommands = (workspace: ChatWorkspace, dialog: ChatConfirmationResult):
   };
   const addProjectFolder = (): void => {
     void workspace.actions.run(async () => {
-      if (await workspace.bridge.addProjectFolder()) { await workspace.feeds.projects.load(); }
+      const folder = await workspace.bridge.addProjectFolder();
+      if (folder) {
+        workspace.navigation.setComposerProject(folder.id, workspace.navigation.activeTabId);
+        await workspace.feeds.projects.load();
+      }
     });
   };
   const confirmDeleteChat = (chat: ChatSummary): void => {

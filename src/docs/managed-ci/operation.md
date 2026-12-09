@@ -33,7 +33,7 @@ Yellow shows work in progress. Skipped and cancelled runs use the default text
 color when they need no action.
 
 **Implementation only** starts the Codex turn without a new managed CI
-attempt. The sidebar filters chats by [draft approval status](../ashtray.md#approval-status).
+attempt. **Chat history** filters chats by [draft approval status](../ashtray.md#approval-status).
 It can show **CI needs attention** for an earlier attempt in the chat.
 
 Use the **Resulting commit** and **Result ref** to find the revision that
@@ -59,7 +59,7 @@ cleanup** appears, read the message for the affected job and worktree.
 
 Each report uses a new saved Codex conversation reserved for job reports.
 Read the report in **CI status**. Its conversation stays outside **Chat log**
-and **History**. The conversation uses the access mode of the original
+and **Chat history**. The conversation uses the access mode of the original
 drafting turn. If Principia cannot establish that mode, **CI status** shows
 that the original drafting access mode is unavailable.
 

@@ -9,14 +9,14 @@ import { optionalAttribute } from "./optional-attribute";
 const WorkspaceNotices = ({ workspace }: { readonly workspace: ChatWorkspace }): React.ReactNode => {
   const { actions, connection, delivery, discussionSourceId, navigation, settings } = workspace;
   const { actionError, setActionError } = actions;
-  const { selectedId } = navigation;
+  const { draftKey } = navigation;
   const handleDismissError = React.useCallback(() => {
     if (hasText(actionError)) { setActionError(""); }
-    else if (hasText(selectedId)) { delivery.setResponseError(selectedId); }
-  }, [actionError, delivery, selectedId, setActionError]);
+    else { delivery.setResponseError(draftKey); }
+  }, [actionError, delivery, draftKey, setActionError]);
 
   const { defaultsError, retryDefaults } = settings;
-  const responseError = delivery.responseErrors.get(selectedId ?? "");
+  const responseError = delivery.responseErrors.get(draftKey);
   const blockingNotice = [
     actionError, responseError, optionalAttribute(!hasText(discussionSourceId), connection.appState.error ?? ""),
   ].find(message => hasText(message));

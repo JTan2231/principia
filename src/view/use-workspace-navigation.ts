@@ -1,7 +1,6 @@
-import type { ActivityMessage, NewChatDefaults } from "./snapshots";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LateActivity } from "./conversation";
-import { upsertLateActivity } from "./conversation";
+import type { NewChatDefaults } from "./snapshots";
 import { useNavigation } from "./use-navigation";
 
 interface WorkspaceViewportResult {
@@ -26,16 +25,18 @@ interface ChatMenuResult {
 
 type WorkspaceSurface = "chat" | "telete";
 
-type WorkspaceNavigationResult = ReturnType<typeof useNavigation> & ReturnType<typeof useWorkspaceSurface> & {
+type WorkspaceNavigationResult = ReturnType<typeof useNavigation> & {
+  readonly openSourceChat: (threadId: string) => void;
+  readonly surface: WorkspaceSurface;
   readonly lateActivity: LateActivity;
   readonly menu: ReturnType<typeof useChatMenu>;
-  readonly newChat: (folderId?: string | null, recovery?: NewChatDefaults) => void;
-  readonly recordLateActivity: (turnId: string, message: ActivityMessage) => void;
+  readonly newChat: (folderId?: string | null, recovery?: NewChatDefaults) => string;
   readonly selectedId: string | undefined;
   readonly setSidebarOpen: React.Dispatch<React.SetStateAction<boolean>>;
   readonly sidebarOpen: boolean;
 };
 
+const emptyActivity: LateActivity = new Map();
 const followThresholdPixels = 72;
 const maximumComposerHeight = 176;
 
@@ -137,57 +138,49 @@ const focusWorkspace = (surface: WorkspaceSurface): void => {
   globalThis.requestAnimationFrame(() => globalThis.document.querySelector<HTMLElement>(`#${surface}-workspace`)?.focus());
 };
 
-const useWorkspaceSurface = (
-  openChat: ReturnType<typeof useNavigation>["openChat"],
-  setSidebarOpen: (open: boolean) => void,
-): {
-  readonly openSourceChat: (threadId: string) => void;
-  readonly showSurface: (surface: WorkspaceSurface) => void;
-  readonly surface: WorkspaceSurface;
-} => {
-  const [surface, setSurface] = useState<WorkspaceSurface>("chat");
-  const showSurface = useCallback((next: WorkspaceSurface) => {
-    setSurface(next);
-    setSidebarOpen(false);
-    focusWorkspace(next);
-  }, [setSidebarOpen]);
+const useWorkspaceSurface = (navigation: ReturnType<typeof useNavigation>, setSidebarOpen: (open: boolean) => void): Pick<WorkspaceNavigationResult, "openSourceChat" | "openTelete" | "surface"> => {
+  const { openChat, openTelete: showTelete } = navigation;
   const openSourceChat = useCallback((threadId: string) => {
     openChat({ id: threadId });
-    setSurface("chat");
     focusWorkspace("chat");
   }, [openChat]);
-  return { openSourceChat, showSurface, surface };
+
+  const openTelete = useCallback(() => {
+    showTelete();
+    setSidebarOpen(false);
+    focusWorkspace("telete");
+  }, [setSidebarOpen, showTelete]);
+  let surface: WorkspaceSurface = "chat";
+  if (navigation.view.kind === "telete") { surface = "telete"; }
+
+  return { openSourceChat, openTelete, surface };
 };
 
 const useWorkspaceNavigation = (
   { composer, resetViewport }: ReturnType<typeof useWorkspaceViewport>,
   setActionError: (error: string) => void,
+  discussion = false,
 ): WorkspaceNavigationResult => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [lateActivity, setLateActivity] = useState<LateActivity>(() => new Map());
   const menu = useChatMenu();
   const { hideMenu } = menu;
   const resetView = useCallback(() => {
     resetViewport();
-    setLateActivity(new Map());
     hideMenu();
     setSidebarOpen(false);
     setActionError("");
   }, [hideMenu, resetViewport, setActionError]);
-  const navigation = useNavigation(resetView);
-
-  const recordLateActivity = useCallback((turnId: string, message: ActivityMessage) => {
-    setLateActivity(previous => upsertLateActivity(previous, turnId, message));
-  }, []);
-
-  const newChat = (folderId?: string | null, recovery?: NewChatDefaults): void => {
-    navigation.openComposer(folderId, recovery);
+  const navigation = useNavigation(resetView, discussion);
+  const { openComposer } = navigation;
+  const newChat = useCallback((folderId?: string | null, recovery?: NewChatDefaults) => {
+    const key = openComposer(folderId, recovery);
     globalThis.requestAnimationFrame(() => composer.current?.focus());
-  };
+    return key;
+  }, [composer, openComposer]);
 
   return {
-    ...navigation, ...useWorkspaceSurface(navigation.openChat, setSidebarOpen),
-    lateActivity, menu, newChat, recordLateActivity, selectedId: navigation.selected?.id, setSidebarOpen, sidebarOpen,
+    ...navigation, ...useWorkspaceSurface(navigation, setSidebarOpen),
+    lateActivity: navigation.selected?.lateActivity ?? emptyActivity, menu, newChat, selectedId: navigation.selected?.id, setSidebarOpen, sidebarOpen,
   };
 };
 

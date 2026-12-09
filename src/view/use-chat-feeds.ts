@@ -1,6 +1,5 @@
 import type { AppState, AshtrayChat, ChatPage, ChatSummary, Generation, ProjectFolder } from "./snapshots";
 import type { DraftApproval, HistoryPage, HistoryType } from "./chat-groups";
-import { groupProjectChats, withPendingChats } from "./chat-groups";
 import { useCallback, useState } from "react";
 import type { AppBridge } from "#src/shared/rpc";
 import { generationFor } from "./conversation";
@@ -8,10 +7,11 @@ import { hasText } from "#src/shared/text";
 import { useFeed } from "./feed";
 import type { useWorkspaceConnection } from "./use-workspace-connection";
 import type { useWorkspaceNavigation } from "./use-workspace-navigation";
+import { withPendingChats } from "./chat-groups";
 
 type Connection = Pick<ReturnType<typeof useWorkspaceConnection>, "appState" | "generations" | "ready" | "revision" | "projectRevision" | "chatRevision">;
 type Navigation = Pick<ReturnType<typeof useWorkspaceNavigation>, "selected" | "selectedId" | "composerProjectId" | "submission">;
-type ChatFeedsResult = ReturnType<typeof groupProjectChats> & ReturnType<typeof usePages> & ReturnType<typeof useGroups> & {
+type ChatFeedsResult = ReturnType<typeof usePages> & ReturnType<typeof useGroups> & {
   readonly activeChat?: ChatSummary;
   readonly ashtray?: AshtrayChat;
   readonly chatCursor?: string | null;
@@ -43,10 +43,9 @@ const usePages = (bridge: AppBridge, connection: Connection, selectedId?: string
   return { chat, history, projects };
 };
 
-type Groups = ReturnType<typeof groupProjectChats> & ReturnType<typeof withPendingChats> & {
+type Groups = ReturnType<typeof withPendingChats> & {
   readonly folders: readonly ProjectFolder[];
   readonly foldersById: ReadonlyMap<string, ProjectFolder>;
-  readonly hasVisibleChats: boolean;
   readonly historyType: HistoryType;
   readonly draftApproval: DraftApproval;
   readonly deletedChats: ReadonlySet<string>;
@@ -68,9 +67,7 @@ const useGroups = (pages: ReturnType<typeof usePages>, generations: readonly Gen
   const { chats, listedChats } = withPendingChats(pages.history.pages, generations, deletedChats);
   const folders = pages.projects.pages.at(0) ?? [];
   const foldersById = new Map(folders.map(folder => [folder.id, folder]));
-  const grouping = groupProjectChats(chats, foldersById, { draftApproval, historyType });
-  const hasVisibleChats = grouping.projectChats.size > 0 || grouping.otherChats.length > 0;
-  return { ...grouping, chats, deletedChats, draftApproval, folders, foldersById, hasVisibleChats, historyType, listedChats, removeFromHistory, setDraftApproval, setHistoryType };
+  return { chats, deletedChats, draftApproval, folders, foldersById, historyType, listedChats, removeFromHistory, setDraftApproval, setHistoryType };
 };
 
 const liveGeneration = (navigation: Navigation, generations: readonly Generation[], state: AppState): Generation | undefined => {

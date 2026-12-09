@@ -10,7 +10,7 @@ object. Otherwise, it offers **Check**.
 
 ## Edit a Telete configuration
 
-1. Open **Telete configuration** for the project in the sidebar.
+1. Select the [project in a new tab](../conversations.md#project-folders). Open **Telete configuration**.
 2. Select a configuration file. Use the workflow labels to identify which
    scopes use that file. For an unconfigured Git project, select `telete.json`
    to create it.

@@ -14,6 +14,7 @@ const labels = {
   cancel: "Cancel",
   changesBySystem: "Changes by system pair in ",
   chat: "Chat",
+  chatHistory: "Chat history",
   chatLog: "Chat log",
   chatName: "Chat name",
   chatType: "Chat type",
@@ -74,19 +75,24 @@ const labels = {
   moveDraftToANewChat: "Move draft to a new chat",
   newChat: "New chat",
   newDiscussion: "New discussion",
+  newTab: "New tab",
   noChanges: "No changes",
   noCiRecord: "No managed CI record.",
   noConnections: "No connections",
+  noMatchingChats: "No matching chats",
+  noMatchingTabs: "No matching tabs",
   noSystemsInThisDraft: "No systems in this draft.",
   noSystemsInThisObservation: "No systems in this observation.",
   observationDiscussion: "Observation discussion",
   preparingImages: "Preparing images…",
   principia: "Principia",
+  project: "Project",
   projectFolder: "Project folder ",
   projectInstructions: "Project instructions",
   projects: "Projects",
   references: "References",
   regenerateJobReport: "Regenerate report",
+  regex: "Regex",
   releaseCommit: "Release commit",
   renameChat: "Rename chat",
   repairCommitSha: "Repair commit SHA",
@@ -108,6 +114,7 @@ const labels = {
   savedToAshtray: "Saved to Ashtray",
   selectApprovalAccess: "Select Ask for Approval or Full Access to implement this draft.",
   selectImageModel: "Select a model that supports image input.",
+  selectProject: "Select a project",
   separator: " · ",
   sharedRelease: "Shared release",
   showReferences: "Show references",
@@ -116,6 +123,7 @@ const labels = {
   stopRevision: "Stop revision",
   submittedCommit: "Submitted commit",
   systems: "Systems",
+  telete: "Telete",
   teleteWorkflow: "Telete workflow",
   timeline: "Timeline",
   timelineUnavailable: "Timeline records are unavailable.",
@@ -126,6 +134,12 @@ const labels = {
   workingDirectory: "Working directory ",
   worktreeCleanup: "Worktree cleanup",
   you: "You",
+} as const;
+
+const newChatTitles = {
+  ashtray: "New Ashtray draft",
+  "ashtray-observation": "New Ashtray observation",
+  chat: labels.newChat,
 } as const;
 
 interface DiscussionLabels {
@@ -141,4 +155,4 @@ const discussionLabels = (type: ChatType): DiscussionLabels => {
   return { action: labels.discussDraft, record: labels.draftRevision, title: labels.draftDiscussion };
 };
 
-export { discussionLabels, labels };
+export { discussionLabels, labels, newChatTitles };
