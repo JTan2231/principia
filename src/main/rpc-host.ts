@@ -10,7 +10,7 @@ import type { newChatDefaults } from "./new-chat-defaults";
 import type { projectInstructions } from "./project-instructions";
 
 interface RpcHost {
-  readonly activity: Readonly<Pick<TeleteDashboard, "open" | "unsubscribe" | "seedsChanged" | "dismissAttention">>;
+  readonly activity: Readonly<Pick<TeleteDashboard, "open" | "unsubscribe" | "seedsChanged">>;
   readonly images: Readonly<ChatImages>;
   readonly editor: Readonly<Pick<TeleteEditor, "requests">>;
   readonly codex: () => CodexService;

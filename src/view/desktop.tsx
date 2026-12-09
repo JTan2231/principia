@@ -31,7 +31,6 @@ const bridge: AppBridge = {
   closeTeleteActivity: request.closeTeleteActivity,
   copyMessageText: request.copyMessageText,
   deleteChat: async (params) => request.deleteChat(params, { maxRequestTime: Infinity }),
-  dismissTeleteAttention: request.dismissTeleteAttention,
   getAshtrayGuidelines: request.getAshtrayGuidelines,
   getManagedCiOptions: request.getManagedCiOptions,
   getNewChatDefaults: request.getNewChatDefaults,

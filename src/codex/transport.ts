@@ -1,26 +1,25 @@
 import { RpcRequests, isObject } from "./rpc-requests";
-import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawnServer, stopServer, waitForExit } from "./server-process";
+import { ActiveTurns } from "./active-turns";
+import type { ChildOptions } from "./server-process";
 import { CodexConnectionError } from "./connection-error";
 import { CodexFrames } from "./frames";
+import type { CodexJobs } from "#src/shared/active-jobs";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { JsonObject } from "./rpc-requests";
 import type { Methods } from "./rpc-methods";
 import type { RequestId } from "./generated/RequestId";
+import type { TurnOrigin } from "./active-turns";
 import { isDefined } from "#src/shared/optional";
-import { spawn } from "node:child_process";
 
-interface ChildOptions {
-  readonly binary: string;
-  readonly codexHome: string;
-  readonly cwd: string;
-}
 interface RpcError {
   readonly code: number;
   readonly message: string;
 }
 interface Connection {
-  child: ChildProcessWithoutNullStreams;
+  child: ReturnType<typeof spawnServer>;
   frames: CodexFrames;
+  turns: ActiveTurns;
   ready: Promise<void>;
   pending: RpcRequests;
 }
@@ -34,32 +33,6 @@ type IncomingMessage =
       readonly params: unknown;
       readonly respond: (response: { readonly result: unknown } | { readonly error: RpcError }) => void;
     };
-
-const CHILD_SHUTDOWN_MS = 1000;
-
-const childEnvironment = (codexHome: string): Record<string, string> => {
-  const env: Record<string, string> = { CODEX_HOME: codexHome };
-  for (const name of ["HOME", "USER", "LOGNAME", "PATH", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE"]) {
-    const value = Bun.env[name];
-    if (isDefined(value)) {
-      env[name] = value;
-    }
-  }
-  return env;
-};
-
-const waitForExit = async (child: Readonly<Pick<ChildProcessWithoutNullStreams, "once" | "kill">>): Promise<void> => {
-  const { promise, resolve } = Promise.withResolvers<boolean>();
-  const timer = setTimeout(() => {
-    child.kill("SIGKILL");
-    resolve(true);
-  }, CHILD_SHUTDOWN_MS);
-  child.once("close", () => {
-    clearTimeout(timer);
-    resolve(true);
-  });
-  await promise;
-};
 
 const isRequestId = (id: unknown): id is RequestId =>
   typeof id === "string" || (typeof id === "number" && Number.isSafeInteger(id));
@@ -95,21 +68,34 @@ class CodexTransport {
     const connection = this.startChild();
     this.connection = connection;
     this.listen(connection);
+    this.options.onJobsChanged();
     connection.ready = this.initialize(connection);
     return connection.ready;
   }
 
+  public activeJobs(): CodexJobs {
+    const { connection } = this;
+    return { pid: connection?.child.pid, turns: connection?.turns.list() ?? [] };
+  }
+
+  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The pinned turn contract contains recursive JSON schemas.
+  public async startTurn(params: Methods["turn/start"][0], origin: TurnOrigin): Promise<Methods["turn/start"][1]> {
+    const { connection } = this;
+    if (!connection) {
+      throw new CodexConnectionError("Codex is offline.");
+    }
+    await connection.ready;
+    return connection.turns.start(params.threadId, origin, async () => this.sendRequest(connection, "turn/start", params));
+  }
+
   private startChild(): Connection {
-    const child = spawn(this.options.binary, ["app-server", "--listen", "stdio://"], {
-      cwd: this.options.cwd,
-      env: childEnvironment(this.options.codexHome),
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    const child = spawnServer(this.options);
     const connection: Connection = {
       child,
       frames: new CodexFrames(),
       pending: new RpcRequests(),
       ready: Promise.resolve(),
+      turns: new ActiveTurns(this.options.onJobsChanged),
     };
     return connection;
   }
@@ -254,11 +240,11 @@ class CodexTransport {
       this.onMessage({ id, method, params, respond: this.responder(connection, id), type: "request" });
       return true;
     }
-    if (isDefined(id)) {
-      return false;
+    if (!isDefined(id)) {
+      connection.turns.receive(method, params);
+      this.onMessage({ method, params, type: "notification" });
     }
-    this.onMessage({ method, params, type: "notification" });
-    return true;
+    return !isDefined(id);
   }
 
   private responder(connection: Connection, id: RequestId): Extract<IncomingMessage, { type: "request" }>["respond"] {
@@ -276,12 +262,10 @@ class CodexTransport {
       return;
     }
     delete this.connection;
+    this.options.onJobsChanged();
     const error = new CodexConnectionError(message);
     connection.pending.disconnect(error);
-    connection.child.stdin.end();
-    if (terminate && connection.child.exitCode === null && connection.child.signalCode === null) {
-      connection.child.kill("SIGTERM");
-    }
+    stopServer(connection.child, terminate);
     if (!this.closed) {
       this.onDisconnect(error);
     }

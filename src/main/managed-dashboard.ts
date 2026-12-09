@@ -33,8 +33,11 @@ interface SeedLookup {
 }
 
 type SavedConfig = (record: DeepReadonly<Attempt>) => Promise<string>;
-type ActivityOrigins = Map<string, Map<string, string>>;
-type JobLinks = Pick<ReadonlyMap<string, string>, "get">;
+interface ActivityOrigins {
+  readonly receipts: Map<string, Map<string, string | undefined>>;
+  readonly deletedThreads: Set<string>;
+  readonly errors: string[];
+}
 
 const mergeSeeds = (results: readonly DeepReadonly<ActivitySeeds>[]): ActivitySeeds => ({
   candidates: results.flatMap(({ candidates }) => candidates),
@@ -111,28 +114,5 @@ const recordJobIds = ({ status }: DeepReadonly<Attempt>): string[] => {
 const activityRecordKey = (record: DeepReadonly<Attempt>): string =>
   JSON.stringify([record.common, record.prepared === true, ...recordJobIds(record)]);
 
-const activityOrigins = (records: readonly DeepReadonly<Attempt>[]): ActivityOrigins => {
-  const grouped = Map.groupBy(records, ({ common }) => common);
-  return new Map([...grouped].map(([common, attempts]: readonly [string, readonly DeepReadonly<Attempt>[]]) => [
-    common,
-    new Map(attempts.flatMap((record) => recordJobIds(record).map((id) => [id, record.status.threadId] as const))),
-  ]));
-};
-
-const sourceThread = (id: string, origins: Readonly<JobLinks>, retryParents: Readonly<JobLinks>): string | undefined => {
-  const visited = new Set<string>();
-  let candidate: string | undefined = id;
-  while (isDefined(candidate) && !visited.has(candidate)) {
-    const thread = origins.get(candidate);
-    if (isDefined(thread)) {
-      return thread;
-    }
-    visited.add(candidate);
-    candidate = retryParents.get(candidate);
-  }
-  // oxlint-disable-next-line no-undefined -- Telete can report jobs started outside Principia.
-  return undefined;
-};
-
-export { activityOrigins, activityRecordKey, readProjectSeeds, readSavedSeeds, sourceThread };
+export { activityRecordKey, readProjectSeeds, readSavedSeeds, recordJobIds };
 export type { ActivityOrigins, ActivitySeed, ActivitySeedError, ActivitySeeds };

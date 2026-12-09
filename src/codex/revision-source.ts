@@ -162,7 +162,7 @@ class RevisionForks {
     if (hasText(turnInstructions)) {
       mode = { collaborationMode: instructionMode(target.model, source.reasoningEffort ?? target.reasoningEffort, turnInstructions) };
     }
-    const { turn } = await this.options.transport.request("turn/start", {
+    const { turn } = await this.options.transport.startTurn({
       approvalPolicy: "never",
       clientUserMessageId: target.clientId,
       ...mode,
@@ -171,7 +171,7 @@ class RevisionForks {
       sandboxPolicy: { networkAccess: false, type: "readOnly" },
       summary: "auto",
       threadId: target.forkId,
-    });
+    }, { chatId: source.id, label: "Ashtray revision" });
     return turn;
   }
 }

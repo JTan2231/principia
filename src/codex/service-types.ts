@@ -12,6 +12,9 @@ import type { ThreadItem } from "./generated/v2/ThreadItem";
 interface CodexServiceOptions {
   readonly images: Readonly<Pick<ChatImages, "projector" | "inputs" | "readMarkdown">>;
   readonly binary: string;
+  readonly owner: string;
+  readonly teleteBinDir?: string;
+  readonly onJobsChanged: () => void;
   readonly codexHome: string;
   readonly cwd: string;
   readonly openSignInUrl: (url: string) => void;
@@ -62,3 +65,5 @@ export {
 };
 
 export type { ProjectInstructions } from "#src/shared/project-instructions";
+
+export type { CodexJobs } from "#src/shared/active-jobs";

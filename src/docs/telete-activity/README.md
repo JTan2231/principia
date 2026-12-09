@@ -1,13 +1,11 @@
-# Telete Activity
+# Active jobs
 
-Telete Activity shows live and retained CI activity for the macOS account.
-It uses Telete's read-only report and can observe known queues when Codex is
-offline.
+Active jobs shows the work that Principia owns. The desktop process observes
+Codex turns, agent processes, and Telete jobs while the app is open.
 
-Select **Telete** in the sidebar. Open **Waiting** to see what is holding up
-a job. Select **Open chat** on a linked job to see its managed CI details.
+Select **Active jobs** in the sidebar. For example, an approved implementation
+first appears under **Codex App Server**. Its CI job appears when Telete
+accepts the submission.
 
-## Documentation
-
-- [Operate Telete Activity](operation.md)
+- [Use the monitor](operation.md)
 - [Operate managed CI](../managed-ci/operation.md)

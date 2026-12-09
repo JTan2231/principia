@@ -14,7 +14,7 @@ Telete with a reference that identifies the approval. Principia shows
 **CI skipped** for an incomplete implementation, an unchanged starting
 commit, or a skip reason from the preparation hook.
 
-See [Telete Activity](../telete-activity/operation.md) to follow jobs across
+See [Active jobs](../telete-activity/operation.md) to follow jobs across
 repositories.
 
 ## Read the result

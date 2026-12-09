@@ -1,71 +1,53 @@
-# Operate Telete Activity
+# Use Active jobs
 
-## Follow work
+1. Select **Active jobs** in the sidebar.
+2. Check **Codex App Server** for the process ID and the active turn count.
+   An idle server shows zero turns.
+3. Find a Telete job by repository and job ID. Read the stage or wait reason.
+   A job that waits for a committed repair or merge authorization stays active.
+4. Select **Open chat** on a linked entry to open its originating chat. For a
+   managed submission, use [CI status](../managed-ci/operation.md#apply-a-job-action)
+   to act on the job.
 
-1. Select **Telete** in the sidebar to open or return to the monitor tab.
-2. Check **Needs attention** for the required action and its job ID.
-3. Check **Running** for each job's repository, phase, and reported stage.
-4. Check **Waiting** for the reason Telete gives for each waiting job.
-   Check **Shared slot** to see the recorded holder. A previous boot record
-   identifies an earlier holder.
-5. Check **Recent outcomes** for completed jobs that Telete still retains.
-   Telete reports up to 128 outcomes per queue.
-6. Check **Shared releases** for member phases, the failure source, and the
-   job ID to use for the reported action.
-7. Select **Open chat** to open a linked approval, including one hidden by
-   history filters. Use [CI status](../managed-ci/operation.md#read-the-result)
-   for job details and [job actions](../managed-ci/operation.md#apply-a-job-action).
+## Ownership
 
-Select a chat or composer in the [tab list](../conversations.md#use-workspace-tabs) to return to it.
+Principia gives each desktop profile an identifier. The bundled Telete
+executable records that identifier with a submission from Principia or a
+descendant shell. This includes `./ci.sh submit` and `./ci.sh submit --follow`.
+Principia also matches saved managed CI receipts by queue state root and job
+ID. Other submissions can use the same repository and worker.
 
-Job and release status labels use the same colors as
-[CI status](../managed-ci/operation.md#read-the-result).
+Each owned Telete job stays in the monitor until it settles. A detached
+worker can continue after you close Principia or delete a chat. Reopen
+Principia to resume observation.
 
-## Dismiss an action
+## Parents and children
 
-1. Select **Telete** in the sidebar.
-2. Select **Dismiss** on the action in **Needs attention**.
-3. Read the error and select **Dismiss** again if the save fails.
+The server lists active chat, draft, observation, revision, discussion,
+implementation, and job report turns. A delegated turn has its own completion
+event. The monitor keeps the parent label while a child is active.
 
-Principia saves the dismissal in its local profile. It keeps the action
-hidden across refreshes and app restarts. If Telete reports a different
-action for the same job, Principia shows it in **Needs attention**. Telete
-keeps the job and its records.
+A Telete operation can launch an agent through a shell or project script.
+The monitor follows the process ancestry and shows the agent beneath its job.
+For example, the repair hook can run `codex exec --ephemeral`. The Telete job
+and the Codex process are both active during that repair.
 
-## Find older queues
+## Observation limits and recovery
 
-Telete reports queues from its local account catalog and shared scheduler
-while Codex is offline. The view also checks saved managed CI submissions.
-When Codex is online, the view checks project workflows for older queues.
+The monitor receives turn events and samples macOS processes while the
+desktop app runs. A short-lived process can exit between samples. A process
+that detaches before its first observed parent link can have incomplete
+ancestry. Principia recognizes the Codex executable and its agent commands.
+A separate agent process requires process evidence.
 
-1. Add the repository as a [project folder](../conversations.md#project-folders)
-   when an older queue is missing.
-2. Set up a [project workflow](../managed-ci/configuration.md#define-a-workflow)
-   that selects its Telete config, or put `telete.json` at the repository root.
-3. Wait for the view to check the project again.
+The bundled Telete executable records the origin at submission. Older
+submissions can appear when Principia has a saved managed CI receipt.
+An older executable or a shell that removes the ownership environment can
+leave a submission without an origin. A detached worker from an older release
+can still launch that older executable. Let the worker finish and use the
+bundled executable for new submissions.
 
-A later Telete queue mutation also adds a bound queue to the account catalog.
-For direct observation of an older queue, run
-`telete --config FILE activity --json` with its config.
-
-## Read observation status
-
-The view shows each queue as it reports. Returning to the view shows the
-last observations immediately. Principia refreshes while the view is open.
-
-- Read the first-observation message while the initial report is in progress.
-- Read **No activity reported** after a complete observation finds no work
-  that needs attention, is running or waiting, or has a retained outcome.
-- Read the discovery message if some queues may be missing. Restore access
-  to the named config, repository, or volume as applicable.
-- Read the report error if observation stops. Principia tries again while
-  the view is open.
-- Check the last successful observation time and current error for a stale
-  queue. Restore access when the error refers to the repository or queue
-  volume. Check the next observation for recovery.
-
-Open **Observation details** to check observer setup time, the time to the
-first account record, the total report time, and the read duration for each
-queue. The time to the first record includes account discovery. The queue
-read durations measure individual reads after discovery. A queue can report
-an error while other queues continue to report.
+Check observation messages when a source is unavailable. Restore access to
+the named repository, configuration, or queue volume. Principia retries
+observation and updates the last reported status. Select **Reconnect** if
+the Codex connection is offline.

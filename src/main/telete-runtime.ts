@@ -27,9 +27,11 @@ interface CommandOptions {
 
 const teleteEnvironment = (): NodeJS.ProcessEnv => {
   const home = homedir();
+  const cli = Bun.env.PRINCIPIA_TELETE_CLI;
   const path = [Bun.env.PATH, "/opt/homebrew/bin", "/usr/local/bin", nodePath.join(home, ".local/bin"), nodePath.join(home, ".cargo/bin")]
     .filter(Boolean)
     .join(nodePath.delimiter);
+  if (typeof cli === "string" && cli.length > 0) { return { ...Bun.env, PATH: nodePath.dirname(cli) + nodePath.delimiter + path }; }
   return { ...Bun.env, PATH: path };
 };
 

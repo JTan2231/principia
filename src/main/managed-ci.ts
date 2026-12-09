@@ -1,7 +1,8 @@
 /* oxlint-disable eslint/max-lines -- Managed CI owns the lifecycle of the attempt and its saved report. */
 import type { ActivityOrigins, ActivitySeeds } from "./managed-dashboard";
 import type { JobReportState, ManagedCiAction, ManagedCiSummary } from "#src/shared/managed-ci";
-import { activityOrigins, activityRecordKey, readSavedSeeds } from "./managed-dashboard";
+import { activityOrigins, recordDeletedThread, retainOwnership } from "./managed-origins";
+import { activityRecordKey, readSavedSeeds } from "./managed-dashboard";
 import { attemptId, attemptPaths, readAttempts, removeAttempt, saveAttempt } from "./saved-records";
 import { createAttempt, createWorktree } from "./managed-worktree";
 import { message, updateStatus } from "./managed-attempt";
@@ -19,6 +20,7 @@ const step = 1;
 const maxConcurrentJobs = 4;
 
 interface ManagedCiRuntime {
+  readonly owner: string;
   readonly binary: () => Promise<string>;
   readonly reportCodex: () => ReportCodex;
   readonly reportChanged: (report: DeepReadonly<JobReportState>) => void;
@@ -51,6 +53,7 @@ class ManagedCi {
       configPath: (id): string => attemptPaths(this.directory, id).config,
       isActive: (threadId): boolean => !this.closing && !this.removed.has(threadId),
       observerPath: (id): string => attemptPaths(this.directory, id).observer,
+      owner: runtime.owner,
       save: async (record): Promise<void> => this.save(record),
     });
     this.jobReports = new ManagedJobReports({
@@ -93,7 +96,7 @@ class ManagedCi {
 
   public async activityOrigins(): Promise<ActivityOrigins> {
     await this.loaded;
-    return activityOrigins(this.activityRecords());
+    return activityOrigins(this.directory, this.activityRecords(), [...this.removed]);
   }
 
   private activityRecords(): Attempt[] {
@@ -163,6 +166,7 @@ class ManagedCi {
   public async remove(threadId: string): Promise<void> {
     await this.loaded;
     this.removed.add(threadId);
+    await recordDeletedThread(this.directory, threadId);
     this.runtime.activityChanged();
     await Promise.allSettled([this.activitySeedRead]);
     const records = [...this.records.entries()].filter(([, record]: readonly [string, DeepReadonly<Attempt>]) => (
@@ -171,11 +175,16 @@ class ManagedCi {
       await Promise.resolve(this.working.get(id)).catch(() => {
         /* Ignore the previous operation failure. */
       });
+      const record = this.records.get(id);
+      if (record) {
+        await this.retainReceipt(record);
+      }
       await this.jobReports.remove(id);
       await removeAttempt(this.directory, id);
       this.records.delete(id);
       this.activityKeys.delete(id);
     }));
+    this.runtime.activityChanged();
   }
 
   public async action({
@@ -209,7 +218,10 @@ class ManagedCi {
   private async load(): Promise<void> {
     const attempts = await readAttempts(this.directory);
     await Promise.all(attempts.map(async ([id, record]: readonly [string, Attempt]) => {
-      await this.jobReports.load(record.status);
+      await Promise.all([
+        this.jobReports.load(record.status),
+        this.retainReceipt(record),
+      ]);
       if (record.status.phase === "creating") {
         updateStatus(record, { error: "Principia closed while Telete was creating the worktree.", phase: "failed" });
         await this.save(record);
@@ -229,12 +241,23 @@ class ManagedCi {
     }
   }
 
+  private async retainReceipt(record: DeepReadonly<Attempt>): Promise<void> {
+    try {
+      await retainOwnership(this.directory, record);
+    } catch {
+      // Observation reports missing legacy queue identities per submission.
+    }
+  }
+
   private async save(record: Attempt): Promise<void> {
     const { clientId, threadId } = record.status;
     if (this.removed.has(threadId)) {
       return;
     }
     await saveAttempt(this.directory, record);
+    if (activityRecordKey(record) !== this.activityKeys.get(clientId)) {
+      await this.retainReceipt(record);
+    }
     this.records.set(clientId, record);
     if (!this.closing && !this.removed.has(threadId)) {
       this.publish(record.status);

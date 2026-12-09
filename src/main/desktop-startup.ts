@@ -10,6 +10,9 @@ import { prepareProfile } from "./profile";
 import { verifyCodexPackage } from "./pin";
 
 interface Startup {
+  readonly teleteBinDir: () => Promise<string>;
+  readonly owner: string;
+  readonly onJobsChanged: () => void;
   readonly binaryDirectory: string;
   readonly dataDirectory: string;
   readonly host: Pick<RpcHost, "guidelines" | "images" | "instructions" | "isClosing">;
@@ -31,7 +34,10 @@ const startupError = (error: unknown): string => {
 const connectService = async (startup: Startup): Promise<CodexService | undefined> => {
   const binary = await verifyCodexPackage(startup.binaryDirectory);
   if (!startup.host.isClosing()) {
-    const profile = await prepareProfile(startup.dataDirectory);
+    // Telete Activity reports package failures independently of the Codex connection.
+    const [profile, teleteBinDir] = await Promise.all([prepareProfile(startup.dataDirectory), startup.teleteBinDir().catch(() => {
+      // Chat remains available while the private Telete runtime is unavailable.
+    })]);
     if (!startup.host.isClosing()) {
       return new CodexService(
         {
@@ -42,9 +48,12 @@ const connectService = async (startup: Startup): Promise<CodexService | undefine
           draftDiscussions: draftDiscussions(startup.dataDirectory),
           images: startup.host.images,
           managedCi: startup.managedCi,
+          onJobsChanged: startup.onJobsChanged,
           openSignInUrl: startup.openSignInUrl,
+          owner: startup.owner,
           readAshtrayGuidelines: startup.host.guidelines.read,
           readProjectInstructions: startup.host.instructions.read,
+          ...(typeof teleteBinDir === "string" && { teleteBinDir }),
         },
         startup.publish,
       );

@@ -13,7 +13,7 @@ import type {
   PermissionMode,
   ProjectFolder,
 } from "#src/shared/rpc";
-import type { CodexServiceOptions, Params } from "./service-types";
+import type { CodexJobs, CodexServiceOptions, Params } from "./service-types";
 import type { JobReportContent, ManagedCiSummary } from "#src/shared/managed-ci";
 import { CodexSession } from "./service-session";
 import type { DeepReadonly } from "#src/shared/readonly";
@@ -49,7 +49,6 @@ class CodexService implements Omit<
   | "listTeleteConfigs"
   | "openTeleteActivity"
   | "closeTeleteActivity"
-  | "dismissTeleteAttention"
   | "loadTeleteConfig"
   | "saveTeleteConfig"
   | "startTeleteDryRun"
@@ -75,6 +74,10 @@ class CodexService implements Omit<
       // The original invocation can be missing from retained history.
     }
     return optional();
+  }
+
+  public activeJobs(): CodexJobs {
+    return this.session.transport.activeJobs();
   }
 
   public async getState(): Promise<AppState> {
@@ -174,7 +177,7 @@ class CodexService implements Omit<
 
   // oxlint-disable-next-line eslint/max-params -- The main process supplies the report identity, evidence, access, and lifecycle.
   public async generateJobReport(
-    requestId: string,
+    source: Readonly<{ requestId: string; threadId: string }>,
     evidence: string,
     permissions: PermissionMode,
     update: (progress: DeepReadonly<JobReportProgress>) => void,
@@ -184,7 +187,7 @@ class CodexService implements Omit<
       if (this.session.conversation.snapshot.account !== "signedIn") {
         throw new Error("Sign in to Codex to generate a job report.");
       }
-      return this.session.jobReports.generate({ evidence, permissions, requestId, update }, signal);
+      return this.session.jobReports.generate({ chatId: source.threadId, evidence, permissions, requestId: source.requestId, update }, signal);
     });
   }
 

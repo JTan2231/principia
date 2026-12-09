@@ -13,6 +13,22 @@ import { startParams } from "./turn-start";
 
 type DeliveryOptions = Pick<Options, "conversation" | "handleTurn" | "settings" | "transport">;
 
+const turnLabel = (context: DeepReadonly<Context>): string => {
+  if (context.discussion || context.discussionContinuation) {
+    return "Ashtray discussion";
+  }
+  if (context.mode === "implementing") {
+    return "Approved implementation";
+  }
+  if (context.attempt?.type === "ashtray-observation") {
+    return "Ashtray observation";
+  }
+  if (context.mode === "drafting") {
+    return "Ashtray draft";
+  }
+  return "Chat";
+};
+
 const discardDiscussion = async (
   // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Discard removes live and saved discussion state.
   { conversation, settings, transport }: Pick<DeliveryOptions, "conversation" | "settings" | "transport">,
@@ -119,7 +135,9 @@ class TurnDelivery {
     dispatch: Dispatch,
   ): Promise<StartedTurn> {
     try {
-      return await this.options.transport.request("turn/start", startParams(context, dispatch));
+      return await this.options.transport.startTurn(startParams(context, dispatch), {
+        chatId: dispatch.threadId, label: turnLabel(context),
+      });
     } catch (error) {
       const generation = this.options.conversation.getGeneration(context.clientId);
       if (dispatch.discussion && !(error instanceof CodexConnectionError) && !hasText(generation?.turnId)) {

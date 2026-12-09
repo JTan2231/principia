@@ -6,7 +6,7 @@ a Codex thread in the interface.
 
 ## Use workspace tabs
 
-A tab shows a chat, an Ashtray record, or the Telete monitor. The sidebar
+A tab shows a chat, an Ashtray record, or the Active jobs monitor. The sidebar
 lists the open tabs for this window. Enter part of a title in the tab search
 field to find an open page. Select the title to switch to that page.
 

@@ -1,18 +1,20 @@
 // oxlint-disable eslint/max-lines -- Keep subscription, refresh, and cache reconciliation in the activity controller.
-import { ActivityCache, linkedQueue } from "./telete-activity-cache";
+import { ActivityCache, ownedQueue } from "./telete-activity-cache";
 import type { ActivityOrigins, ActivitySeeds } from "./managed-dashboard";
 import type {
-  ActivityQueue, ActivityStatus, ActivityTiming, TeleteAttentionDismissal, TeleteDashboardSnapshot, TeleteDashboardUpdate,
+  ActivityQueue, ActivityStatus, ActivityTiming, TeleteDashboardSnapshot, TeleteDashboardUpdate,
 } from "#src/shared/telete-dashboard";
 import type { ActivityRecord, QueueRead } from "./telete-activity-record";
 import { ActivitySeedCatalog, observeSeedGroups } from "./telete-activity-seeds";
 import { observeActivity, prepareActivityAnchor } from "./telete-activity-command";
-import { ActivityDismissals } from "./telete-attention-dismissals";
 import type { DeepReadonly } from "#src/shared/readonly";
+import type { JobProcessRoot } from "./owned-processes";
+import { OwnedProcesses } from "./owned-processes";
 import type { SeedGroup } from "./telete-activity-seeds";
 import { isDefined } from "#src/shared/optional";
 import { message } from "./managed-attempt";
 
+const processDelay = 1500;
 const refreshDelay = 5000;
 const retryDelay = 10_000;
 const seedRefreshDelay = 60_000;
@@ -24,6 +26,8 @@ type Timer = ReturnType<typeof setTimeout>;
 interface DashboardOptions {
   readonly binary: () => Promise<string>;
   readonly dataDirectory: string;
+  readonly codex: () => TeleteDashboardSnapshot["codex"];
+  readonly owner: string;
   readonly origins: () => Promise<ActivityOrigins>;
   readonly projects: () => Promise<ActivitySeeds>;
   readonly saved: () => Promise<ActivitySeeds>;
@@ -40,6 +44,7 @@ interface AccountReport {
 
 interface ActivitySession {
   readonly controller: AbortController;
+  processTimer?: Timer;
   accountTimer?: Timer;
   seedTimer?: Timer;
   report?: AccountReport;
@@ -55,69 +60,76 @@ class TeleteDashboard {
   private readonly options: DashboardOptions;
   private readonly subscribers = new Set<string>();
   private readonly cache = new ActivityCache();
-  private readonly dismissals: ActivityDismissals;
   private readonly queueErrors = new Set<string>();
   private readonly seeds = new ActivitySeedCatalog();
-  private origins: ActivityOrigins = new Map();
+  private origins: ActivityOrigins = { deletedThreads: new Set(), errors: [], receipts: new Map() };
   private status: DeepReadonly<ActivityStatus> = CLEAR;
   private accountStatus: DeepReadonly<ActivityStatus> = CLEAR;
   private sequence = 0;
   private session?: ActivitySession;
   private prepared?: Promise<readonly [Awaited<ReturnType<typeof prepareActivityAnchor>>, string]>;
   private originsRequest = 0;
+  private originsError?: string;
+  private readonly sampler = new OwnedProcesses();
+  private processes: TeleteDashboardSnapshot["processes"] = { agents: [] };
 
   public constructor(options: DashboardOptions) {
     this.options = options;
-    this.dismissals = new ActivityDismissals(options.dataDirectory);
   }
 
-  public async open(id: string): Promise<TeleteDashboardSnapshot> {
+  public open(id: string): TeleteDashboardSnapshot {
     this.subscribers.add(id);
-    await this.dismissals.load().catch(() => {
-      // Observation remains available. A failed load is reported if a user tries to dismiss a row.
+    return {
+      codex: this.options.codex(),
+      processes: this.processes,
+      queues: [...this.cache.queues.values()].map(queue => this.visibleQueue(queue)),
+      sequence: this.sequence,
+      status: this.status,
+    };
+  }
+
+  public start(): void {
+    if (this.session) { return; }
+    const session: ActivitySession = { controller: new AbortController(), discoveringSeeds: false, readingSeeds: false, seedsDirty: false };
+    this.session = session;
+    void this.account(session);
+    this.seedsChanged();
+    this.linksChanged();
+    void this.observeProcesses(session);
+  }
+
+  public codexChanged(): void {
+    this.emit({ codex: this.options.codex() });
+  }
+
+  private processRoots(): JobProcessRoot[] {
+    return [...this.cache.queues.values()].flatMap(queue => {
+      const { data, stateRoot } = this.visibleQueue(queue);
+      if (!data) { return []; }
+      return [...data.running, ...data.waiting].flatMap(job =>
+        [job.processRoot, job.wakeRoot].filter(root => isDefined(root)).map(root => ({ jobId: job.id, pid: root.pid, started: root.started, stateRoot })));
     });
-    if (this.subscribers.has(id) && !this.session) {
-      const session: ActivitySession = { controller: new AbortController(), discoveringSeeds: false, readingSeeds: false, seedsDirty: false };
-      this.session = session;
-      void this.account(session);
-      this.seedsChanged();
-      this.linksChanged();
-    }
-    return { queues: [...this.cache.queues.values()].map((queue) => this.visibleQueue(queue)), sequence: this.sequence, status: this.status };
   }
 
-  public async dismissAttention(dismissal: DeepReadonly<TeleteAttentionDismissal>): Promise<void> {
-    const { jobId, kind, stateRoot } = dismissal;
-    const matches = (queue: DeepReadonly<ActivityQueue>): boolean => queue.stateRoot === stateRoot &&
-      queue.data?.attention.some((action) => action.jobId === jobId && action.kind === kind) === true;
-    if (!this.dismissals.has(stateRoot, dismissal) && ![...this.cache.queues.values()].some((queue) => matches(queue))) {
-      throw new Error("This Telete action no longer needs attention.");
+  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The active session owns its next observation timer.
+  private async observeProcesses(session: ActivitySession): Promise<void> {
+    const processes = await this.sampler.observe(this.options.codex().pid, this.processRoots());
+    if (!session.controller.signal.aborted) {
+      this.processes = processes;
+      this.emit({ processes });
+      session.processTimer = setTimeout(() => { void this.observeProcesses(session); }, processDelay);
     }
-    await this.dismissals.save(dismissal);
-    if (this.session) {
-      for (const queue of this.cache.queues.values()) {
-        if (matches(queue)) {
-          this.emit({ queue });
-        }
-      }
-    }
-  }
-
-  public async flushDismissals(): Promise<void> {
-    return this.dismissals.flush();
   }
 
   public unsubscribe(id: string): void {
     this.subscribers.delete(id);
-    if (this.subscribers.size === 0) {
-      this.close();
-    }
   }
 
   public close(): void {
     this.subscribers.clear();
     if (this.session) {
       clearTimeout(this.session.accountTimer);
+      clearTimeout(this.session.processTimer);
       clearTimeout(this.session.seedTimer);
       this.session.controller.abort();
       delete this.session;
@@ -134,16 +146,25 @@ class TeleteDashboard {
   }
 
   private async readLinks(signal: Pick<AbortSignal, "aborted">, request: number): Promise<void> {
-    const origins = await this.options.origins().catch(() => this.origins);
-    if (signal.aborted || request !== this.originsRequest) {
-      return;
+    let { origins } = this;
+    let failure = "";
+    try {
+      origins = await this.options.origins();
+    } catch (error) {
+      failure = `Could not read managed job ownership. ${message(error)}`;
     }
-    const old = this.origins;
+    if (!signal.aborted && request === this.originsRequest) {
+      this.originsError = failure;
+      this.applyOrigins(origins);
+      this.publishStatus();
+    }
+  }
+
+  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Store the map returned by the current ownership read.
+  private applyOrigins(origins: ActivityOrigins): void {
     this.origins = origins;
     for (const queue of this.cache.queues.values()) {
-      if (isDefined(queue.commonDir) && (old.has(queue.commonDir) || origins.has(queue.commonDir))) {
-        this.emit({ queue });
-      }
+      this.emit({ queue });
     }
   }
 
@@ -176,29 +197,23 @@ class TeleteDashboard {
       this.seedsChanged();
     } else {
       this.reconcile();
-      session.seedTimer = setTimeout(() => { this.seedsChanged(); }, seedRefreshDelay);
+      session.seedTimer = setTimeout(() => { this.linksChanged(); this.seedsChanged(); }, seedRefreshDelay);
     }
   }
 
   private visibleQueue(queue: DeepReadonly<ActivityQueue>): DeepReadonly<ActivityQueue> {
-    const linked = linkedQueue(queue, this.origins);
-    if (!linked.data) {
-      return linked;
-    }
-    const attention = linked.data.attention.map((action) => ({
-      ...action,
-      dismissed: this.dismissals.has(linked.stateRoot, action),
-    }));
-    return { ...linked, data: { ...linked.data, attention } };
+    return ownedQueue(queue, this.origins, this.options.owner);
   }
 
   private emit(update: DeepReadonly<Omit<TeleteDashboardUpdate, "sequence">>): void {
     this.sequence += sequenceStep;
+    if (this.subscribers.size === 0) { return; }
     this.options.publish({ ...update, queue: update.queue && this.visibleQueue(update.queue), sequence: this.sequence });
   }
 
   private publishStatus(): void {
-    const errors = [...this.accountStatus.errors, ...this.seeds.errors((id) => this.accountHas(id))];
+    const errors = [...this.accountStatus.errors, ...this.origins.errors, ...this.seeds.errors((id) => this.accountHas(id))];
+    if (isDefined(this.originsError) && this.originsError.length > 0) { errors.push(this.originsError); }
     let { phase } = this.accountStatus;
     if (phase === "complete") {
       if (errors.length > 0 || this.queueErrors.size > 0) {
@@ -352,16 +367,28 @@ class TeleteDashboard {
   }
 
   private retire(report: DeepReadonly<Pick<AccountReport, "errors" | "ids" | "queueError">>): void {
-    if (report.errors.length > 0 || report.queueError || !this.seeds.complete || this.session?.current || this.session?.discoveringSeeds === true) {
-      return;
-    }
+    if (this.session?.current || this.session?.discoveringSeeds === true) { return; }
     const removed = [...this.cache.queues.keys()].filter((id) => !report.ids.has(id) && !this.seeds.groups.has(id));
-    if (removed.length > 0) {
+    if (report.errors.length > 0 || report.queueError || !this.seeds.complete) {
+      this.markMissing(removed);
+    } else if (removed.length > 0) {
       for (const id of removed) {
         this.cache.queues.delete(id);
         this.queueErrors.delete(id);
       }
       this.emit({ removed });
+    }
+  }
+
+  private markMissing(ids: readonly string[]): void {
+    for (const id of ids) {
+      const queue = this.cache.queues.get(id);
+      if (queue && !isDefined(queue.error)) {
+        const stale = { ...queue, error: "This queue was missing from an incomplete observation." };
+        this.cache.queues.set(id, stale);
+        this.queueErrors.add(id);
+        this.emit({ queue: stale });
+      }
     }
   }
 

@@ -89,13 +89,26 @@ const reason = (value: unknown): ActivityReason => {
 
 const millisecondsPerSecond = 1000;
 
+const readRoot = (value: unknown): NonNullable<ActivityJob["processRoot"]> => {
+  const fields = object(value);
+  return { operation: string(fields.operation), pid: number(fields.pid), started: string(fields.started) };
+};
+
+const readOrigin = (value: unknown): NonNullable<ActivityJob["origin"]> => {
+  const fields = object(value);
+  return { profile: string(fields.profile), threadId: optionalString(fields.thread_id) };
+};
+
 const job = (fields: Fields): ActivityJob => ({
   id: string(fields.id),
+  origin: optional(fields.principia_origin, readOrigin),
   phase: string(fields.phase),
+  processRoot: optional(fields.process_root, readRoot),
   reason: optional(fields.reason, reason),
   retryOf: optionalString(fields.retry_of),
   stage: optionalString(fields.stage),
   updatedAt: number(fields.updated) * millisecondsPerSecond,
+  wakeRoot: optional(fields.wake_process_root, readRoot),
 });
 
 const releaseFailure = (value: unknown): NonNullable<ActivityRelease["failure"]> => {

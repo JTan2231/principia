@@ -123,7 +123,7 @@ const labels = {
   stopRevision: "Stop revision",
   submittedCommit: "Submitted commit",
   systems: "Systems",
-  telete: "Telete",
+  telete: "Active jobs",
   teleteWorkflow: "Telete workflow",
   timeline: "Timeline",
   timelineUnavailable: "Timeline records are unavailable.",

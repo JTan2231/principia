@@ -22,6 +22,7 @@ import { startParams } from "./turn-start";
 
 interface ReportAttempt {
   readonly requestId: string;
+  readonly chatId: string;
   readonly permissions: PermissionMode;
   readonly update: (progress: DeepReadonly<JobReportProgress>) => void;
   readonly result: PromiseWithResolvers<JobReportContent>;
@@ -39,6 +40,7 @@ type JobReportSignal = Readonly<Pick<AbortSignal, "addEventListener" | "removeEv
 
 interface GenerationRequest {
   readonly requestId: string;
+  readonly chatId: string;
   readonly evidence: string;
   readonly permissions: PermissionMode;
   readonly update: (progress: DeepReadonly<JobReportProgress>) => void;
@@ -73,13 +75,13 @@ const reportError = (attempt: ReportAttempt, error: unknown, interrupt = false):
 };
 
 class JobReports {
-  private readonly transport: Readonly<Pick<CodexTransport, "request">>;
+  private readonly transport: Readonly<Pick<CodexTransport, "request" | "startTurn">>;
   private readonly history: TurnHistory;
   private readonly attempts = new Map<string, ReportAttempt>();
   private readonly reportThreads = new Map<string, ReportAttempt | undefined>();
   private readonly cwd: string;
 
-  public constructor(transport: Readonly<Pick<CodexTransport, "request">>, cwd: string) {
+  public constructor(transport: Readonly<Pick<CodexTransport, "request" | "startTurn">>, cwd: string) {
     this.transport = transport;
     this.history = new TurnHistory(transport);
     this.cwd = cwd;
@@ -108,9 +110,10 @@ class JobReports {
     }
   }
 
-  private createAttempt({ permissions, requestId, update }: GenerationRequest): ReportAttempt {
+  private createAttempt({ chatId, permissions, requestId, update }: GenerationRequest): ReportAttempt {
     const attempt: ReportAttempt = {
       approvals: new Map(),
+      chatId,
       finished: false,
       finishing: false,
       interrupt: false,
@@ -158,12 +161,12 @@ class JobReports {
     if (attempt.finished) {
       return;
     }
-    const { turn } = await this.transport.request("turn/start", {
+    const { turn } = await this.transport.startTurn({
       ...startParams({ clientId: attempt.requestId, cwd: this.cwd, input: { text: evidence }, permissions }, {
         outputSchema: reportSchema, threadId: thread.id,
       }),
       environments: [],
-    });
+    }, { chatId: attempt.chatId, label: "Job report" });
     this.handleTurn(attempt, turn);
   }
 

@@ -26,4 +26,4 @@ follow [Run from source](../ci/docs/build.md#run-from-source).
 - [Chats, projects, and permissions](docs/conversations.md)
 - [Ashtray drafts and observations](docs/ashtray.md)
 - [Managed CI](docs/managed-ci/README.md)
-- [Telete Activity](docs/telete-activity/README.md)
+- [Active jobs](docs/telete-activity/README.md)

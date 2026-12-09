@@ -1,7 +1,7 @@
 import { BrowserView, Utils } from "electrobun/main";
 import type { Reply, RequestHandlers, RpcHost } from "./rpc-host";
 import { chatActions, draftActions, imageActions, sessionActions } from "./chat-rpc";
-import { maxIdentifierLength, maxPathLength, maxSettingLength, text, validateChatDefaults, validateThread } from "./rpc-validation";
+import { maxIdentifierLength, maxSettingLength, text, validateChatDefaults, validateThread } from "./rpc-validation";
 import { ASHTRAY_GUIDELINES_MAX_LENGTH } from "#src/shared/ashtray";
 import type { DesktopRPC } from "#src/shared/rpc";
 import { chatLinkUrl } from "#src/shared/chat-link";
@@ -36,25 +36,12 @@ const validateAction = (action: string, revision?: string): void => {
 
 const activityActions = (
   host: RpcHost,
-): RequestHandlers<"closeTeleteActivity" | "dismissTeleteAttention" | "openTeleteActivity" | "saveTeleteConfig"> => ({
+): RequestHandlers<"closeTeleteActivity" | "openTeleteActivity" | "saveTeleteConfig"> => ({
   closeTeleteActivity: ({ subscriptionId }): void => {
     text(subscriptionId, "subscription ID", maxIdentifierLength);
     host.activity.unsubscribe(subscriptionId);
   },
-  dismissTeleteAttention: async (params): Reply<"dismissTeleteAttention"> => {
-    if (host.isClosing()) {
-      throw new Error("Principia is closing.");
-    }
-    if (!isJsonObject(params)) {
-      throw new Error("Select an action to dismiss.");
-    }
-    const { stateRoot, jobId, kind } = params;
-    text(stateRoot, "queue state path", maxPathLength);
-    text(jobId, "job ID", maxIdentifierLength);
-    text(kind, "action kind", maxIdentifierLength);
-    return host.activity.dismissAttention({ jobId, kind, stateRoot });
-  },
-  openTeleteActivity: async ({ subscriptionId }): Reply<"openTeleteActivity"> => {
+  openTeleteActivity: ({ subscriptionId }): Awaited<Reply<"openTeleteActivity">> => {
     if (host.isClosing()) {
       throw new Error("Principia is closing.");
     }

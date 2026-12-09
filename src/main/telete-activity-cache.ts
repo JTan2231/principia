@@ -1,9 +1,9 @@
-import type { ActivityAction, ActivityJob, ActivityQueue, ActivityRelease } from "#src/shared/telete-dashboard";
+import type { ActivityJob, ActivityQueue } from "#src/shared/telete-dashboard";
+import type { ActivityOrigins } from "./managed-dashboard";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { QueueRead } from "./telete-activity-record";
 import { isDefined } from "#src/shared/optional";
 import nodePath from "node:path";
-import { sourceThread } from "./managed-dashboard";
 
 type CachedQueue = DeepReadonly<ActivityQueue>;
 
@@ -14,60 +14,22 @@ const repositoryName = (stateRoot: string, commonDir?: string): string => {
   return commonDir ?? stateRoot;
 };
 
-type QueueData = NonNullable<CachedQueue["data"]>;
-type OriginsByQueue = Readonly<Pick<ReadonlyMap<string, ReadonlyMap<string, string>>, "get">>;
-
-const retryParents = ({ recentOutcomes, releases, running, waiting }: QueueData): Map<string, string> => {
-  const parents = new Map<string, string>();
-  for (const { id, retryOf, retryId } of releases) {
-    if (isDefined(retryOf)) {
-      parents.set(id, retryOf);
-    }
-    if (isDefined(retryId) && !parents.has(retryId)) {
-      parents.set(retryId, id);
-    }
-  }
-  for (const { id, retryOf } of [...running, ...waiting, ...recentOutcomes]) {
-    if (isDefined(retryOf)) {
-      parents.set(id, retryOf);
-    }
-  }
-  return parents;
-};
-
-const linkRelease = (
-  release: DeepReadonly<ActivityRelease>,
-  linkAction: (action: DeepReadonly<ActivityAction>) => ActivityAction,
-): ActivityRelease => ({ ...release, action: release.action && linkAction(release.action) });
-
-const linkedQueue = (queue: CachedQueue, origins: OriginsByQueue): CachedQueue => {
-  const { commonDir, data } = queue;
-  if (!isDefined(commonDir) || !data) {
-    return queue;
-  }
-  const known = origins.get(commonDir);
-  if (!known) {
-    return queue;
-  }
-  const parents = retryParents(data);
-  const linkJob = (job: DeepReadonly<ActivityJob>): ActivityJob => ({
-    ...job,
-    threadId: sourceThread(job.id, known, parents),
+const ownedQueue = (queue: CachedQueue, origins: DeepReadonly<ActivityOrigins>, owner: string): CachedQueue => {
+  const { data, stateRoot } = queue;
+  if (!data) { return queue; }
+  const receipts = origins.receipts.get(stateRoot);
+  const active = (jobs: readonly DeepReadonly<ActivityJob>[]): ActivityJob[] => jobs.flatMap(job => {
+    if (job.origin && job.origin.profile !== owner) { return []; }
+    if (!job.origin && receipts?.has(job.id) !== true) { return []; }
+    let threadId = job.origin?.threadId;
+    if (receipts?.has(job.id) === true) { threadId = receipts.get(job.id); }
+    if (isDefined(threadId) && origins.deletedThreads.has(threadId)) { return [job]; }
+    return [{ ...job, threadId }];
   });
-  const linkAction = (action: DeepReadonly<ActivityAction>): ActivityAction => ({
-    ...action,
-    threadId: sourceThread(action.jobId, known, parents),
-  });
-  return {
-    ...queue,
-    data: {
-      attention: data.attention.map((action) => linkAction(action)),
-      recentOutcomes: data.recentOutcomes.map((job) => linkJob(job)),
-      releases: data.releases.map((release) => linkRelease(release, linkAction)),
-      running: data.running.map((job) => linkJob(job)),
-      waiting: data.waiting.map((job) => linkJob(job)),
-    },
-  };
+  const running = active(data.running);
+  const waiting = active(data.waiting);
+  const ids = new Set([...running, ...waiting].map(({ id }: DeepReadonly<ActivityJob>) => id));
+  return { ...queue, data: { attention: data.attention.filter(action => ids.has(action.jobId)), recentOutcomes: [], releases: [], running, waiting } };
 };
 
 interface PutResult {
@@ -175,4 +137,4 @@ class ActivityCache {
   }
 }
 
-export { ActivityCache, linkedQueue };
+export { ActivityCache, ownedQueue };

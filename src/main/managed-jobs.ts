@@ -72,6 +72,7 @@ const finishCleanup = async (record: Attempt, job: DeepReadonly<ManagedCiJob>): 
 };
 
 interface JobHost {
+  readonly owner: string;
   readonly configPath: (id: string) => string;
   readonly observerPath: (id: string) => string;
   readonly save: (record: Attempt) => Promise<void>;
@@ -104,7 +105,7 @@ class ManagedJobs {
   public async queue(record: DeepReadonly<Attempt>, observer = false): Promise<TeleteQueue> {
     const binary = await this.host.binary();
     const config = await this.queueConfig(record, observer);
-    return { binary, config, env: record.env };
+    return { binary, config, env: { ...record.env, PRINCIPIA_OWNER_PROFILE: this.host.owner, PRINCIPIA_OWNER_THREAD: record.status.threadId } };
   }
 
   public async reportEvidence(record: DeepReadonly<Attempt>): Promise<TeleteReportEvidence> {

@@ -61,4 +61,4 @@ jq --arg repo "$repo" --arg state "$git_dir/telete-state" \
         args: ["-c", $wake, "principia-wake", $codex, $thread, $primary]
     } end
 ' "$workflow" > "$config"
-telete --config "$config" "$@"
+"${PRINCIPIA_TELETE_CLI:-telete}" --config "$config" "$@"

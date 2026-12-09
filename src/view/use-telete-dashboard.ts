@@ -1,5 +1,5 @@
-import type { TeleteAttentionDismissal, TeleteDashboardSnapshot, TeleteDashboardUpdate } from "#src/shared/telete-dashboard";
-import { useCallback, useEffect, useState } from "react";
+import type { TeleteDashboardSnapshot, TeleteDashboardUpdate } from "#src/shared/telete-dashboard";
+import { useEffect, useState } from "react";
 import type { AppBridge } from "#src/shared/rpc";
 import type { DeepReadonly } from "#src/shared/readonly";
 import { messageFor } from "./feed";
@@ -22,7 +22,7 @@ const mergeUpdate = (snapshot: Snapshot, update: Update): Snapshot => {
     queues = queues.filter(entry => entry.id !== queue?.id && removed?.includes(entry.id) !== true);
     if (queue) { queues = [...queues, queue]; }
   }
-  return { queues, sequence, status: status ?? snapshot.status };
+  return { codex: update.codex ?? snapshot.codex, processes: update.processes ?? snapshot.processes, queues, sequence, status: status ?? snapshot.status };
 };
 
 const closeActivity = async (bridge: AppBridge, subscriptionId: string): Promise<void> => {
@@ -75,20 +75,10 @@ const subscribe = (bridge: AppBridge, onResult: (result: DashboardResult) => voi
   };
 };
 
-const useTeleteDashboard = (bridge: AppBridge): DashboardResult & Pick<AppBridge, "dismissTeleteAttention"> => {
-  const [result, setResult] = useState<DashboardResult>(() => ({ snapshot: snapshots.get(bridge) }));
+const useTeleteDashboard = (bridge: AppBridge): DashboardResult => {
+  const [result, setResult] = useState<DashboardResult>({});
   useEffect(() => subscribe(bridge, setResult), [bridge]);
-  const dismissTeleteAttention = useCallback(async (target: Readonly<TeleteAttentionDismissal>): Promise<void> => {
-    await bridge.dismissTeleteAttention(target);
-    const { jobId, kind, stateRoot } = target;
-    // The view can close its subscription while the dismissal saves.
-    const cached = snapshots.get(bridge);
-    if (cached?.queues.some(queue => queue.stateRoot === stateRoot &&
-      queue.data?.attention.some(action => action.dismissed !== true && action.jobId === jobId && action.kind === kind) === true) === true) {
-      snapshots.delete(bridge);
-    }
-  }, [bridge]);
-  return { ...result, dismissTeleteAttention };
+  return result;
 };
 
 export { useTeleteDashboard };

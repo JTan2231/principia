@@ -34,6 +34,7 @@ const publish = (event: DeepReadonly<AppEvent>): void => {
     const wasConnected = state.connection;
     ({ state } = event);
     if (wasConnected !== state.connection) {
+      connection.activity?.codexChanged();
       connection.activity?.seedsChanged();
     }
   }
@@ -55,8 +56,15 @@ const codex = (): CodexService => {
   return session.service;
 };
 
-const { activity, editor, managedCi } = desktopTelete({
+const { activity, editor, managedCi, owner, teleteBinary } = desktopTelete({
   bundledDirectory: nodePath.resolve(VIEWS_FOLDER, "../telete"),
+  codex: () => {
+    const jobs = session.service?.activeJobs() ?? { turns: [] };
+    if (state.connection === "offline") {
+      return { ...jobs, error: state.error ?? "Codex App Server is offline." };
+    }
+    return jobs;
+  },
   dataDirectory: Utils.paths.userData,
   project: async (id): Promise<string> => codex().managedCiProjectPath(id),
   projects: async (): Promise<ProjectFolder[]> => codex().listProjects(),
@@ -69,12 +77,15 @@ const startup = {
   dataDirectory: Utils.paths.userData,
   host: { guidelines, images, instructions, isClosing: (): boolean => closing },
   managedCi,
+  onJobsChanged: (): void => { activity.codexChanged(); },
   openSignInUrl: (url: string): void => {
     if (!Utils.openExternal(url)) {
       throw new Error("Could not open the default browser.");
     }
   },
+  owner,
   publish,
+  teleteBinDir: async (): Promise<string> => nodePath.dirname(await teleteBinary()),
 };
 
 const reconnectService = async (): Promise<AppState> => {
@@ -170,7 +181,7 @@ Electrobun.events.on("before-quit", (event: ReturnType<typeof Electrobun.events.
       await session.service?.close();
       await reportsClosed;
     } finally {
-      await Promise.allSettled([defaults.flush(), guidelines.flush(), instructions.flush(), images.close(), activity.flushDismissals()]);
+      await Promise.allSettled([defaults.flush(), guidelines.flush(), instructions.flush(), images.close()]);
       canQuit = true;
       Utils.quit();
     }
@@ -178,4 +189,5 @@ Electrobun.events.on("before-quit", (event: ReturnType<typeof Electrobun.events.
 });
 
 managedCi.start();
+activity.start();
 void initService();

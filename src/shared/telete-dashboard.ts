@@ -1,14 +1,9 @@
+import type { CodexJobs, ProcessObservation } from "./active-jobs";
+
 interface ActivityAction {
-  dismissed?: boolean;
   kind: string;
   jobId: string;
   threadId?: string;
-}
-
-interface TeleteAttentionDismissal {
-  stateRoot: string;
-  jobId: string;
-  kind: string;
 }
 
 interface ActivityReason {
@@ -18,7 +13,16 @@ interface ActivityReason {
   stateRoot?: string;
 }
 
+interface OperationRoot {
+  readonly pid: number;
+  readonly started: string;
+  readonly operation: string;
+}
+
 interface ActivityJob {
+  origin?: { profile: string; threadId?: string };
+  processRoot?: OperationRoot;
+  wakeRoot?: OperationRoot;
   id: string;
   phase: string;
   stage?: string;
@@ -78,12 +82,16 @@ interface ActivityStatus {
 }
 
 interface TeleteDashboardSnapshot {
+  codex: CodexJobs;
+  processes: ProcessObservation;
   sequence: number;
   status: ActivityStatus;
   queues: readonly ActivityQueue[];
 }
 
 interface TeleteDashboardUpdate {
+  codex?: CodexJobs;
+  processes?: ProcessObservation;
   sequence: number;
   status?: ActivityStatus;
   queue?: ActivityQueue;
@@ -92,5 +100,5 @@ interface TeleteDashboardUpdate {
 
 export type {
   ActivityAction, ActivityJob, ActivityQueue, ActivityQueueData, ActivityReason, ActivityRelease, ActivitySlot,
-  ActivityStatus, ActivityTiming, TeleteAttentionDismissal, TeleteDashboardSnapshot, TeleteDashboardUpdate,
+  ActivityStatus, ActivityTiming, TeleteDashboardSnapshot, TeleteDashboardUpdate,
 };

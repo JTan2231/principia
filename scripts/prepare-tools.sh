@@ -75,6 +75,9 @@ build_tool() (
             git -C "$workspace/$tool" fetch --quiet --no-tags -- "$source" "$ref"
         else
             base=$(cat "$repo/scripts/telete-source/base")
+            if git -C "$HOME/rust/telete" cat-file -e "$base^{commit}" 2>/dev/null; then
+                source=$HOME/rust/telete
+            fi
             git -C "$workspace/$tool" fetch --quiet --no-tags -- "$source" "$base"
             git -C "$workspace/$tool" fetch --quiet --no-tags -- \
                 "$repo/scripts/telete-source/managed-ci.bundle" refs/heads/telete-managed-principia

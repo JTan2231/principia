@@ -143,7 +143,7 @@ class ManagedJobReports {
     }
     const { evidence, job, observedAt } = await readEvidence();
     signal.throwIfAborted();
-    const content = await codex.generateJobReport(state.requestId, evidence, permissions, (update: DeepReadonly<JobReportProgress>) => {
+    const content = await codex.generateJobReport(state, evidence, permissions, (update: DeepReadonly<JobReportProgress>) => {
       this.progress(state.clientId, state.requestId, update);
     }, signal);
     return { content, job: jobReportPosition(job), observedAt };

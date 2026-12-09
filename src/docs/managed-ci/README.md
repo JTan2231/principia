@@ -18,7 +18,7 @@ the draft to follow the job after implementation.
 ## Documentation
 
 - [Approve a draft](../ashtray.md#approve-a-draft) to start implementation.
-- [Follow Telete activity](../telete-activity/operation.md) across repositories.
+- [Follow active jobs](../telete-activity/operation.md) across repositories.
 - [Operate managed CI](operation.md) to follow a job and recover it when it
   needs action.
 - [Edit and dry-run a Telete configuration](configuration.md#edit-a-telete-configuration)

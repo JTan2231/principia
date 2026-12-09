@@ -308,8 +308,12 @@ p, h1, h2 { margin: 0; }
   padding: clamp(16px, 4vw, 42px);
 }
 .telete-dashboard-content > * { width: min(100%, 880px); margin-inline: auto; }
-.telete-job-section h2 { margin: 0 0 10px; font-size: 16px; font-weight: 690; }
 .telete-job-list { display: grid; gap: 6px; padding: 0; margin-block: 0; list-style: none; }
+.telete-job-list .telete-job-list {
+  margin: 6px 0 4px 12px;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--line);
+}
 .telete-job-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 150px) auto;
@@ -327,7 +331,6 @@ p, h1, h2 { margin: 0; }
 .telete-job-identity, .telete-job-status { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .telete-job-identity > span { color: var(--muted); font-size: 12px; }
 .telete-job-stale { color: var(--danger); font-size: 12px; }
-.telete-job-actions { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .telete-job-link {
   display: flex;
   align-items: center;
@@ -342,21 +345,7 @@ p, h1, h2 { margin: 0; }
 }
 .telete-job-link:enabled:hover { text-decoration: underline; }
 .telete-job-link:disabled { color: var(--quiet); }
-.telete-release-members { display: grid; gap: 4px; padding-inline-start: 16px; margin: 4px 0; color: var(--muted); font-size: 12px; }
-.telete-shared-slot, .telete-observation-details {
-  display: grid;
-  gap: 4px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.telete-shared-slot h2 { font-size: 13px; font-weight: 690; }
-.telete-shared-slot p, .telete-observation-details p, .telete-observation-warnings p { margin: 0; }
-.telete-observation-details summary { padding: 0; font-weight: 650; cursor: pointer; }
-.telete-observation-details ul { display: grid; gap: 8px; padding: 0; margin: 10px 0 0; list-style: none; }
-.telete-observation-details li { display: grid; gap: 2px; }
+.telete-observation-warnings p { margin: 0; }
 .telete-observation-warnings { display: grid; gap: 8px; }
 .telete-observation-warnings:empty { display: none; }
 .telete-dashboard-status { color: var(--muted); font-size: 13px; }
