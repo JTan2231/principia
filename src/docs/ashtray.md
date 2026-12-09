@@ -138,6 +138,23 @@ setup or implementation fails, or if you stop implementation. Changes to
 For older drafts, Principia uses the saved implementation turn in the draft's
 chat to recover approval for that revision.
 
+### Read the status in Open tabs
+
+Each draft tab shows the status of its current revision. Point to the tab
+to read the status. A screen reader includes the status with the tab name.
+
+| Icon | Status |
+| --- | --- |
+| Yellow pencil | Principia is drafting or saving the proposal. |
+| Clock | The saved draft awaits approval. |
+| Shield with a check | Principia recorded the approval. |
+| Yellow gear | Codex is implementing the draft. |
+| Green check | The implementation-only turn completed with write access. |
+| Yellow branch | The Telete workflow is in progress. |
+| Red alert | The draft, implementation, or CI run needs attention. Open the tab for details. |
+| Green circled check | The selected Telete endpoint succeeded. For a shared release, both the job and the release succeeded. |
+| Stop | CI was skipped or cancelled. |
+
 ## Recover a draft save
 
 If Principia cannot find Ashtray, install it. Select **Retry saving draft**.

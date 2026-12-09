@@ -13,6 +13,7 @@ import { useJobReports } from "./use-job-reports";
 interface ManagedCiResult {
   readonly act: (entry: ManagedCiSummary, action: ManagedCiAction, revision?: string) => Promise<void>;
   readonly attention: ReadonlySet<string>;
+  readonly runList: RunList;
   readonly error?: string;
   readonly jobReports: JobReports;
   readonly loading: boolean;
@@ -23,9 +24,10 @@ interface ManagedCiResult {
 }
 
 type ManagedRuns = Readonly<ReadonlyMap<string, ManagedCiSummary>>;
-interface RunList { readonly runs: ManagedRuns; readonly readError?: string; }
+interface RunList { readonly runs: ManagedRuns; readonly loaded: boolean; readonly readError?: string; }
 const useRuns = (bridge: AppBridge): RunList => {
   const [runs, setRuns] = useState<ManagedRuns>(() => new Map());
+  const [loaded, setLoaded] = useState(false);
   const [readError, setReadError] = useState<string>();
   useEffect(() => {
     let active = true;
@@ -39,7 +41,10 @@ const useRuns = (bridge: AppBridge): RunList => {
         const starting = await bridge.listManagedCi();
 
         // Keep a live update that arrived while the persisted list was loading.
-        if (active) { setRuns(previous => new Map([...starting.map((entry: ManagedCiSummary) => [entry.clientId, entry] as const), ...previous])); }
+        if (active) {
+          setRuns(previous => new Map([...starting.map((entry: ManagedCiSummary) => [entry.clientId, entry] as const), ...previous]));
+          setLoaded(true);
+        }
       } catch (error) {
         if (active) { setReadError(messageFor(error)); }
       }
@@ -48,7 +53,7 @@ const useRuns = (bridge: AppBridge): RunList => {
     return (): void => { active = false; unsubscribe(); };
   }, [bridge]);
 
-  return { readError, runs };
+  return { loaded, readError, runs };
 };
 
 interface PreviewInput {
@@ -86,7 +91,8 @@ const usePreview = (bridge: AppBridge, input: PreviewInput): Pick<ManagedCiResul
 };
 
 const useManagedCi = (bridge: AppBridge, input: PreviewInput): ManagedCiResult => {
-  const { runs, readError } = useRuns(bridge);
+  const runList = useRuns(bridge);
+  const { runs, readError } = runList;
   const preview = usePreview(bridge, input);
   const jobReports = useJobReports(bridge);
   const act = useCallback(async (entry: ManagedCiSummary, action: ManagedCiAction, revision?: string) =>
@@ -95,8 +101,8 @@ const useManagedCi = (bridge: AppBridge, input: PreviewInput): ManagedCiResult =
   return {
     ...preview, act,
     attention: new Set(entries.filter(entry => ciNeedsAttention(entry)).map(entry => entry.threadId)),
-    jobReports, readError, runs: entries.filter(entry => entry.threadId === input.threadId).toSorted((left, right) => right.created - left.created),
+    jobReports, readError, runList, runs: entries.filter(entry => entry.threadId === input.threadId).toSorted((left, right) => right.created - left.created),
   };
 };
 
-export { useManagedCi };
+export { type RunList, useManagedCi };

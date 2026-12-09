@@ -101,15 +101,18 @@ class TurnHistory {
     return { data: await this.hydrateTurns(threadId, page.data), nextCursor: page.nextCursor };
   }
 
-  private async readItems(threadId: string, turn: Turn): Promise<Turn> {
-    const items: ThreadItem[] = [];
-    const itemPages = pages(
+  private itemPages(threadId: string, turnId: string): AsyncGenerator<readonly { item: ThreadItem }[]> {
+    return pages(
       async (cursor) => this.transport.request("thread/items/list", {
-        cursor, limit: SINGLE_ITEM, sortDirection: "asc", threadId, turnId: turn.id,
+        cursor, limit: SINGLE_ITEM, sortDirection: "asc", threadId, turnId,
       }),
       "turn item",
     );
-    for await (const entries of itemPages) {
+  }
+
+  private async readItems(threadId: string, turn: Turn): Promise<Turn> {
+    const items: ThreadItem[] = [];
+    for await (const entries of this.itemPages(threadId, turn.id)) {
       for (const entry of entries) {
         items.push(entry.item);
       }
@@ -123,6 +126,33 @@ class TurnHistory {
       return turn;
     }
     return optional();
+  }
+
+  public async findClientTurnStatus(threadId: string, clientId: string): Promise<Turn["status"] | undefined> {
+    const { thread } = await this.transport.request("thread/read", { threadId });
+    const turns = pages(async (cursor) => this.turnPage(threadId, cursor, thread.historyMode), "history");
+    for await (const page of turns) {
+      for (const turn of page) {
+        // Stop reading as soon as the user message identifies the implementation turn.
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Inspect turns newest first until the client ID matches.
+        if (await this.turnHasClient(threadId, turn, clientId)) {
+          return turn.status;
+        }
+      }
+    }
+    return optional();
+  }
+
+  private async turnHasClient(threadId: string, turn: Turn, clientId: string): Promise<boolean> {
+    if (turn.itemsView === "full") {
+      return matchesClient(turn, clientId);
+    }
+    for await (const entries of this.itemPages(threadId, turn.id)) {
+      if (entries.some(({ item }: Readonly<{ item: ThreadItem }>) => item.type === "userMessage" && item.clientId === clientId)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   public async findClientTurn(threadId: string, clientId: string): Promise<Turn | undefined> {

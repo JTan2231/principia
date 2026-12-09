@@ -82,7 +82,7 @@ const chatActions = (host: RpcHost): RequestHandlers<ChatAction> => ({
 const draftActions = (
   host: RpcHost,
 ): RequestHandlers<
-  "approveAshtrayDraft" | "retryAshtrayRevisionSave" | "retryAshtraySave" | "reviseAshtrayDraft" | "stopAshtrayRevision"
+  "approveAshtrayDraft" | "readDraftTabStatus" | "retryAshtrayRevisionSave" | "retryAshtraySave" | "reviseAshtrayDraft" | "stopAshtrayRevision"
 > => ({
   approveAshtrayDraft: async (params): Reply<"approveAshtrayDraft"> => {
     validateThread(params);
@@ -93,6 +93,10 @@ const draftActions = (
       throw new Error("Enter valid approval comments.");
     }
     return host.codex().approveAshtrayDraft(params);
+  },
+  readDraftTabStatus: async (params): Reply<"readDraftTabStatus"> => {
+    validateThread(params);
+    return host.codex().readDraftTabStatus(params);
   },
   retryAshtrayRevisionSave: async (params): Reply<"retryAshtrayRevisionSave"> => {
     validateThread(params);

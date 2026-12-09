@@ -50,6 +50,8 @@ const App = ({ bridge }: { readonly bridge: AppBridge }): React.ReactNode => {
   return (
     <ImageBridge value={bridge}><div className="app-shell">
       <ChatSidebar
+        bridge={bridge}
+        runList={ci.runList}
         connection={workspace.connection}
         navigation={workspace.navigation}
         feeds={workspace.feeds}

@@ -1,4 +1,4 @@
-import type { AshtrayConnectionComment, AshtrayDraft, AshtrayObservation } from "./ashtray";
+import type { AshtrayConnectionComment, AshtrayDraft, AshtrayObservation, DraftTabStatus } from "./ashtray";
 import type { JobReportState, ManagedCiAction, ManagedCiOptions, ManagedCiScope, ManagedCiSummary } from "./managed-ci";
 import type { ModelOption, ModelSpeed } from "./model-speed";
 import type { TeleteConfigDocument, TeleteConfigFile, TeleteConfigSaveResult, TeleteDryRun } from "./telete-configuration";
@@ -194,6 +194,7 @@ interface AppRequests {
   listDraftDiscussions: Request<{ threadId: string; }, DraftDiscussion[]>;
   readChat: Request<{ threadId: string; cursor?: string; }, ChatPage>;
   readChatSummary: Request<{ threadId: string; }, ChatSummary>;
+  readDraftTabStatus: Request<{ threadId: string; }, DraftTabStatus | null>;
   readImage: Request<{ id: string; }, string>;
   readMarkdownImage: Request<{ threadId: string; path: string; }, string>;
   stageImage: Request<{ name: string; dataUrl: string; }, ChatImage>;
@@ -262,6 +263,7 @@ interface DesktopRPC {
   webview: RPCSchema<{ messages: { appEvent: AppEvent; }; }>;
 }
 
+export type { DraftTabStatus } from "./ashtray";
 export type {
   ActivityMessage,
   AppBridge,
@@ -272,9 +274,7 @@ export type {
   ApprovalRequest,
   AshtrayChat,
   AshtrayRevision,
-  ChatDeletionFork,
-  ChatDeletionPreview,
-  ChatDeletionResult,
+  ChatDeletionFork, ChatDeletionPreview, ChatDeletionResult,
   ChatImage,
   ChatPage,
   ChatSummary,
