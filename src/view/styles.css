@@ -355,12 +355,18 @@ p, h1, h2 { margin: 0; }
   .telete-job-identity { grid-column: 1 / -1; }
 }
 
-.chat-settings {
+.chat-settings,
+.project-picker {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
+
+.project-picker { max-width: 100%; }
+.project-picker > label { color: var(--muted); font-size: 12px; font-weight: 650; }
+.project-picker-controls { display: contents; }
+.project-picker .sidebar-note { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
 
 .chat-type {
   display: flex;
@@ -538,23 +544,11 @@ p, h1, h2 { margin: 0; }
 }
 
 .start-stage {
-  grid-template-rows: auto auto;
+  grid-template-rows: auto;
   align-content: center;
-  gap: 27px;
   padding: 30px 0 clamp(40px, 10vh, 112px);
   overflow: auto;
 }
-
-.project-picker {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  margin-inline: 14px;
-}
-.project-picker > label { color: var(--muted); font-size: 13px; font-weight: 650; }
-.project-picker-controls { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 6px; max-width: 100%; }
-.project-picker .settings-picker { min-height: 38px; max-width: min(320px, 100%); font-size: 14px; }
-.project-picker .sidebar-note { margin: 0; }
 
 .chat-log { display: contents; }
 

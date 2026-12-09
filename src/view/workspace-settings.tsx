@@ -35,11 +35,11 @@ const WorkspaceSettings = ({ workspace }: { readonly workspace: ChatWorkspace })
       <span>{label}</span>
     </label>)}
   </fieldset>;
-  return <div className="chat-settings">
+  return <>
     {chatProject}
     {chatTypeContent}
     {canCompose && <ModelControls settings={settings} selectedId={navigation.selectedId} disabled={disabled} />}
-  </div>;
+  </>;
 };
 
 export { WorkspaceSettings };

@@ -22,7 +22,7 @@ fresh chat composer.
 
 ## Start a chat
 
-1. Select **New tab**. Choose a project above the message input, or keep
+1. Select **New tab**. Choose a project in the chat header, or keep
    **Profile workspace** for a chat without a project.
 2. Set **Model**, **Reasoning effort**, and [**Permissions**](#permissions).
 3. Enter a message. Select **Send message**.
@@ -110,8 +110,8 @@ Principia keeps your selected width for the current app session.
 ## Project folders
 
 1. Select **New tab**.
-2. Choose a project above the message input. To add a project, select
-   **Add folder** and choose an existing local folder.
+2. Choose a folder from **Project** at the start of the header settings row.
+   To add a project, select **Add folder** and choose an existing local folder.
 3. Select **Chat**, **Ashtray draft**, or **Ashtray observation** with the
    **Chat type** toggle in the chat header.
 

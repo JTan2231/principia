@@ -1,7 +1,6 @@
 import { ChatComposer } from "./chat-composer";
 import { ChatTranscript } from "./chat-transcript";
 import type { HeaderProps } from "./workspace-header-types";
-import { ProjectPicker } from "./project-picker";
 import type { ProjectPickerActions } from "./project-actions";
 import React from "react";
 import { SavedAshtrayRecord } from "./saved-ashtray-record";
@@ -34,12 +33,11 @@ const ChatMain = ({
   return (
     <main className="workspace" id="chat-workspace" tabIndex={noTab}
       aria-labelledby="chat-workspace-title" hidden={workspace.navigation.surface !== "chat"}>
-      <WorkspaceHeader workspace={workspace} openConfirmation={openConfirmation} />
+      <WorkspaceHeader workspace={workspace} openConfirmation={openConfirmation} addProjectFolder={addProjectFolder}
+        openProjectInstructions={openProjectInstructions} openTelete={openTelete} />
       <WorkspaceNotices workspace={workspace} />
       <div className={stageClass} data-orientation={resize.orientation} ref={stageRef}>
         <SavedAshtrayRecord workspace={workspace} />
-        {isNewChat && <ProjectPicker workspace={workspace} addProjectFolder={addProjectFolder}
-          openProjectInstructions={openProjectInstructions} openTelete={openTelete} />}
         <ChatTranscript workspace={workspace} openConfirmation={openConfirmation} resize={resize} />
         <ChatComposer workspace={workspace} accountAction={accountAction} statusText={statusText} />
       </div>

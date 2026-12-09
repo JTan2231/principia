@@ -1,16 +1,24 @@
 import { HeaderMain } from "./header-main";
 import type { HeaderProps } from "./workspace-header-types";
+import { ProjectPicker } from "./project-picker";
+import type { ProjectPickerActions } from "./project-actions";
 import type React from "react";
 import { WorkspaceSettings } from "./workspace-settings";
 
-const WorkspaceHeader = ({ workspace, openConfirmation }: HeaderProps): React.ReactNode => {
+const WorkspaceHeader = ({
+  workspace, openConfirmation, addProjectFolder, openProjectInstructions, openTelete,
+}: HeaderProps & ProjectPickerActions): React.ReactNode => {
   const { connection, conversation, feeds } = workspace;
   const { canCompose, isNewChat, showComposer } = conversation;
   const shouldSignIn = !canCompose && connection.ready && !connection.signedIn;
   const showSettings = showComposer && !shouldSignIn && (Boolean(feeds.projectId) || isNewChat || canCompose);
   return <header className="workspace-header">
     <HeaderMain workspace={workspace} openConfirmation={openConfirmation} />
-    {showSettings && <WorkspaceSettings workspace={workspace} />}
+    {(isNewChat || showSettings) && <div className="chat-settings">
+      {isNewChat && <ProjectPicker workspace={workspace} addProjectFolder={addProjectFolder}
+        openProjectInstructions={openProjectInstructions} openTelete={openTelete} />}
+      {showSettings && <WorkspaceSettings workspace={workspace} />}
+    </div>}
   </header>;
 };
 
