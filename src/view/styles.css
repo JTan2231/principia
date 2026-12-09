@@ -329,6 +329,7 @@ p, h1, h2 { margin: 0; }
   font-size: 13px;
 }
 .telete-job-identity, .telete-job-status { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.telete-job-identity { grid-template-columns: minmax(0, 1fr); }
 .telete-job-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .telete-job-heading h2 { max-width: 100%; overflow: hidden; font-size: inherit; text-overflow: ellipsis; white-space: nowrap; }
 .telete-job-type {
