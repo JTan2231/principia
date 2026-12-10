@@ -18,8 +18,16 @@ const groupByPair = <Entry extends MatrixEntry>(entries: readonly Entry[]): Read
   return byPair;
 };
 
-const AshtrayMatrix = <Entry extends MatrixEntry>({ systems, entries, caption, empty, renderCell }: {
+const cellContent = (content: React.ReactNode, windowSize?: number): React.ReactNode => {
+  if (typeof windowSize === "number") { return <div className="draft-matrix-cell">{content}</div>; }
+  return content;
+};
+
+const AshtrayMatrix = <Entry extends MatrixEntry>({ systems, entries, caption, empty, renderCell, rowOffset = 0, columnOffset = 0, windowSize }: {
   readonly systems: readonly string[];
+  readonly rowOffset?: number;
+  readonly columnOffset?: number;
+  readonly windowSize?: number;
   readonly entries: readonly Entry[];
   readonly caption: string;
   readonly empty: string;
@@ -28,14 +36,19 @@ const AshtrayMatrix = <Entry extends MatrixEntry>({ systems, entries, caption, e
   if (systems.length === 0) { return <p className="ashtray-empty">{empty}</p>; }
 
   const byPair = groupByPair(entries);
-  const headings = systems.map(system => <th scope="col" key={system}>{system}</th>);
-  const rows = systems.map((row, rowIndex) => <tr key={row}>
-    <th scope="row">{row}</th>
-    {systems.map((column, columnIndex) => {
+  const count = windowSize ?? systems.length;
+  const visibleRows = systems.slice(rowOffset, rowOffset + count);
+  const visibleColumns = systems.slice(columnOffset, columnOffset + count);
+  const headings = visibleColumns.map(system => <th scope="col" key={system}
+    title={optionalAttribute(typeof windowSize === "number", system)}>{system}</th>);
+  const rows = visibleRows.map((row, rowIndex) => <tr key={row}>
+    <th scope="row">{cellContent(row, windowSize)}</th>
+    {visibleColumns.map((column, columnIndex) => {
       // Ashtray pairs are unordered. Show each one where the system names appear in ascending order.
-      if (rowIndex > columnIndex) { return <td key={column} className="ashtray-mirrored-cell" aria-hidden="true" />; }
+      if (rowOffset + rowIndex > columnOffset + columnIndex) { return <td key={column} className="ashtray-mirrored-cell" aria-hidden="true" />; }
+      const content = renderCell(byPair.get(`${row}:${column}`));
       return <td key={column} className={optionalAttribute(row === column, "ashtray-same-system")}>
-        {renderCell(byPair.get(`${row}:${column}`))}
+        {cellContent(content, windowSize)}
       </td>;
     })}
   </tr>);

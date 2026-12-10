@@ -21,8 +21,9 @@ const ChatMain = ({
   accountAction,
   statusText,
 }: ChatMainProps): React.ReactNode => {
-  const { hasSavedAshtray, isNewChat } = workspace.conversation;
-  const { resize, stage: stageRef } = useDraftSidebarLayout(hasSavedAshtray);
+  const { ashtrayObservation, hasSavedAshtray, isNewChat } = workspace.conversation;
+  const showingDraft = hasSavedAshtray && !ashtrayObservation;
+  const { resize, stage: stageRef } = useDraftSidebarLayout(hasSavedAshtray, showingDraft);
   let stageClass = "chat-stage";
   if (isNewChat) {
     stageClass += " start-stage";
@@ -36,7 +37,7 @@ const ChatMain = ({
       <WorkspaceHeader workspace={workspace} openConfirmation={openConfirmation} addProjectFolder={addProjectFolder}
         openProjectInstructions={openProjectInstructions} openTelete={openTelete} />
       <WorkspaceNotices workspace={workspace} />
-      <div className={stageClass} data-orientation={resize.orientation} ref={stageRef}>
+      <div className={stageClass} data-draft={showingDraft} data-orientation={resize.orientation} ref={stageRef}>
         <SavedAshtrayRecord workspace={workspace} />
         <ChatTranscript workspace={workspace} openConfirmation={openConfirmation} resize={resize} />
         <ChatComposer workspace={workspace} accountAction={accountAction} statusText={statusText} />

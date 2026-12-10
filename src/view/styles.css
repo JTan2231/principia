@@ -998,8 +998,9 @@ p, h1, h2 { margin: 0; }
 }
 
 .ashtray-stage {
+  --ashtray-row-min: 250px;
   grid-template-columns: minmax(320px, 1fr) auto;
-  grid-template-rows: minmax(250px, 1fr);
+  grid-template-rows: minmax(var(--ashtray-row-min), 1fr);
   overflow-y: auto;
   scrollbar-gutter: stable;
   isolation: isolate;
@@ -1007,7 +1008,19 @@ p, h1, h2 { margin: 0; }
 
 .ashtray-stage[data-orientation="horizontal"] {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(250px, 1fr) auto;
+  grid-template-rows: minmax(var(--ashtray-row-min), 1fr) auto;
+}
+
+.ashtray-stage[data-draft="true"] {
+  --ashtray-row-min: 0px;
+  overflow: clip;
+  scrollbar-gutter: auto;
+}
+
+.ashtray-draft-overview {
+  max-height: min(45%, max(48px, calc(100% - 260px)));
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .ashtray-draft, .ashtray-layer-panel:not([hidden]) {
@@ -1231,6 +1244,60 @@ p, h1, h2 { margin: 0; }
 .ashtray-matrix > tbody > tr > td { color: var(--ink); font-size: 13px; line-height: 1.5; }
 .ashtray-matrix .ashtray-mirrored-cell { background: #faf8fc; }
 .ashtray-matrix .ashtray-same-system { background: #fdfbff; }
+
+.ashtray-operation-panel:not([hidden]) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  overflow: hidden;
+}
+.draft-matrix-navigation {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  padding: 3px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.draft-matrix-axis {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.draft-matrix-axis .icon-button { width: 26px; height: 26px; }
+.draft-matrix-axis[data-axis="columns"] [data-direction="previous"] svg { transform: rotate(180deg); }
+.draft-matrix-axis[data-axis="rows"] [data-direction="previous"] svg { transform: rotate(-90deg); }
+.draft-matrix-axis[data-axis="rows"] [data-direction="next"] svg { transform: rotate(90deg); }
+
+.ashtray-operation-panel > .ashtray-matrix {
+  grid-row: 2;
+  height: 100%;
+  table-layout: fixed;
+}
+.ashtray-operation-panel .ashtray-matrix > thead th {
+  min-width: 0;
+  height: 36px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ashtray-operation-panel .ashtray-matrix > tbody > tr > :is(th, td) {
+  position: relative;
+  min-width: 0;
+  padding: 0;
+}
+/* Give each row the same intrinsic height, including the row at the panel border. */
+.ashtray-operation-panel .ashtray-matrix > tbody > tr:last-child > * { border-bottom: 1px solid transparent; }
+.draft-matrix-cell {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  padding: 10px 12px;
+}
+
 .ashtray-changes { padding: 0; margin: 0; list-style: none; }
 .ashtray-changes > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
 .ashtray-changes > li + li { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); }

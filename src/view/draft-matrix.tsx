@@ -1,11 +1,14 @@
 import type { AshtrayDraft } from "./snapshots";
 import { AshtrayMatrix } from "./ashtray-matrix";
 import { CellChanges } from "./cell-changes";
+import { DraftMatrixAxis } from "./draft-matrix-axis";
 import type { DraftReview } from "./ashtray-review";
 import React from "react";
 import { labels } from "./labels";
 
 type AshtrayChange = AshtrayDraft["changes"][number];
+
+const matrixWindowSize = 3;
 
 const DraftMatrix = ({ systems, changes, layer, showReferences, openLink, review }: {
   readonly systems: readonly string[];
@@ -15,6 +18,11 @@ const DraftMatrix = ({ systems, changes, layer, showReferences, openLink, review
   readonly openLink: (url: string) => void;
   readonly review?: DraftReview;
 }): React.ReactNode => {
+  const [selectedRow, setSelectedRow] = React.useState(0);
+  const [selectedColumn, setSelectedColumn] = React.useState(0);
+  const lastOffset = Math.max(0, systems.length - matrixWindowSize);
+  const rowOffset = Math.min(selectedRow, lastOffset);
+  const columnOffset = Math.min(selectedColumn, lastOffset);
   const [openConnection, setOpenConnection] = React.useState<number | false>(false);
   const toggle = React.useCallback((connectionId: number) => {
     setOpenConnection(previous => {
@@ -26,8 +34,15 @@ const DraftMatrix = ({ systems, changes, layer, showReferences, openLink, review
     <CellChanges entries={entries} showReferences={showReferences} openLink={openLink}
       review={review} openConnection={openConnection} toggle={toggle} />
   ), [openConnection, openLink, review, showReferences, toggle]);
-  return <AshtrayMatrix systems={systems} entries={changes} caption={`${labels.changesBySystem}${layer}`}
-    empty={labels.noSystemsInThisDraft} renderCell={renderCell} />;
+  return <>
+    {lastOffset > 0 && <nav className="draft-matrix-navigation" aria-label="Matrix navigation">
+      <DraftMatrixAxis axis="columns" total={systems.length} offset={columnOffset} size={matrixWindowSize} select={setSelectedColumn} />
+      <DraftMatrixAxis axis="rows" total={systems.length} offset={rowOffset} size={matrixWindowSize} select={setSelectedRow} />
+    </nav>}
+    <AshtrayMatrix systems={systems} entries={changes} caption={`${labels.changesBySystem}${layer}`}
+      rowOffset={rowOffset} columnOffset={columnOffset} windowSize={matrixWindowSize}
+      empty={labels.noSystemsInThisDraft} renderCell={renderCell} />
+  </>;
 };
 
 export { DraftMatrix };

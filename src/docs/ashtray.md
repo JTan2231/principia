@@ -40,6 +40,11 @@ Select a layer. Select **Add**, **Modify**, or **Remove** to see that type of
 change. The matrix shows a change within one system on the diagonal. It
 shows a change that involves two systems in the cell for that pair.
 
+The matrix shows up to three system rows and three data columns at a time.
+The **Systems** column identifies each visible row. For a larger draft, use
+the left and right buttons to move one column. Use the up and down buttons
+to move one row. Scroll inside a cell to read a long change.
+
 Turn on **Show references** to see references below each connection. The
 toggle starts off when you open a draft. The setting applies to all layers
 and types of change in that draft.

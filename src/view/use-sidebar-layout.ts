@@ -18,6 +18,7 @@ const defaultChatWidthShare = 0.33;
 const minimumDraftHeight = 250;
 const minimumChatHeight = 220;
 const defaultChatHeightShare = 0.5;
+const compactChatHeightShare = minimumChatHeight / (minimumDraftHeight + minimumChatHeight);
 
 const readWindowWidth = (): number => globalThis.innerWidth;
 const subscribeWindowResize = (notify: () => void): (() => void) => {
@@ -73,7 +74,12 @@ const useStageSize = (active: boolean): {
   return { size, stage };
 };
 
-const useDraftSidebarLayout = (active: boolean): {
+const chatHeightMinimum = (height: number, showingDraft: boolean): number => {
+  if (showingDraft) { return Math.min(minimumChatHeight, Math.floor(height * compactChatHeightShare)); }
+  return minimumChatHeight;
+};
+
+const useDraftSidebarLayout = (active: boolean, showingDraft: boolean): {
   readonly stage: React.RefObject<HTMLDivElement | null>;
   readonly resize: SidebarResize;
 } => {
@@ -88,10 +94,11 @@ const useDraftSidebarLayout = (active: boolean): {
       size: boundedSize(preferredWidth ?? defaultWidth, minimumChatWidth, max),
     }, stage };
   }
-  const max = Math.max(minimumChatHeight, height - minimumDraftHeight);
+  const min = chatHeightMinimum(height, showingDraft);
+  const max = Math.max(min, height - minimumDraftHeight);
   return { resize: {
-    max, min: minimumChatHeight, onResize: setPreferredHeight, orientation: "horizontal",
-    size: boundedSize(preferredHeight ?? Math.round(height * defaultChatHeightShare), minimumChatHeight, max),
+    max, min, onResize: setPreferredHeight, orientation: "horizontal",
+    size: boundedSize(preferredHeight ?? Math.round(height * defaultChatHeightShare), min, max),
   }, stage };
 };
 

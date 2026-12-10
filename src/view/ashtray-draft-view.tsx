@@ -60,12 +60,15 @@ const AshtrayDraftView = ({ draft, openLink, review, children }: {
 
   const matrix = <DraftMatrix systems={systems} changes={changes} layer={layer} showReferences={showReferences}
     openLink={openLink} review={review} />;
-  return <section className="ashtray-draft" aria-labelledby={titleId}>
+  const overview = <div className="ashtray-draft-overview">
     <header className="ashtray-draft-heading">
       <h1 id={titleId}>{draft.name}</h1>
       <p>{labels.savedToAshtray}</p>
     </header>
     {children}
+  </div>;
+  return <section className="ashtray-draft" aria-labelledby={titleId}>
+    {overview}
     <label className="ashtray-reference-toggle">
       <input type="checkbox" role="switch" aria-checked={showReferences} checked={showReferences} onChange={toggleReferences} />
       {labels.showReferences}
