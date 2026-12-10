@@ -22,7 +22,7 @@ const ChatSidebar = ({
   const style = React.useMemo(() => ({ width: resize.size }), [resize.size]);
 
   const asideContent = <aside className="sidebar" data-open={sidebarOpen} id={paneId} aria-label="Sidebar" ref={pane} style={style}>
-    <SidebarHeader navigation={navigation} openHistory={openHistory} />
+    <SidebarHeader navigation={navigation} projectId={feeds.projectId} openHistory={openHistory} />
     <TabList bridge={bridge} navigation={navigation} feeds={feeds} runList={runList} />
     <SidebarFooter connection={connection} openGuidelines={openGuidelines} busy={busy} anyGenerating={anyGenerating}
       statusText={statusText} accountAction={accountAction} />

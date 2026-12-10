@@ -13,7 +13,7 @@ interface SidebarProps {
     "newChat" | "openChat" | "openTelete" | "selectedId" | "sidebarOpen" | "setSidebarOpen" |
     "tabs" | "activeTabId" | "selectTab" | "closeTab" | "surface">;
   readonly feeds: Pick<ReturnType<typeof useChatFeeds>,
-    "folders" | "foldersById" | "history" | "historyCursor" | "chats" | "activeChat" |
+    "folders" | "foldersById" | "history" | "historyCursor" | "chats" | "activeChat" | "projectId" |
     "historyType" | "setHistoryType" | "draftApproval" | "setDraftApproval" | "listedChats">;
   readonly ciAttention: ReadonlySet<string>;
   readonly busy: boolean;

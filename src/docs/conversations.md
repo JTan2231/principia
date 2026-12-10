@@ -10,9 +10,11 @@ A tab shows a chat, an Ashtray record, or the Active jobs monitor. The sidebar
 lists the open tabs for this window. Enter part of a title in the tab search
 field to find an open page. Select the title to switch to that page.
 
-Select **New tab** to open another composer. Each composer keeps its text,
-attachments, settings, and project while you switch tabs. The first message
-opens the new thread in the same tab.
+Select **New tab** to open another composer. If the current chat has a
+project, the new composer starts with that project selected.
+
+Each composer keeps its text, attachments, settings, and project while you
+switch tabs. The first message opens the new thread in the same tab.
 
 Select the close button beside a tab title to close the page. A running
 turn continues. Open the saved chat again from [Chat history](#manage-history).
@@ -22,8 +24,8 @@ fresh chat composer.
 
 ## Start a chat
 
-1. Select **New tab**. Choose a project in the chat header, or keep
-   **Profile workspace** for a chat without a project.
+1. Select **New tab**. Keep the selection in the **Project** menu, choose
+   another project, or select **Profile workspace** for a chat without a project.
 2. Set **Model**, **Reasoning effort**, **Speed**, and [**Permissions**](#permissions).
 3. Enter a message. Select **Send message**.
 
