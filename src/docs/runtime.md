@@ -70,9 +70,9 @@ See [Codex CLI slash commands](https://developers.openai.com/codex/cli/slash-com
 
 ## Recovery
 
-Select **Reconnect** if the Codex process disconnects. Principia checks
-recent saved history for uncertain turns with a known thread. Check the chat
-history before you resend a message.
+Select **Reconnect** if the Codex process disconnects. See
+[Turn delivery](conversations.md#turn-delivery) for stop behavior and
+message recovery.
 
 If the bundled package is missing or fails verification, replace the app
 with a verified build. See [Build and install Principia](../../ci/docs/build.md).

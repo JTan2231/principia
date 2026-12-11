@@ -1,12 +1,12 @@
 /* oxlint-disable import/max-dependencies -- Wire the desktop Codex components at the service boundary. */
 import type { AppEventListener, AppState, AshtrayChat } from "#src/shared/rpc";
 import { CodexProjects, resolveDirectory, verifyProjectCwd } from "./projects";
-import type { CodexServiceOptions, Submission } from "./service-types";
 import { TurnSubmission, errorMessage } from "./turn-submission";
 import { AshtrayApprovals } from "./ashtray-approvals";
 import { AshtrayRevisions } from "./ashtray-revisions";
 import { ChatHistory } from "./chat-history";
 import { CodexAccount } from "./account";
+import type { CodexServiceOptions } from "./service-types";
 import { CodexTransport } from "./transport";
 import { ConversationState } from "./conversation-state";
 import { JobReports } from "./job-report";
@@ -148,10 +148,12 @@ class ServiceComponents {
   public async interrupt(clientId: string): Promise<void> {
     const generation = this.conversation.getGeneration(clientId);
     const submission = this.conversation.submissions.get(clientId);
-    if (!hasText(generation?.threadId) || !hasText(generation.turnId) || !submission || submission.interruptSent) {
+    if (!hasText(generation?.threadId) || !hasText(generation.turnId) || !submission) {
       return;
     }
-    submission.interruptSent = true;
+    if (!this.conversation.transition(submission, "interrupt")) {
+      return;
+    }
     try {
       await Promise.all([
         this.transport.request("turn/interrupt", { threadId: generation.threadId, turnId: generation.turnId }),
@@ -160,20 +162,10 @@ class ServiceComponents {
         ),
       ]);
     } catch (error) {
-      this.restoreRunning(clientId, submission, error);
+      this.conversation.transition(submission, "interruptFailed", { error: errorMessage(error) });
       throw error;
     }
   }
-  private restoreRunning(clientId: string, submission: Submission, error: unknown): void {
-    if (
-      this.conversation.submissions.get(clientId) === submission &&
-      this.conversation.getGeneration(clientId)?.phase === "stopping"
-    ) {
-      submission.interruptSent = false;
-      this.conversation.patchGeneration(clientId, { error: errorMessage(error), phase: "running" });
-    }
-  }
-
   private async interruptDelegate(threadId: string, turnId: string): Promise<void> {
     try {
       await this.transport.request("turn/interrupt", { threadId, turnId });

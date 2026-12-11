@@ -30,13 +30,6 @@ const errorMessage = (error: unknown): string => {
   return "Codex could not complete the operation.";
 };
 
-const failure = (error: unknown): { phase: "failed" | "unknown"; error: string } => {
-  if (error instanceof CodexConnectionError) {
-    return { error: "Delivery is uncertain. Reconnect to check saved history.", phase: "unknown" };
-  }
-  return { error: errorMessage(error), phase: "failed" };
-};
-
 class TurnSubmission {
   private readonly delivery: TurnDelivery;
   private readonly options: Options;
@@ -174,10 +167,9 @@ class TurnSubmission {
     const submission: Submission = {
       clientId,
       delegatedTurns: new Map(),
-      interruptSent: false,
+      delivery: { stage: "preparing" },
       previousTurnId: previous?.[1].turnId,
       transcript: new LiveTranscript(mode),
-      turnRequested: false,
       ...(permissions === "ask" && { approvalItems: new Map(), approvals: new Map() }),
     };
     this.options.conversation.registerSubmission(
@@ -185,7 +177,6 @@ class TurnSubmission {
       {
         error: nullable(),
         messages: [{ clientId, id: clientId, kind: "user", text: userText, ...(mode !== "implementing" && { images: input.images }) }],
-        phase: "sending",
         threadId: nullable(threadId),
         turnId: nullable(),
         ...(attempt && { ashtray: attempt }),
@@ -252,22 +243,22 @@ class TurnSubmission {
   }
 
   private failSubmission(submission: Submission, error: unknown, managed: boolean): void {
-    const { clientId } = submission;
-    const current = this.options.conversation.getGeneration(clientId);
-    if (!current || this.options.conversation.submissions.get(clientId) !== submission) {
+    const { conversation } = this.options;
+    if (error instanceof CodexConnectionError) {
+      conversation.markDisconnected(submission);
       return;
     }
-    const result = failure(error);
-    this.options.conversation.patchGeneration(clientId, {
+    const current = conversation.getGeneration(submission.clientId);
+    if (!current) {
+      return;
+    }
+    const settled = conversation.transition(submission, "startFailed", {
       approvals: optional(),
-      ...result,
+      ...(submission.delivery.stage !== "cancelingPreparation" && { error: errorMessage(error) }),
       messages: current.messages.map((message: DeepReadonly<Message>) => settleActivity(message, "interrupted")),
     });
-    if (result.phase === "failed") {
-      this.options.conversation.submissions.delete(clientId);
-      if (hasText(current.threadId) && managed) {
-        this.options.settings.managedCi?.finish(current.threadId, clientId, false);
-      }
+    if (settled && hasText(current.threadId) && managed) {
+      this.options.settings.managedCi?.finish(current.threadId, submission.clientId, false);
     }
   }
 }

@@ -105,8 +105,8 @@ class TurnDelivery {
     { dispatch, submission }: Readonly<{ dispatch: Dispatch; submission: Submission }>,
   ): Promise<{ threadId: string }> {
     const { threadId } = dispatch;
-    if (this.options.conversation.getGeneration(context.clientId)?.phase === "stopping") {
-      await this.cancelDispatch(context.clientId, dispatch);
+    if (submission.delivery.stage === "cancelingPreparation" && this.options.conversation.submissions.get(context.clientId) === submission) {
+      await this.cancelDispatch(submission, dispatch);
       return { threadId };
     }
     await this.dispatchTurn(context, { dispatch, submission });
@@ -114,34 +114,40 @@ class TurnDelivery {
   }
 
   private async cancelDispatch(
-    clientId: string,
+    submission: Submission,
     // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The prepared request carries the pinned recursive schema.
     { threadId, worktree, discussion }: Dispatch,
   ): Promise<void> {
     const { conversation, settings } = this.options;
+    const { clientId } = submission;
     if (hasText(worktree)) {
       settings.managedCi?.finish(threadId, clientId, false);
     }
-    conversation.patchGeneration(clientId, { phase: "interrupted" });
-    conversation.submissions.delete(clientId);
-    if (discussion) {
-      await discardDiscussion(this.options, threadId, clientId);
+    const discard = discussion && discardDiscussion(this.options, threadId, clientId);
+    conversation.transition(submission, "cancel");
+    if (discard) {
+      await discard;
       throw new Error("The discussion stopped before its first question was sent.");
     }
   }
 
   private async sendTurn(
     context: DeepReadonly<Context>,
+    submission: Submission,
     // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Pass the recursive output schema through to the transport.
     dispatch: Dispatch,
   ): Promise<StartedTurn> {
+    const params = startParams(context, dispatch);
+    const origin = { chatId: dispatch.threadId, label: turnLabel(context) };
+    if (!this.options.conversation.transition(submission, "dispatch")) {
+      throw new CodexConnectionError("The turn could not be dispatched.");
+    }
     try {
-      return await this.options.transport.startTurn(startParams(context, dispatch), {
-        chatId: dispatch.threadId, label: turnLabel(context),
-      });
+      return await this.options.transport.startTurn(params, origin);
     } catch (error) {
-      const generation = this.options.conversation.getGeneration(context.clientId);
-      if (dispatch.discussion && !(error instanceof CodexConnectionError) && !hasText(generation?.turnId)) {
+      const { conversation } = this.options;
+      if (dispatch.discussion && !(error instanceof CodexConnectionError) &&
+        conversation.submissions.get(context.clientId) === submission && !hasText(conversation.getGeneration(context.clientId)?.turnId)) {
         await discardDiscussion(this.options, dispatch.threadId, context.clientId);
       }
       throw error;
@@ -158,8 +164,7 @@ class TurnDelivery {
       discussion, projectImage: this.options.settings.images.projector(threadId, worktree ?? context.cwd),
     });
     submission.pendingSettings = { speed: dispatch.speed, startingSettings: dispatch.startingSettings };
-    submission.turnRequested = true;
-    const { turn } = await this.sendTurn(context, dispatch);
+    const { turn } = await this.sendTurn(context, submission, dispatch);
     if (this.options.conversation.submissions.get(context.clientId) === submission) {
       await this.options.handleTurn(threadId, turn);
     }

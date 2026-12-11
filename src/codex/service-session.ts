@@ -1,16 +1,13 @@
-import type { AppEventListener, AppState, ChatDeletionResult, Message } from "#src/shared/rpc";
+import type { AppEventListener, AppState, ChatDeletionResult } from "#src/shared/rpc";
 import type { CodexServiceOptions, Params } from "./service-types";
 import { nullable, optional } from "./protocol-fields";
 import { CodexConnectionError } from "./connection-error";
-import type { DeepReadonly } from "#src/shared/readonly";
-import type { GenerationEntry } from "./conversation-state";
 import { ServiceComponents } from "./service-components";
 import { ServiceRecovery } from "./service-recovery";
 import { deleteConfirmedChats } from "./chat-deletion-session";
 import { errorMessage } from "./turn-submission";
 import { inProgress } from "./chat-history";
 import { isDefined } from "#src/shared/optional";
-import { settleActivity } from "./activity-message";
 
 const SHUTDOWN_GRACE_MS = 500;
 class CodexSession extends ServiceComponents {
@@ -41,18 +38,9 @@ class CodexSession extends ServiceComponents {
   private disconnectedGenerations(): AppState["generations"] {
     const generations = { ...this.conversation.snapshot.generations };
     for (const [clientId, submission] of this.conversation.submissions) {
-      submission.approvalItems?.clear();
-      submission.approvals?.clear();
-      submission.delegatedTurns.clear();
-      const generation = this.conversation.getGeneration(clientId);
-      if (generation && inProgress(generation) && generation.phase !== "saving") {
-        generations[clientId] = {
-          ...generation,
-          approvals: optional(),
-          error: "Delivery is uncertain. Reconnect to check saved history.",
-          messages: generation.messages.map((message: DeepReadonly<Message>) => settleActivity(message, "interrupted")),
-          phase: "unknown",
-        };
+      const generation = this.conversation.disconnectSubmission(submission);
+      if (generation) {
+        generations[clientId] = generation;
       }
     }
     return generations;
@@ -82,12 +70,10 @@ class CodexSession extends ServiceComponents {
   }
 
   public async stopGeneration(clientId: string): Promise<void> {
-    const generation = this.conversation.getGeneration(clientId);
-    if (!generation || !inProgress(generation) || generation.phase === "saving") {
-      return;
+    const submission = this.conversation.submissions.get(clientId);
+    if (submission && this.conversation.transition(submission, "stop", { error: nullable() })) {
+      await this.interrupt(clientId);
     }
-    this.conversation.patchGeneration(clientId, { error: nullable(), phase: "stopping" });
-    await this.interrupt(clientId);
   }
 
   // oxlint-disable-next-line typescript/promise-function-async -- Concurrent callers share the same pending operation.
@@ -150,14 +136,8 @@ class CodexSession extends ServiceComponents {
     }
   }
   private async finishConnect(): Promise<void> {
-    const unknown = Object.entries(this.conversation.snapshot.generations).filter(
-      ([, generation]: GenerationEntry) => generation.phase === "unknown",
-    );
-    await Promise.all(
-      unknown.map(async ([clientId, generation]: GenerationEntry) =>
-        this.recovery.recoverUnknownTurn(clientId, generation),
-      ),
-    );
+    const unknown = [...this.conversation.submissions.values()].filter((submission) => submission.delivery.stage === "unknown");
+    await Promise.allSettled(unknown.map(async (submission) => this.recovery.recoverUnknownTurn(submission)));
     if (this.conversation.snapshot.connection === "connecting") {
       this.revisions.retryForkCleanup();
       this.conversation.update({ connection: "ready" });

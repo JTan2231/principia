@@ -1,5 +1,6 @@
 import type { Options } from "./turn-event-options";
 import type { Submission } from "./service-types";
+import { acceptsRootEvents } from "./delivery-state";
 import { hasText } from "#src/shared/text";
 import { optional } from "./protocol-fields";
 
@@ -19,7 +20,7 @@ class SubmissionLookup {
     const [clientId, generation] = current;
     const submission = this.options.conversation.submissions.get(clientId);
     if (
-      submission?.turnRequested === true &&
+      submission && acceptsRootEvents(submission.delivery) &&
       submission.previousTurnId !== turnId &&
       (!hasText(generation.turnId) || generation.turnId === turnId)
     ) {
@@ -36,9 +37,9 @@ class SubmissionLookup {
     if (!hasText(rootTurnId)) {
       return optional();
     }
-    return [...this.options.conversation.submissions.values()].find(({ clientId }) => {
-      const current = this.options.conversation.getGeneration(clientId);
-      return current?.turnId === rootTurnId && current.threadId !== threadId;
+    return [...this.options.conversation.submissions.values()].find((submission) => {
+      const current = this.options.conversation.getGeneration(submission.clientId);
+      return acceptsRootEvents(submission.delivery) && current?.turnId === rootTurnId && current.threadId !== threadId;
     });
   }
 }

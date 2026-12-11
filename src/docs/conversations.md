@@ -50,7 +50,8 @@ message.
 
 Each chat can have one response in progress. You can open or send a message in
 another chat while Codex responds. Select **Stop response** in the chat that
-you want to stop.
+you want to stop. See [Turn delivery](#turn-delivery) for the effect of Stop
+at each stage.
 
 ## Copy a message or a code block
 
@@ -246,9 +247,21 @@ Select **Remove this turn and later turns**, then **Remove turns**, to
 delete the selected turn and every later turn. Codex supports this action
 for chats with paginated history. These turn actions apply to regular chats.
 
+## Turn delivery
+
+| When you select **Stop response** | What Principia does |
+| --- | --- |
+| Principia is preparing the chat. | Principia cancels the turn before it sends `turn/start`. |
+| Principia has sent `turn/start` and is waiting for the turn ID. | Principia remembers your request. If the turn is still active when Codex supplies its ID, Principia sends `turn/interrupt`. |
+| Codex is working on the response. | Principia sends `turn/interrupt` for the active turn and waits for Codex to report the outcome. |
+
 ## Recover a message
 
-Select **Reconnect** if Codex goes offline. If delivery is uncertain, check
-saved history before you send the message again. When the original chat
-cannot load, **Move draft to a new chat** lets you recover the message text,
-images, and chat settings.
+1. Select **Reconnect** if Codex goes offline. For an uncertain turn with a
+   known chat, Principia searches that chat's saved history for the turn ID
+   or the original message's client ID.
+2. Check the result in the chat. If Codex recorded a final outcome, Principia
+   shows it. If delivery is still uncertain, check **Chat history** before
+   you send the message again.
+3. Select **Move draft to a new chat** if the original chat cannot load.
+   The new composer keeps the message text, images, and chat settings.
