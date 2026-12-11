@@ -7,6 +7,7 @@ import type { Attempt } from "./managed-attempt";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { ProjectScope } from "./telete-project";
 import { isDefined } from "#src/shared/optional";
+import { managedCiPhases } from "#src/shared/managed-ci";
 import nodePath from "node:path";
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -122,7 +123,7 @@ const job = (value: unknown): value is ManagedCiJob =>
   ) &&
   (!isDefined(value.mergeCleanup) || strings(value.mergeCleanup));
 
-const phases = new Set(["creating", "implementing", "preparing", "submitting", "observing", "skipped", "failed"]);
+const phases = new Set<string>(managedCiPhases);
 const summary = (value: unknown): value is ManagedCiSummary =>
   isJsonObject(value) &&
   typeof value.created === "number" &&
@@ -144,8 +145,35 @@ const savedAttempt = (value: unknown): value is Attempt =>
   textFields(value, ["primary", "common"]) &&
   optionalFields(value, ["base"], "string") &&
   optionalFields(value, ["submissionStartedAt"], "number") &&
-  optionalFields(value, ["prepared", "submissionStarted", "preparationFailed", "cleanupComplete"], "boolean") &&
+  optionalFields(value, ["prepared", "preparationFailed", "cleanupComplete"], "boolean") &&
   (!isDefined(value.env) || (isJsonObject(value.env) && Object.values(value.env).every((field) => typeof field === "string")));
+
+const currentPhase = (phase: unknown, submissionStarted: unknown): unknown => {
+  if (phase !== "submitting") {
+    return phase;
+  }
+  if (submissionStarted === true) {
+    return "awaitingReceipt";
+  }
+  return "readyToSubmit";
+};
+
+const invalidAttempt = "The saved managed CI attempt has an invalid format.";
+
+const decodeAttempt = (value: unknown): Attempt => {
+  if (!isJsonObject(value) || !isJsonObject(value.status) || !optionalFields(value, ["submissionStarted"], "boolean")) {
+    throw new Error(invalidAttempt);
+  }
+  const { status, submissionStarted, ...fields } = value;
+  const record: unknown = { ...fields, status: { ...status, phase: currentPhase(status.phase, submissionStarted) } };
+  if (!savedAttempt(record)) {
+    throw new Error(invalidAttempt);
+  }
+  if (record.status.phase === "awaitingReceipt") {
+    record.status.actions = record.status.actions.filter((action) => action !== "submit");
+  }
+  return record;
+};
 
 const attemptId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u;
 
@@ -165,11 +193,8 @@ const readAttempts = async (directory: string): Promise<(readonly [string, Attem
   });
   const ids = files.filter((file) => file.endsWith(".json")).map((file) => nodePath.basename(file, ".json"));
   return Promise.all(ids.filter((id) => attemptId.test(id)).map(async (id) => {
-    const record: unknown = JSON.parse(await readFile(attemptPaths(directory, id).record, "utf8"));
-    if (!savedAttempt(record)) {
-      throw new Error("The saved managed CI attempt has an invalid format.");
-    }
-    return [id, record] as const;
+    const contents = await readFile(attemptPaths(directory, id).record, "utf8");
+    return [id, decodeAttempt(JSON.parse(contents))] as const;
   }));
 };
 

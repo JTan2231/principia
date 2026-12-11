@@ -43,7 +43,8 @@ interface ManagedCiJob {
   actions: readonly ManagedCiAction[];
 }
 
-type ManagedCiPhase = "creating" | "implementing" | "preparing" | "submitting" | "observing" | "skipped" | "failed";
+const managedCiPhases = ["creating", "implementing", "preparing", "readyToSubmit", "awaitingReceipt", "observing", "skipped", "failed"] as const;
+type ManagedCiPhase = typeof managedCiPhases[number];
 
 interface ManagedCiSummary {
   threadId: string;
@@ -127,7 +128,7 @@ const jobReportIsStale = (captured: DeepReadonly<JobReportPosition>, current: De
   (isDefined(current.releaseOperation) && captured.releaseOperation !== current.releaseOperation) ||
   (isDefined(current.retryId) && captured.retryId !== current.retryId);
 
-export { endpointPhase, jobReportIsStale, jobReportPosition };
+export { endpointPhase, jobReportIsStale, jobReportPosition, managedCiPhases };
 
 export type {
   JobReport,

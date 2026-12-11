@@ -48,6 +48,8 @@ const checkAncestry = async (revision: Revision): Promise<void> => {
   }
 };
 
+type SubmissionIntent = "submit" | "refresh";
+
 interface JobReceipt {
   job: ManagedCiJob;
   warning?: string;
@@ -126,7 +128,7 @@ class ManagedJobs {
     } else {
       await writePrivateJson(this.host.configPath(record.status.clientId), prepared.config);
       Object.assign(record, { env: prepared.env, preparationFailed: false, prepared: true });
-      updateStatus(record, { phase: "submitting" });
+      updateStatus(record, { phase: "readyToSubmit" });
     }
     await this.host.save(record);
   }
@@ -155,20 +157,34 @@ class ManagedJobs {
       await this.host.save(record);
       return;
     }
-    if (record.status.phase === "submitting" && this.host.isActive(record.status.threadId)) {
-      await this.submitOrReconcile(record, true);
+    if (record.status.phase === "readyToSubmit" && this.host.isActive(record.status.threadId)) {
+      await this.submitOrReconcile(record, "submit");
     }
   }
 
+  private requireActive(threadId: string): void {
+    if (!this.host.isActive(threadId)) {
+      throw new Error("The CI attempt is no longer active.");
+    }
+  }
+
+  private async persistAwaitingReceipt(record: Attempt): Promise<void> {
+    const pending: Attempt = { ...record, submissionStartedAt: Date.now() };
+    updateStatus(pending, { actions: [], phase: "awaitingReceipt", unavailable: false });
+    delete pending.status.error;
+    await this.host.save(pending);
+    Object.assign(record, pending);
+  }
+
   private async submit(record: Attempt, commit: string): Promise<JobReceipt> {
-    const { worktree, clientId } = record.status;
+    const { worktree, clientId, threadId } = record.status;
     if ((await commonDirectory(worktree)) !== record.common || (await cleanHead(worktree)) !== commit) {
       throw new Error("The implementation worktree no longer matches the recorded submission.");
     }
     const queue = await this.queue(record);
-    record.submissionStarted = true;
-    record.submissionStartedAt = Date.now();
-    await this.host.save(record);
+    this.requireActive(threadId);
+    await this.persistAwaitingReceipt(record);
+    this.requireActive(threadId);
     const { value, error } = await queueCommand(
       queue,
       ["submit", commit, "--source-worktree", worktree, "--client-reference", clientId],
@@ -177,13 +193,13 @@ class ManagedJobs {
     return { job: await snapshot(value), warning: error?.message };
   }
 
-  private async receipt(record: Attempt, commit: string, submit: boolean): Promise<JobReceipt> {
+  private async receipt(record: Attempt, commit: string, intent: SubmissionIntent): Promise<JobReceipt> {
     const queue = await this.queue(record, true);
     const job = await jobByReference(queue, record.status.clientId);
     if (job) {
       return { job };
     }
-    if (submit && record.submissionStarted !== true && this.host.isActive(record.status.threadId)) {
+    if (intent === "submit" && record.status.phase === "readyToSubmit") {
       return this.submit(record, commit);
     }
     throw new Error("No retained Telete job matches the recorded submission. A pending result can still become available.");
@@ -198,16 +214,16 @@ class ManagedJobs {
     await this.observe(record);
   }
 
-  public async submitOrReconcile(record: Attempt, submit: boolean): Promise<void> {
-    const { commit } = record.status;
-    if (record.prepared !== true || !isDefined(commit) || !commit) {
+  public async submitOrReconcile(record: Attempt, intent: SubmissionIntent): Promise<void> {
+    const { phase, commit } = record.status;
+    if ((phase !== "readyToSubmit" && phase !== "awaitingReceipt") || !isDefined(commit) || !commit) {
       return;
     }
     try {
-      await this.acceptReceipt(record, await this.receipt(record, commit, submit), commit);
+      await this.acceptReceipt(record, await this.receipt(record, commit, intent), commit);
     } catch (error) {
       const actions: ManagedCiAction[] = ["refresh"];
-      if (record.submissionStarted !== true) {
+      if (record.status.phase === "readyToSubmit") {
         actions.push("submit");
       }
       updateStatus(record, { actions, error: message(error), lastChecked: Date.now(), unavailable: true });

@@ -20,13 +20,14 @@ const successLabels: Record<ManagedCiEndpoint, string> = {
   installation: "Principia installed",
 };
 const phaseLabels: Record<ManagedCiSummary["phase"], string> = {
+  awaitingReceipt: "Waiting for Telete receipt",
   creating: "Creating worktree",
   failed: "CI needs attention",
   implementing: "Waiting for implementation",
   observing: "Waiting for job status",
   preparing: "Preparing CI",
+  readyToSubmit: "Ready to submit",
   skipped: "CI skipped",
-  submitting: "Submitting to Telete",
 };
 const jobPhase = (job: Readonly<JobProgress>): string => {
   const phase = endpointPhase(job);
