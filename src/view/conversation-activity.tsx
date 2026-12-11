@@ -1,8 +1,9 @@
 import type { ActivityMessage } from "./snapshots";
 import type { AppBridge } from "#src/shared/rpc";
-import { CopyMessage } from "./copy-message";
+import { CopyButton } from "./copy-button";
 import { MessageImages } from "./message-images";
 import type React from "react";
+import { labels } from "./labels";
 
 const activityStatus = {
   completed: "Completed",
@@ -26,7 +27,7 @@ const ActivityRow = ({ message, copyMessageText }: {
     <MessageImages images={message.images} />
     {message.text && <p className="activity-detail">{message.text}</p>}
     {commentary && message.text && <div className="message-actions">
-      <CopyMessage text={message.text} copyMessageText={copyMessageText} />
+      <CopyButton text={message.text} label={labels.copyMessage} copyMessageText={copyMessageText} />
     </div>}
   </div>;
 };

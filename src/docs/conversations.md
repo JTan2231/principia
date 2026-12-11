@@ -47,18 +47,20 @@ Each chat can have one response in progress. You can open or send a message in
 another chat while Codex responds. Select **Stop response** in the chat that
 you want to stop.
 
-## Copy a message
+## Copy a message or a code block
 
 Select **Copy message** on a user message, Codex reply, or Codex update
 that has text. This action is available in **Chat**, the Ashtray
 **Chat log**, **Draft discussion**, and **Observation discussion**.
 
 The clipboard contains the message as plain text. It keeps the original
-Markdown, including links, code fences, and line breaks. The action
-supports text without null characters.
+Markdown, including links, code fences, and line breaks.
 
-Principia confirms the copy. If the copy fails, select **Copy message**
-again.
+Select **Copy code** on a code block. The clipboard contains the code as
+plain text and keeps its indentation and line breaks.
+
+Both actions support text without null characters. Principia confirms the
+copy. If the copy fails, select the same button again.
 
 ## Send and receive images
 

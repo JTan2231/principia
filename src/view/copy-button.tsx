@@ -9,13 +9,14 @@ const confirmationDurationMs = 2500;
 
 const feedbackFor = (status: CopyStatus): string => {
   if (typeof status === "object") { return status.error; }
-  if (status === "copied") { return labels.messageCopied; }
+  if (status === "copied") { return labels.copied; }
   return "";
 };
 
-const CopyMessage = ({ text, copyMessageText }: {
+const CopyButton = ({ text, copyMessageText, label }: {
   readonly text: string;
   readonly copyMessageText: AppBridge["copyMessageText"];
+  readonly label: string;
 }): React.ReactNode => {
   const [status, setStatus] = React.useState<CopyStatus>("ready");
   React.useEffect(() => {
@@ -30,18 +31,18 @@ const CopyMessage = ({ text, copyMessageText }: {
       await copyMessageText({ text });
       setStatus("copied");
     } catch (error) {
-      setStatus({ error: `${labels.copyMessageFailed} ${messageFor(error)}` });
+      setStatus({ error: `${labels.copyFailed} ${messageFor(error)}` });
     }
   }, [copyMessageText, status, text]);
   const handleCopy = React.useCallback(() => { void copy(); }, [copy]);
 
   return <>
-    <output className="copy-message-status" data-failed={typeof status === "object"}>{feedbackFor(status)}</output>
-    <button type="button" className="icon-button" aria-label={labels.copyMessage} title={labels.copyMessage}
+    <output className="copy-status" data-failed={typeof status === "object"}>{feedbackFor(status)}</output>
+    <button type="button" className="icon-button" aria-label={label} title={label}
       aria-disabled={status === "copying"} onClick={handleCopy}>
       <Icon name="copy" size={16} />
     </button>
   </>;
 };
 
-export { CopyMessage };
+export { CopyButton };

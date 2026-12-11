@@ -1,5 +1,6 @@
 import type { AppBridge, AppEvent, AppEventListener, DesktopRPC } from "#src/shared/rpc";
 import { App } from "./app";
+import { ClipboardBridge } from "./clipboard-bridge";
 import type { DeepReadonly } from "#src/shared/readonly";
 import { Electroview } from "electrobun/view";
 import React from "react";
@@ -82,4 +83,5 @@ const root = document.querySelector("#root");
 if (!root) {
   throw new Error("The Principia view is missing its root element.");
 }
-createRoot(root).render(React.createElement(App, { bridge }));
+createRoot(root).render(React.createElement(ClipboardBridge, { value: bridge.copyMessageText },
+  React.createElement(App, { bridge })));

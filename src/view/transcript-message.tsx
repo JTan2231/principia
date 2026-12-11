@@ -1,5 +1,5 @@
 import { ActivityRow } from "./conversation-activity";
-import { CopyMessage } from "./copy-message";
+import { CopyButton } from "./copy-button";
 import { Icon } from "./icon";
 import { Markdown } from "./markdown";
 import type { Message } from "./snapshots";
@@ -15,7 +15,7 @@ const TranscriptMessage = ({ message, workspace, openConfirmation, editable, rev
   const { actions: { openChatLink }, bridge: { copyMessageText } } = workspace;
   if (message.kind === "activity") { return <ActivityRow message={message} copyMessageText={copyMessageText} />; }
   const canCopy = Boolean(message.text);
-  const copy = canCopy && <CopyMessage text={message.text} copyMessageText={copyMessageText} />;
+  const copy = canCopy && <CopyButton text={message.text} label={labels.copyMessage} copyMessageText={copyMessageText} />;
   if (message.kind === "user") {
     const { selected } = workspace.navigation;
     const turnActions = selected && openConfirmation && (editable || revertible) &&
