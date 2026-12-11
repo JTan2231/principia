@@ -7,6 +7,7 @@ enough to be code, it should be code. Principia is thus an
 instantiation of my SDLC workflows in an agentic era.
 
 - [Use Principia](src/README.md)
+- [Search Principia from the command line](tools/search/README.md)
 - [Use managed CI in the desktop app](src/docs/managed-ci/README.md)
 - [Run from source](ci/docs/build.md#run-from-source)
 - [Build and delivery](ci/README.md)
