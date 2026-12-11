@@ -4,5 +4,22 @@
   "check": { "program": "ci/check.sh", "timeout_seconds": 3600 },
   "prepare": { "program": "ci/check.sh", "args": ["--prepare-installation"], "timeout_seconds": 3600 },
   "deploy": { "program": "ci/install.sh", "timeout_seconds": 300 },
-  "integration": { "mode": "automatic", "branch": "master" }
+  "integration": { "mode": "automatic", "branch": "master" },
+  "batch": {
+    "target": "principia-install",
+    "base": "master",
+    "compose": {
+      "program": "/bin/bash",
+      "args": ["-eu", "-c",
+        "source_commit=$(jq -er .source.submitted_commit \"$TELETE_CONTEXT\")\nscript=$(git show \"$source_commit:$0\")\nexec /bin/bash -c \"$script\" \"$0\"",
+        "ci/compose.sh"]
+    },
+    "merge_repair": {
+      "program": "/bin/bash",
+      "args": ["-eu", "-c",
+        "source_commit=$(jq -er .source.submitted_commit \"$TELETE_CONTEXT\")\nscript=$(git show \"$source_commit:$0\")\nexec /bin/bash -c \"$script\" \"$0\"",
+        "ci/merge-repair.sh"],
+      "timeout_seconds": 900
+    }
+  }
 }

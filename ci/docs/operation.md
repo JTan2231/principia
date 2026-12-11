@@ -10,6 +10,11 @@ Install Telete 0.8.3 or later on `PATH`. Install ShellCheck and `jq` along
 with the [local build tools](build.md#run-from-source). Read `man telete`
 before using Telete.
 
+Make the Codex CLI available to the Telete worker and sign in as the
+worker's user. For installation jobs, CI uses this CLI to resolve merge
+conflicts. It runs Codex in an ephemeral, noninteractive session with
+`--sandbox danger-full-access` and the worker's user permissions.
+
 CI uses the Bun version in [`package.json`](../../package.json). If Bun on
 `PATH` has a different version or is missing, CI checks the matching installed
 Hutch toolchain at `~/.hutch/toolchains/bun/VERSION/macos-arm64`.
@@ -58,14 +63,39 @@ CI compares the commit with its first parent. The diff includes files that
 move into or out of the directory. Run `bun run check:search` to check both
 entry points directly.
 
-For an installation job, Telete combines the checked change with local
-`master`. It builds the signed app from that commit, updates `master`, and
-[installs the verified app](build.md#install-a-signed-build). If installation
-fails, `master` keeps the merged commit.
+### Installation batches
+
+Desktop and terminal installation jobs share the `principia-install` target.
+When the first member passes its check, Telete closes the batch over compatible
+jobs already in the queue. Later jobs enter the next batch. Each member runs
+its own check. The release waits for all members to pass.
+
+Telete starts the first release from `master`. Each subsequent release also
+includes the last successfully installed release. CI merges the checked
+member commits in order in the release leader's private checkout. The
+leader's submitted revision must contain `ci/compose.sh` and
+`ci/merge-repair.sh`. Telete loads both hooks from that revision.
+
+If a member has a merge conflict, Codex inspects the merge base, both sides,
+and the conflicting paths. CI commits the resolution. Telete validates the
+merge commit and resumes composition in the same release. The completed
+member checks stay valid.
+
+Telete prepares the signed app from the combined commit, updates local
+`master`, and [installs the verified app](build.md#install-a-signed-build)
+once for the batch. If `master` moves before publication, Telete recomposes
+and prepares the candidate again. If installation fails, `master` keeps
+the merged commit.
+
+Run `./ci.sh --json status JOB` for any member. Read `release_id` to find the
+shared release and `release_commit` to find its candidate when available.
+Read `release` for the member list, blocker, and next action. A member in
+`waiting_release` reports the leader's stage in `release_phase`.
 
 Keep the `master` checkout clean so Telete can update it. If the job waits
 for a merge because of local edits, commit or set aside those edits. Select
-**Authorize merge** in the draft or run `./ci.sh merge JOB` to continue.
+**Authorize merge** in the draft or run `./ci.sh merge JOB` with any member
+ID to publish the prepared candidate for the batch.
 
 CI reuses the verified Codex and Telete packages under `~/Library/Caches/Principia/ci`.
 Set `PRINCIPIA_CI_CACHE` to an absolute path to use another cache directory.
@@ -86,6 +116,12 @@ commit and includes it in the merge for an installation job.
 - Continue an `awaiting_repair` job by committing a fix based on the commit
   at the job's result ref. Run `./ci.sh repair JOB REVISION` and observe the
   same job.
+- Inspect the shared failure in `./ci.sh --json status JOB` if merge repair
+  fails. Read the stage, reason, and retained diagnostics. For a source
+  conflict, use the diagnostics to correct the affected change, commit it,
+  and submit the corrected revision with the other changes needed for the
+  release. For a worker failure, restore the worker prerequisite and run
+  `./ci.sh retry JOB` with any retained member ID to retry the failed release.
 - Read the retained diagnostics when a job fails. Fix the cause and commit
   the changes before submitting again.
 - Inspect the retained command evidence for a blocked job. Run
@@ -105,8 +141,9 @@ as `./ci.sh`.
 
 Principia uses its bundled Telete. The repository's desktop preparation hook
 sets the repository and queue paths so that desktop and terminal jobs use the
-same queue. The terminal wrapper supplies the Codex wake and automatic repair
-hooks described above.
+same queue. Both installation workflows use the same merge repair command.
+The terminal wrapper also supplies the Codex wake and individual check
+repair hooks described above.
 
 Follow the job in the [desktop CI panel](../../src/docs/managed-ci/operation.md)
 or use `./ci.sh status JOB` from the repository.
