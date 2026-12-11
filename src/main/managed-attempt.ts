@@ -10,7 +10,6 @@ interface Attempt {
   base?: string;
   prepared?: boolean;
   env?: Record<string, string>;
-  submissionStarted?: boolean;
   submissionStartedAt?: number;
   preparationFailed?: boolean;
   cleanupComplete?: boolean;

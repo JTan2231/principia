@@ -312,8 +312,11 @@ class ManagedCi {
     if (record.status.phase === "preparing") {
       return this.jobs.prepare(record);
     }
-    if (record.status.phase === "submitting") {
-      return this.jobs.submitOrReconcile(record, record.submissionStarted !== true);
+    if (record.status.phase === "readyToSubmit") {
+      return this.jobs.submitOrReconcile(record, "submit");
+    }
+    if (record.status.phase === "awaitingReceipt") {
+      return this.jobs.submitOrReconcile(record, "refresh");
     }
     return this.jobs.observe(record);
   }

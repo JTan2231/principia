@@ -40,7 +40,7 @@ const readyToPoll = (record: DeepReadonly<Attempt>, now: number): boolean => {
   if (phase === "preparing") {
     return true;
   }
-  if (phase === "submitting") {
+  if (phase === "readyToSubmit" || phase === "awaitingReceipt") {
     return now - lastChecked >= pollInterval;
   }
   if (phase !== "observing" || !job) {
@@ -80,18 +80,25 @@ const applyJobAction = async (jobs: JobActions, record: Attempt, { action, revis
   }
   await runAction(jobs, record, actionArgs(job, action, revision));
 };
-const performAction = async (jobs: JobActions, record: Attempt, { action, revision }: ActionRequest): Promise<void> => {
-  if (action === "submit" && record.status.actions.includes(action)) {
-    if (record.preparationFailed === true) {
-      await jobs.prepare(record);
-      return;
+const resumeSubmission = async (jobs: JobActions, record: Attempt): Promise<void> => {
+  const { actions, phase } = record.status;
+  if (actions.includes("submit")) {
+    if (phase === "failed" && record.preparationFailed === true) {
+      return jobs.prepare(record);
     }
-    await jobs.submitOrReconcile(record, true);
-    return;
+    if (phase === "readyToSubmit") {
+      return jobs.submitOrReconcile(record, "submit");
+    }
   }
-  if (record.status.phase === "submitting" && action === "refresh") {
-    await jobs.submitOrReconcile(record, false);
-    return;
+  throw new Error("This CI attempt is no longer available for submission.");
+};
+const performAction = async (jobs: JobActions, record: Attempt, { action, revision }: ActionRequest): Promise<void> => {
+  const { phase } = record.status;
+  if (action === "submit") {
+    return resumeSubmission(jobs, record);
+  }
+  if ((phase === "readyToSubmit" || phase === "awaitingReceipt") && action === "refresh") {
+    return jobs.submitOrReconcile(record, action);
   }
   await applyJobAction(jobs, record, { action, revision });
 };

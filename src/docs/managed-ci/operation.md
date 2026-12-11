@@ -72,17 +72,20 @@ or details.
 
 ## Restore status or resume submission
 
+- Correct the reported problem if **Resume submission** is available.
+  For example, commit outstanding changes if preparation reports a dirty
+  worktree. If the worktree is missing, restore the implementation branch
+  at the recorded path. Select **Resume submission** to continue the same
+  approval. Principia repeats preparation if it failed. At **Ready to
+  submit**, it looks up the job by its approval reference. If Telete has no
+  matching job, Principia can submit the prepared commit.
+- Select **Refresh status** to look for the receipt by its approval reference.
+  Principia saves **Waiting for Telete receipt** before it starts the submit
+  command. Recovery in this state only looks up the original receipt, even
+  after a restart. The receipt can appear after Telete records the job.
 - Restore access to the repository or queue volume if it is unavailable.
   Select **Refresh status**. Principia displays the last observed result if
   Telete cannot read the job or has pruned it.
-- Correct the reported problem if **Resume submission** is available. For
-  example, commit outstanding changes in the development worktree if
-  preparation reports a dirty worktree. If the worktree is missing, restore
-  the implementation branch at the recorded path. Select **Resume submission**
-  to continue the same approval.
-- Select **Refresh status** if submission started and the job receipt is
-  unavailable. Principia looks up the original submission by its approval
-  reference. The job can appear after Telete records it.
 
 ## Apply a job action
 
