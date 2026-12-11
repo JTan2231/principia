@@ -32,9 +32,12 @@ observation. Clear the field and select **Save** to remove the guidelines.
 Review permissions before you send a draft request. The [chat permission
 modes](conversations.md#permissions) also apply to drafting.
 
-When the chat shows **Saved to Ashtray**, the matrix appears in the center
-of the window. The **Chat log** sidebar is on the right. In a narrow
-window, the **Chat log** is below the matrix.
+After the draft saves, the matrix appears below the chat header. The
+navigation buttons, change type tabs, layer tabs, and **Show references**
+are below the matrix.
+
+The **Chat log** sidebar is to the right of the draft. In a narrow window,
+the sidebar is below the draft.
 
 Select a layer. Select **Add**, **Modify**, or **Remove** to see that type of
 change. The matrix shows a change within one system on the diagonal. It

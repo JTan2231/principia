@@ -19,7 +19,7 @@ repositories.
 
 ## Read the result
 
-1. Read **CI status** below the draft title.
+1. Read **CI status** below the draft matrix controls.
 2. Expand **Job details and actions**. Check the configuration, development
    worktree, job ID, submitted commit, and available result and release commits.
 3. Check whether the selected [endpoint](README.md#workflow-endpoints) succeeded.

@@ -28,7 +28,7 @@ const tabIndex = (selected: boolean): number => {
   return unfocusable;
 };
 
-const DraftTabs = <Tab extends string>({ label, variant, options, value, onSelect, children, focusPanel = false }: {
+const DraftTabs = <Tab extends string>({ label, variant, options, value, onSelect, children, focusPanel = false, tabsBelowPanel = false }: {
   readonly label: string;
   readonly variant: "layer" | "operation";
   readonly options: readonly TabOption<Tab>[];
@@ -36,6 +36,7 @@ const DraftTabs = <Tab extends string>({ label, variant, options, value, onSelec
   readonly onSelect: (value: Tab) => void;
   readonly children: React.ReactNode;
   readonly focusPanel?: boolean;
+  readonly tabsBelowPanel?: boolean;
 }): React.ReactNode => {
   const id = React.useId();
   const selected = options.findIndex(option => option.value === value);
@@ -66,10 +67,9 @@ const DraftTabs = <Tab extends string>({ label, variant, options, value, onSelec
     tabIndex={optionalAttribute(focusPanel && index === selected, tabStop)}>
     {index === selected && children}
   </div>);
-  return <>
-    <div className={`ashtray-tabs ashtray-${variant}-tabs`} role="tablist" aria-label={label}>{buttons}</div>
-    {panels}
-  </>;
+  const tabList = <div className={`ashtray-tabs ashtray-${variant}-tabs`} role="tablist" aria-label={label}>{buttons}</div>;
+  if (tabsBelowPanel) { return <>{panels}{tabList}</>; }
+  return <>{tabList}{panels}</>;
 };
 
 export { DraftTabs };

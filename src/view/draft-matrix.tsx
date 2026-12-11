@@ -35,13 +35,13 @@ const DraftMatrix = ({ systems, changes, layer, showReferences, openLink, review
       review={review} openConnection={openConnection} toggle={toggle} />
   ), [openConnection, openLink, review, showReferences, toggle]);
   return <>
+    <AshtrayMatrix systems={systems} entries={changes} caption={`${labels.changesBySystem}${layer}`}
+      rowOffset={rowOffset} columnOffset={columnOffset} windowSize={matrixWindowSize}
+      empty={labels.noSystemsInThisDraft} renderCell={renderCell} />
     {lastOffset > 0 && <nav className="draft-matrix-navigation" aria-label="Matrix navigation">
       <DraftMatrixAxis axis="columns" total={systems.length} offset={columnOffset} size={matrixWindowSize} select={setSelectedColumn} />
       <DraftMatrixAxis axis="rows" total={systems.length} offset={rowOffset} size={matrixWindowSize} select={setSelectedRow} />
     </nav>}
-    <AshtrayMatrix systems={systems} entries={changes} caption={`${labels.changesBySystem}${layer}`}
-      rowOffset={rowOffset} columnOffset={columnOffset} windowSize={matrixWindowSize}
-      empty={labels.noSystemsInThisDraft} renderCell={renderCell} />
   </>;
 };
 
