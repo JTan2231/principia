@@ -1,7 +1,7 @@
 import { AshtrayMatrix } from "./ashtray-matrix";
 import type { AshtrayObservation } from "./snapshots";
-import { DraftTabs } from "./draft-tabs";
 import { Markdown } from "./markdown";
+import { PanelTabs } from "./panel-tabs";
 import React from "react";
 import { labels } from "./labels";
 
@@ -27,11 +27,11 @@ const AshtrayObservationView = ({ observation, openLink }: {
       <h1 id={titleId}>{observation.name}</h1>
       <p>{labels.savedToAshtray}</p>
     </header>
-    <DraftTabs label="Layers" variant="layer" options={options}
+    <PanelTabs label="Layers" variant="layer" options={options}
       value={layer} onSelect={setSelectedLayer} focusPanel>
       <AshtrayMatrix rowSystems={systems} columnSystems={systems} entries={entries} caption={`${labels.connectionsBySystem}${layer}`}
         empty={labels.noSystemsInThisObservation} renderCell={renderCell} />
-    </DraftTabs>
+    </PanelTabs>
   </section>;
 };
 

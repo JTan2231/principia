@@ -1,7 +1,7 @@
 import type { AshtrayDraft } from "./snapshots";
 import { DraftMatrix } from "./draft-matrix";
 import type { DraftReview } from "./ashtray-review";
-import { DraftTabs } from "./draft-tabs";
+import { PanelTabs } from "./panel-tabs";
 import React from "react";
 import { labels } from "./labels";
 
@@ -59,13 +59,13 @@ const AshtrayDraftView = ({ draft, openLink, review, children }: {
   const matrix = <DraftMatrix systems={draft.systems} changes={changes} layer={layer} showReferences={showReferences}
     openLink={openLink} review={review} />;
   return <section className="ashtray-draft" aria-label={draft.name}>
-    <DraftTabs label="Layers" variant="layer" options={layerTabs}
+    <PanelTabs label="Layers" variant="layer" options={layerTabs}
       value={layer} onSelect={setSelectedLayer} tabsBelowPanel>
-      <DraftTabs label="Change type" variant="operation" options={categories} value={operation}
+      <PanelTabs label="Change type" variant="operation" options={categories} value={operation}
         focusPanel onSelect={selectOperation} tabsBelowPanel>
         {matrix}
-      </DraftTabs>
-    </DraftTabs>
+      </PanelTabs>
+    </PanelTabs>
     <label className="ashtray-reference-toggle">
       <input type="checkbox" role="switch" aria-checked={showReferences} checked={showReferences} onChange={toggleReferences} />
       {labels.showReferences}

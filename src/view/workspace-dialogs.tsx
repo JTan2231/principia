@@ -1,29 +1,25 @@
 import type { chatCommands, useChatConfirmation } from "./chat-commands";
 import type { ChatWorkspace } from "./use-chat-workspace";
 import { ConfirmationDialog } from "./chat-dialogs";
-import { GuidelinesDialog } from "./guidelines-dialog";
+import { ProjectConfigurationDialogs } from "./project-configuration-dialogs";
 import { ProjectInstructionsDialog } from "./project-instructions-dialog";
 import React from "react";
-import { TeleteEditors } from "./telete-editors";
-import type { useGuidelinesDialog } from "./use-workspace-actions";
-import type { useTeleteEditors } from "./use-telete-editors";
+import type { useProjectConfiguration } from "./use-project-configuration";
 
 const WorkspaceDialogs = ({
   workspace,
   dialog,
   commands,
-  guidelines,
   instructionProjectId,
   closeProjectInstructions,
-  telete,
+  configuration,
 }: {
   readonly workspace: ChatWorkspace;
   readonly dialog: ReturnType<typeof useChatConfirmation>;
   readonly commands: ReturnType<typeof chatCommands>;
-  readonly guidelines: ReturnType<typeof useGuidelinesDialog>;
   readonly instructionProjectId: string;
   readonly closeProjectInstructions: () => void;
-  readonly telete: ReturnType<typeof useTeleteEditors>;
+  readonly configuration: ReturnType<typeof useProjectConfiguration>;
 }): React.ReactNode => {
   const {
     bridge,
@@ -32,13 +28,12 @@ const WorkspaceDialogs = ({
   const instructionProject = workspace.feeds.folders.find(folder => folder.id === instructionProjectId);
   return (
     <>
-      <TeleteEditors
+      <ProjectConfigurationDialogs
         folders={workspace.feeds.folders}
         bridge={bridge}
-        state={telete}
+        state={configuration}
         refreshPreview={ci.refreshPreview}
       />
-      <GuidelinesDialog bridge={bridge} guidelines={guidelines} />
       {instructionProject && <ProjectInstructionsDialog key={instructionProject.id} bridge={bridge}
         folder={instructionProject} onClose={closeProjectInstructions} />}
       <ConfirmationDialog

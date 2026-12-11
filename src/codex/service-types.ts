@@ -30,7 +30,7 @@ interface CodexServiceOptions {
   readonly chatStartingSettings?: ChatPreference<ChatStartingSettings>;
   readonly ashtray?: AshtrayStorage;
   readonly draftDiscussions?: DraftDiscussionStorage;
-  readonly readAshtrayGuidelines?: () => Promise<string | null>;
+  readonly readAshtrayGuidelines?: (projectId: string) => Promise<string | null>;
   readonly readProjectInstructions?: (projectId: string) => Promise<ProjectInstructions | null>;
   readonly managedCi?: {
     readonly begin: (

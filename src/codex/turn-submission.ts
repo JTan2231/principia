@@ -129,7 +129,7 @@ class TurnSubmission {
     if (folder) {
       await checkProjectPath(folder.path);
     }
-    const outputSchema = await this.outputSchema({ attempt, mode });
+    const outputSchema = await this.outputSchema({ attempt, folder, mode });
     if (attempt) {
       await this.storeDraftAttempt(threadId, clientId, attempt);
     } else if (input.permissions) {
@@ -138,11 +138,13 @@ class TurnSubmission {
     return outputSchema;
   }
 
-  private async outputSchema({ attempt, mode }: DeepReadonly<Pick<Context, "attempt" | "mode">>): Promise<Dispatch["outputSchema"]> {
+  private async outputSchema(
+    { attempt, folder, mode }: DeepReadonly<Pick<Context, "attempt" | "folder" | "mode">>,
+  ): Promise<Dispatch["outputSchema"]> {
     if (mode !== "drafting") {
       return optional();
     }
-    const guidelines = await this.options.settings.readAshtrayGuidelines?.();
+    const guidelines = folder && await this.options.settings.readAshtrayGuidelines?.(folder.id);
     if (attempt?.type === "ashtray-observation") {
       return ashtrayObservationOutputSchema(guidelines);
     }

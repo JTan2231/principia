@@ -13,14 +13,6 @@ interface WorkspaceActionsResult {
   readonly setDialogError: React.Dispatch<React.SetStateAction<string>>;
 }
 
-interface GuidelinesDialogResult {
-  readonly closeGuidelines: () => void;
-  readonly editingGuidelines: boolean;
-  readonly openGuidelines: () => void;
-  readonly savingGuidelines: boolean;
-  readonly setSavingGuidelines: React.Dispatch<React.SetStateAction<boolean>>;
-}
-
 const useWorkspaceActions = (bridge: AppBridge): WorkspaceActionsResult => {
   const [actionError, setActionError] = useState("");
   const [dialogError, setDialogError] = useState("");
@@ -52,12 +44,4 @@ const useWorkspaceActions = (bridge: AppBridge): WorkspaceActionsResult => {
   return { actionError, busy, dialogError, openChatLink, run, setActionError, setDialogError };
 };
 
-const useGuidelinesDialog = (): GuidelinesDialogResult => {
-  const [editingGuidelines, setEditingGuidelines] = useState(false);
-  const [savingGuidelines, setSavingGuidelines] = useState(false);
-  const closeGuidelines = useCallback(() => { setEditingGuidelines(false); }, []);
-  const openGuidelines = useCallback(() => { setEditingGuidelines(true); }, []);
-  return { closeGuidelines, editingGuidelines, openGuidelines, savingGuidelines, setSavingGuidelines };
-};
-
-export { useGuidelinesDialog, useWorkspaceActions };
+export { useWorkspaceActions };

@@ -33,7 +33,7 @@ interface RevisionOptions {
   readonly rememberSpeed: (threadId: string, speed: ModelSpeed) => Promise<void>;
   readonly chatSpeeds?: CodexServiceOptions["chatSpeeds"];
   readonly ashtray?: CodexServiceOptions["ashtray"];
-  readonly readAshtrayGuidelines?: () => Promise<string | null>;
+  readonly readAshtrayGuidelines?: CodexServiceOptions["readAshtrayGuidelines"];
   readonly readProjectInstructions?: CodexServiceOptions["readProjectInstructions"];
   readonly findTurn: (threadId: string, clientId: string) => Promise<Turn | undefined>;
   readonly checkCwd: (source: Thread) => Promise<string>;
@@ -104,10 +104,9 @@ class RevisionForks {
     return { comments: checkedComments, draft: ashtray.draft, sourceClientId: ashtray.clientId, threadId };
   }
   public async context({ threadId, sourceClientId }: RevisionSource): Promise<ForkContext> {
-    const [{ thread }, turn, guidelines, speed] = await Promise.all([
+    const [{ thread }, turn, speed] = await Promise.all([
       this.options.transport.request("thread/read", { threadId }),
       this.options.findTurn(threadId, sourceClientId),
-      this.options.readAshtrayGuidelines?.(),
       this.options.chatSpeeds?.read(threadId),
     ]);
     if (turn?.status !== "completed") {
@@ -118,16 +117,19 @@ class RevisionForks {
     if (turn.items.some((item) => item.type === "contextCompaction")) {
       ({ imageInputs } = originalRequest(turn, sourceClientId, thread.cwd));
     }
-    const [cwd, instructions] = await Promise.all([
-      this.options.checkCwd(thread), this.projectInstructions(thread.projectId),
+    const [cwd, settings] = await Promise.all([
+      this.options.checkCwd(thread), this.projectSettings(thread.projectId),
     ]);
-    return { cwd, guidelines, imageInputs, instructions, lastTurnId: turn.id, source: thread, speed };
+    return { ...settings, cwd, imageInputs, lastTurnId: turn.id, source: thread, speed };
   }
-  private async projectInstructions(projectId: string | null): Promise<ProjectInstructions | null> {
-    if (hasText(projectId)) {
-      return nullable(await this.options.readProjectInstructions?.(projectId));
+  private async projectSettings(projectId: string | null): Promise<Pick<ForkContext, "guidelines" | "instructions">> {
+    if (!hasText(projectId)) {
+      return { guidelines: optional(), instructions: nullable() };
     }
-    return nullable();
+    const [guidelines, instructions] = await Promise.all([
+      this.options.readAshtrayGuidelines?.(projectId), this.options.readProjectInstructions?.(projectId),
+    ]);
+    return { guidelines, instructions: nullable(instructions) };
   }
   public async fork(
     threadId: string,

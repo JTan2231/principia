@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import type { AppBridge } from "#src/shared/rpc";
+import type { Lifetime } from "./use-async-request";
+import { useAsyncRequest } from "./use-async-request";
 
 interface GuidelinesResult {
   readonly error: string;
@@ -19,13 +21,12 @@ const guidelinesError = (action: "load" | "save", error: unknown): string => {
   return message;
 };
 
-const useGuidelines = (bridge: GuidelinesBridge): GuidelinesResult => {
+const useGuidelines = (bridge: GuidelinesBridge, projectId: string): GuidelinesResult => {
   const [value, setValue] = useState<string>();
   const [error, setError] = useState("");
-  const lifetime = useRef(new AbortController());
-  const load = useCallback(async (signal: Readonly<Pick<AbortSignal, "aborted">>): Promise<void> => {
+  const load = useCallback(async (signal: Lifetime): Promise<void> => {
     try {
-      const saved = await bridge.getAshtrayGuidelines();
+      const saved = await bridge.getAshtrayGuidelines({ projectId });
       if (!signal.aborted) {
         setValue(saved ?? "");
       }
@@ -34,21 +35,9 @@ const useGuidelines = (bridge: GuidelinesBridge): GuidelinesResult => {
         setError(guidelinesError("load", error_));
       }
     }
-  }, [bridge]);
-  useEffect(() => {
-    const controller = new AbortController();
-    lifetime.current = controller;
-    queueMicrotask(() => {
-      if (!controller.signal.aborted) {
-        void load(controller.signal);
-      }
-    });
-    return (): void => { controller.abort(); };
-  }, [load]);
-  const retry = (): void => {
-    setError("");
-    void load(lifetime.current.signal);
-  };
+  }, [bridge, projectId]);
+  const start = useAsyncRequest(true, load);
+  const retry = useCallback(() => { setError(""); start(); }, [start]);
   return { error, retry, setError, setValue, value };
 };
 

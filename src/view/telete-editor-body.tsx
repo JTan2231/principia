@@ -23,7 +23,7 @@ interface BodyProps {
 const TeleteEditorBody = ({ files, drafts, dryRun, result, saving, dirty, valid, bodyRef, onReload }: BodyProps): React.ReactNode => {
   const { draft, setDraft } = drafts;
   const { path } = files;
-  return <div className="dialog-body telete-body" ref={bodyRef}>
+  return <div className="dialog-body project-configuration-body telete-body" ref={bodyRef}>
     <ConfigFileSelector files={files} saving={saving} loaded={Boolean(draft)} dirty={dirty} error={drafts.error} onReload={onReload} />
     <ConfigSaveResult result={result} path={path} loaded={Boolean(draft)} />
     <DryRunResult state={dryRun} currentPath={path} currentSource={draft?.source} />

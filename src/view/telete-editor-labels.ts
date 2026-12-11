@@ -2,7 +2,6 @@ const editorLabels = {
   cancel: "Cancel dry run",
   cancelled: "Dry run cancelled",
   cancelling: "Cancelling…",
-  close: "×",
   commitPrefix: " at commit ",
   configurationFile: "Configuration file",
   discard: "Discard edits and reload",
@@ -31,7 +30,6 @@ const editorLabels = {
   separator: " · ",
   stderr: "Standard error",
   stdout: "Standard output",
-  title: "Telete configuration",
   unsaved: "Unsaved changes",
   upToDate: "The configuration is up to date.",
 } as const;

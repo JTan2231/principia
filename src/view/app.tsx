@@ -7,8 +7,7 @@ import React from "react";
 import { WorkspaceDialogs } from "./workspace-dialogs";
 import { WorkspaceMain } from "./workspace-main";
 import { useChatWorkspace } from "./use-chat-workspace";
-import { useGuidelinesDialog } from "./use-workspace-actions";
-import { useTeleteEditors } from "./use-telete-editors";
+import { useProjectConfiguration } from "./use-project-configuration";
 
 const accountStatus = ({
   appState,
@@ -40,8 +39,7 @@ const App = ({ bridge }: { readonly bridge: AppBridge }): React.ReactNode => {
   const workspace = useChatWorkspace(bridge);
   const { ci } = workspace.conversation;
   const dialog = useChatConfirmation(workspace);
-  const guidelines = useGuidelinesDialog();
-  const telete = useTeleteEditors();
+  const configuration = useProjectConfiguration();
   const [instructionProjectId, setInstructionProjectId] = React.useState("");
   const closeProjectInstructions = React.useCallback(() => { setInstructionProjectId(""); }, []);
   const commands = chatCommands(workspace, dialog);
@@ -62,12 +60,11 @@ const App = ({ bridge }: { readonly bridge: AppBridge }): React.ReactNode => {
         statusText={statusText}
         accountAction={commands.accountAction}
         deleteChat={commands.confirmDeleteChat}
-        openGuidelines={guidelines.openGuidelines}
       />
       <WorkspaceMain
         addProjectFolder={commands.addProjectFolder}
         openProjectInstructions={setInstructionProjectId}
-        openTelete={telete.open}
+        openProjectConfiguration={configuration.open}
         workspace={workspace}
         openConfirmation={dialog.openConfirmation}
         accountAction={commands.accountAction}
@@ -77,10 +74,9 @@ const App = ({ bridge }: { readonly bridge: AppBridge }): React.ReactNode => {
         workspace={workspace}
         dialog={dialog}
         commands={commands}
-        guidelines={guidelines}
         instructionProjectId={instructionProjectId}
         closeProjectInstructions={closeProjectInstructions}
-        telete={telete}
+        configuration={configuration}
       />
     </div></ImageBridge>
   );

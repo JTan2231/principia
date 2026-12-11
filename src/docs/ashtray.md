@@ -12,15 +12,20 @@ the app's process path, in `~/.local/bin`, or in `~/.cargo/bin`.
 
 ## Set drafting guidelines
 
-1. Select **Ashtray guidelines** in the sidebar.
-2. Enter guidelines for Codex. For example, enter “Use the technical and
+1. Select the [project in a new tab](conversations.md#project-folders).
+2. Select **Project configuration**, then select **Ashtray guidelines**.
+3. Enter up to 65,536 characters. For example, enter “Use the technical and
    product layers.”
-3. Select **Save**.
+4. Select **Save**.
 
-Principia starts with an empty field. You can enter up to 65,536 characters.
-Principia stores this preference in your local profile. Codex receives the
-latest saved guidelines when it creates or revises a draft or creates an
-observation. Clear the field and select **Save** to remove the guidelines.
+Each project starts with an empty field. Principia keeps the saved text in
+private application data for that project. The tab works with any project
+folder, including a folder without Git or a Telete configuration.
+
+Codex uses the project's latest saved guidelines to create or revise a
+draft or to create an observation. Clear the field and select **Save** to
+remove that project's guidelines. Close the dialog to discard unsaved
+guidelines edits.
 
 ## Create a draft
 

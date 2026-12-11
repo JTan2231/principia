@@ -8,7 +8,7 @@ const WorkspaceMain = (props: ChatMainProps): React.ReactNode => {
   return <>
     <ChatMain workspace={props.workspace} accountAction={props.accountAction} openConfirmation={props.openConfirmation}
       statusText={props.statusText} addProjectFolder={props.addProjectFolder}
-      openProjectInstructions={props.openProjectInstructions} openTelete={props.openTelete} />
+      openProjectInstructions={props.openProjectInstructions} openProjectConfiguration={props.openProjectConfiguration} />
     {navigation.surface === "telete" && <TeleteDashboard bridge={bridge} navigation={navigation}
       chats={feeds.chats} listedChats={feeds.listedChats} ready={connection.ready} revision={connection.revision} />}
   </>;

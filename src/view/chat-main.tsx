@@ -16,7 +16,7 @@ const ChatMain = ({
   workspace,
   addProjectFolder,
   openProjectInstructions,
-  openTelete,
+  openProjectConfiguration,
   openConfirmation,
   accountAction,
   statusText,
@@ -35,7 +35,7 @@ const ChatMain = ({
     <main className="workspace" id="chat-workspace" tabIndex={noTab}
       aria-labelledby="chat-workspace-title" hidden={workspace.navigation.surface !== "chat"}>
       <WorkspaceHeader workspace={workspace} openConfirmation={openConfirmation} addProjectFolder={addProjectFolder}
-        openProjectInstructions={openProjectInstructions} openTelete={openTelete} />
+        openProjectInstructions={openProjectInstructions} openProjectConfiguration={openProjectConfiguration} />
       <WorkspaceNotices workspace={workspace} />
       <div className={stageClass} data-draft={showingDraft} data-orientation={resize.orientation} ref={stageRef}>
         <SavedAshtrayRecord workspace={workspace} />

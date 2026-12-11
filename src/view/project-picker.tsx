@@ -10,7 +10,7 @@ const projectLabel = "Project";
 const workspaceLabel = "Profile workspace";
 const folderLabel = "Project folder";
 
-const ProjectPicker = ({ workspace, addProjectFolder, openProjectInstructions, openTelete }: ProjectPickerActions & {
+const ProjectPicker = ({ workspace, addProjectFolder, openProjectInstructions, openProjectConfiguration }: ProjectPickerActions & {
   readonly workspace: ChatWorkspace;
 }): React.ReactNode => {
   const { feeds: { folders, project, projects }, navigation: { composerProjectId, setComposerProject } } = workspace;
@@ -32,7 +32,8 @@ const ProjectPicker = ({ workspace, addProjectFolder, openProjectInstructions, o
   const add = <button type="button" className="text-button" disabled={disabled} onClick={addProjectFolder}>
     <Icon name="plus" size={14} />{labels.addFolder}
   </button>;
-  const controls = project && <ProjectActions folder={project} openProjectInstructions={openProjectInstructions} openTelete={openTelete} />;
+  const controls = project && <ProjectActions folder={project} openProjectInstructions={openProjectInstructions}
+    openProjectConfiguration={openProjectConfiguration} />;
   const row = <div className="project-picker-controls">{select}{controls}{add}</div>;
   return <div className="project-picker">
     <label htmlFor="composer-project">{projectLabel}</label>

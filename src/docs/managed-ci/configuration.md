@@ -10,13 +10,14 @@ object. Otherwise, it offers **Check**.
 
 ## Edit a Telete configuration
 
-1. Select the [project in a new tab](../conversations.md#project-folders). Open **Telete configuration**.
-2. Select a configuration file. Use the workflow labels to identify which
+1. Select the [project in a new tab](../conversations.md#project-folders).
+2. Select **Project configuration**. The **Telete** tab opens.
+3. Select a configuration file. Use the workflow labels to identify which
    scopes use that file. For an unconfigured Git project, select `telete.json`
    to create it.
-3. Edit the fields. Open the JSON source to edit the file directly or correct
+4. Edit the fields. Open the JSON source to edit the file directly or correct
    invalid JSON.
-4. Select **Save and commit** to make a local commit for this file without
+5. Select **Save and commit** to make a local commit for this file without
    starting CI. Read the commit ID in the editor.
 
 Use a regular file in the project worktree for the configuration. Use a

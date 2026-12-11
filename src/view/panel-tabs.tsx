@@ -10,6 +10,11 @@ interface TabOption<Tab> {
 const tabStep = 1;
 const tabStop = 0;
 const unfocusable = -1;
+const styles = {
+  configuration: "project-configuration",
+  layer: "ashtray-layer",
+  operation: "ashtray-operation",
+} as const;
 
 const nextIndex = (key: string, selected: number, length: number): number => {
   switch (key) {
@@ -28,13 +33,16 @@ const tabIndex = (selected: boolean): number => {
   return unfocusable;
 };
 
-const DraftTabs = <Tab extends string>({ label, variant, options, value, onSelect, children, focusPanel = false, tabsBelowPanel = false }: {
+const PanelTabs = <Tab extends string>({
+  label, variant, options, value, onSelect, children, panels, focusPanel = false, tabsBelowPanel = false,
+}: {
   readonly label: string;
-  readonly variant: "layer" | "operation";
+  readonly variant: "layer" | "operation" | "configuration";
   readonly options: readonly TabOption<Tab>[];
   readonly value: Tab;
   readonly onSelect: (value: Tab) => void;
-  readonly children: React.ReactNode;
+  readonly children?: React.ReactNode;
+  readonly panels?: Readonly<Record<Tab, React.ReactNode>>;
   readonly focusPanel?: boolean;
   readonly tabsBelowPanel?: boolean;
 }): React.ReactNode => {
@@ -62,14 +70,14 @@ const DraftTabs = <Tab extends string>({ label, variant, options, value, onSelec
     tabIndex={tabIndex(index === selected)} onClick={select} onKeyDown={navigate}>
     {option.label}{isDefined(option.count) && <span className="ashtray-tab-count">{option.count}</span>}
   </button>);
-  const panels = options.map((option, index) => <div key={option.value} className={`ashtray-${variant}-panel`} role="tabpanel"
+  const tabPanels = options.map((option, index) => <div key={option.value} className={`${styles[variant]}-panel`} role="tabpanel"
     id={`${id}-panel-${index}`} aria-labelledby={`${id}-tab-${index}`} hidden={index !== selected}
     tabIndex={optionalAttribute(focusPanel && index === selected, tabStop)}>
-    {index === selected && children}
+    {panels?.[option.value] ?? (index === selected && children)}
   </div>);
-  const tabList = <div className={`ashtray-tabs ashtray-${variant}-tabs`} role="tablist" aria-label={label}>{buttons}</div>;
-  if (tabsBelowPanel) { return <>{panels}{tabList}</>; }
-  return <>{tabList}{panels}</>;
+  const tabList = <div className={`panel-tabs ${styles[variant]}-tabs`} role="tablist" aria-label={label}>{buttons}</div>;
+  if (tabsBelowPanel) { return <>{tabPanels}{tabList}</>; }
+  return <>{tabList}{tabPanels}</>;
 };
 
-export { DraftTabs };
+export { PanelTabs };

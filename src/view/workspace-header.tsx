@@ -6,7 +6,7 @@ import type React from "react";
 import { WorkspaceSettings } from "./workspace-settings";
 
 const WorkspaceHeader = ({
-  workspace, openConfirmation, addProjectFolder, openProjectInstructions, openTelete,
+  workspace, openConfirmation, addProjectFolder, openProjectInstructions, openProjectConfiguration,
 }: HeaderProps & ProjectPickerActions): React.ReactNode => {
   const { connection, conversation, feeds } = workspace;
   const { canCompose, isNewChat, showComposer } = conversation;
@@ -16,7 +16,7 @@ const WorkspaceHeader = ({
     <HeaderMain workspace={workspace} openConfirmation={openConfirmation} />
     {(isNewChat || showSettings) && <div className="chat-settings">
       {isNewChat && <ProjectPicker workspace={workspace} addProjectFolder={addProjectFolder}
-        openProjectInstructions={openProjectInstructions} openTelete={openTelete} />}
+        openProjectInstructions={openProjectInstructions} openProjectConfiguration={openProjectConfiguration} />}
       {showSettings && <WorkspaceSettings workspace={workspace} />}
     </div>}
   </header>;

@@ -22,7 +22,6 @@ interface SidebarProps {
   readonly statusText: string;
   readonly accountAction: () => void;
   readonly deleteChat: (chat: ChatSummary) => void;
-  readonly openGuidelines: () => void;
 }
 
 type HistoryProps = Pick<SidebarProps, "navigation" | "feeds" | "ciAttention" | "busy" | "deleteChat"> & {

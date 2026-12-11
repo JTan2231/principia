@@ -10,7 +10,8 @@ and output. It uses the bundled Telete executable for managed CI.
 | Data | Owner |
 | --- | --- |
 | Projects, chat history, names, and archive state | Codex stores these records in the Principia profile. |
-| Composer defaults, starting model settings, chat speeds and permissions, project instructions, Ashtray guidelines, draft status, and observation records | Principia stores these records in its application data directory. |
+| Composer defaults, starting model settings, chat speeds and permissions, draft status, and observation records | Principia stores these records in its application data directory. |
+| Project instructions and Ashtray guidelines | Principia stores these settings for each project in its private application data. |
 | Managed CI approval records and last observed job results | Principia stores these records in its application data directory. |
 | Live CI jobs and queue state | Telete stores these records in the repository's configured state directory. |
 | ChatGPT session credentials | Codex uses macOS Keychain. |

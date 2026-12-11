@@ -6,16 +6,16 @@ import { labels } from "./labels";
 interface ProjectPickerActions {
   readonly addProjectFolder: () => void;
   readonly openProjectInstructions: (projectId: string) => void;
-  readonly openTelete: (projectId: string) => void;
+  readonly openProjectConfiguration: (projectId: string) => void;
 }
 
 const ProjectActions = ({
   folder,
   openProjectInstructions,
-  openTelete,
-}: Pick<ProjectPickerActions, "openProjectInstructions" | "openTelete"> & { readonly folder: ProjectFolder }): React.ReactNode => {
+  openProjectConfiguration,
+}: Pick<ProjectPickerActions, "openProjectInstructions" | "openProjectConfiguration"> & { readonly folder: ProjectFolder }): React.ReactNode => {
   const { id, name } = folder;
-  const configure = React.useCallback(() => { openTelete(id); }, [id, openTelete]);
+  const configure = React.useCallback(() => { openProjectConfiguration(id); }, [id, openProjectConfiguration]);
   const editInstructions = React.useCallback(() => { openProjectInstructions(id); }, [id, openProjectInstructions]);
   const instructionsButton = (
     <button
@@ -30,8 +30,8 @@ const ProjectActions = ({
       type="button"
       className="icon-button"
       aria-haspopup="dialog"
-      aria-label={`Telete configuration for ${name}`}
-      title="Telete configuration"
+      aria-label={`${labels.projectConfiguration} for ${name}`}
+      title={labels.projectConfiguration}
       onClick={configure}
     >
       <Icon name="settings" size={16} />

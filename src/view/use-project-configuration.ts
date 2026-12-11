@@ -1,13 +1,13 @@
 import React from "react";
 
-interface TeleteEditorsResult {
+interface ProjectConfiguration {
   readonly handleClose: () => void;
   readonly open: (projectId: string) => void;
-  readonly openId: string | undefined;
+  readonly openId: string;
   readonly visited: ReadonlySet<string>;
 }
 
-const useTeleteEditors = (): TeleteEditorsResult => {
+const useProjectConfiguration = (): ProjectConfiguration => {
   const [openId, setOpenId] = React.useState("");
   const [visited, setVisited] = React.useState<ReadonlySet<string>>(() => new Set());
   const open = React.useCallback((projectId: string) => {
@@ -18,4 +18,4 @@ const useTeleteEditors = (): TeleteEditorsResult => {
   return { handleClose, open, openId, visited };
 };
 
-export { useTeleteEditors };
+export { useProjectConfiguration };

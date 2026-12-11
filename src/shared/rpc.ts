@@ -179,8 +179,8 @@ interface AppRequests {
   getState: Request<undefined, AppState>;
   getNewChatDefaults: Request<undefined, NewChatDefaults>;
   setNewChatDefaults: Request<NewChatDefaults, void>;
-  getAshtrayGuidelines: Request<undefined, string | null>;
-  setAshtrayGuidelines: Request<{ guidelines: string; }, void>;
+  getAshtrayGuidelines: Request<{ projectId: string; }, string | null>;
+  setAshtrayGuidelines: Request<{ projectId: string; guidelines: string; }, void>;
   reconnect: Request<undefined, AppState>;
   login: Request<undefined, void>;
   cancelLogin: Request<undefined, void>;

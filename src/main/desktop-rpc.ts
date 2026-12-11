@@ -98,16 +98,27 @@ const reportActions = (
 const settingActions = (
   host: RpcHost,
 ): RequestHandlers<"getAshtrayGuidelines" | "getNewChatDefaults" | "setAshtrayGuidelines" | "setNewChatDefaults"> => ({
-  getAshtrayGuidelines: async () => host.guidelines.read(),
+  getAshtrayGuidelines: async (params): Reply<"getAshtrayGuidelines"> => {
+    if (!isJsonObject(params)) {
+      throw new Error("Select a project.");
+    }
+    text(params.projectId, "project ID", maxIdentifierLength);
+    return host.guidelines.read(params.projectId);
+  },
   getNewChatDefaults: async () => host.defaults.read(),
   setAshtrayGuidelines: async (params): Reply<"setAshtrayGuidelines"> => {
     if (host.isClosing()) {
       throw new Error("Principia is closing.");
     }
-    if (!isJsonObject(params) || typeof params.guidelines !== "string" || params.guidelines.length > ASHTRAY_GUIDELINES_MAX_LENGTH) {
+    if (!isJsonObject(params)) {
+      throw new Error("Select a project.");
+    }
+    const { projectId, guidelines } = params;
+    text(projectId, "project ID", maxIdentifierLength);
+    if (typeof guidelines !== "string" || guidelines.length > ASHTRAY_GUIDELINES_MAX_LENGTH) {
       throw new Error("Use at most 65,536 characters for Ashtray guidelines.");
     }
-    return host.guidelines.write(params.guidelines);
+    return host.guidelines.write(projectId, guidelines);
   },
   setNewChatDefaults: async (params): Reply<"setNewChatDefaults"> => {
     if (host.isClosing()) {
