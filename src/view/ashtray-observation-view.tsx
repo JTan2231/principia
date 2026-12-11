@@ -29,7 +29,7 @@ const AshtrayObservationView = ({ observation, openLink }: {
     </header>
     <DraftTabs label="Layers" variant="layer" options={options}
       value={layer} onSelect={setSelectedLayer} focusPanel>
-      <AshtrayMatrix systems={systems} entries={entries} caption={`${labels.connectionsBySystem}${layer}`}
+      <AshtrayMatrix rowSystems={systems} columnSystems={systems} entries={entries} caption={`${labels.connectionsBySystem}${layer}`}
         empty={labels.noSystemsInThisObservation} renderCell={renderCell} />
     </DraftTabs>
   </section>;
