@@ -24,7 +24,7 @@ const cellContent = (content: React.ReactNode, windowSize?: number): React.React
 };
 
 const AshtrayMatrix = <Entry extends MatrixEntry>({
-  rowSystems, columnSystems, entries, caption, empty, renderCell, rowOffset = 0, columnOffset = 0, windowSize,
+  rowSystems, columnSystems, entries, caption, empty, renderCell, rowOffset = 0, columnOffset = 0, tableRef, windowSize,
 }: {
   readonly rowSystems: readonly string[];
   readonly columnSystems: readonly string[];
@@ -35,6 +35,7 @@ const AshtrayMatrix = <Entry extends MatrixEntry>({
   readonly caption: string;
   readonly empty: string;
   readonly renderCell: (entries?: readonly Entry[]) => React.ReactNode;
+  readonly tableRef?: React.RefObject<HTMLTableElement | null>;
 }): React.ReactNode => {
   if (rowSystems.length === 0 || columnSystems.length === 0) { return <p className="ashtray-empty">{empty}</p>; }
 
@@ -55,7 +56,7 @@ const AshtrayMatrix = <Entry extends MatrixEntry>({
     })}
   </tr>);
   const header = <thead><tr><th scope="col">{labels.systems}</th>{headings}</tr></thead>;
-  return <table className="ashtray-matrix">
+  return <table className="ashtray-matrix" ref={tableRef}>
     <caption className="visually-hidden">{caption}</caption>
     {header}
     <tbody>{rows}</tbody>

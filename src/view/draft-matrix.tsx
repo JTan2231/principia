@@ -5,10 +5,16 @@ import { DraftMatrixAxis } from "./draft-matrix-axis";
 import type { DraftReview } from "./ashtray-review";
 import React from "react";
 import { labels } from "./labels";
+import { useDraftMatrixWheel } from "./use-draft-matrix-wheel";
 
 type AshtrayChange = AshtrayDraft["changes"][number];
 
 const matrixWindowSize = 3;
+
+const emptyMatrixLabel = (systems: readonly string[]): string => {
+  if (systems.length === 0) { return labels.noSystemsInThisDraft; }
+  return labels.noChanges;
+};
 
 const useMatrixAxis = (total: number): {
   readonly lastOffset: number;
@@ -39,6 +45,7 @@ const DraftMatrix = ({ systems, changes, layer, showReferences, openLink, review
   }, [changes]);
   const rows = useMatrixAxis(rowSystems.length);
   const columns = useMatrixAxis(columnSystems.length);
+  const tableRef = useDraftMatrixWheel(rows.offset, rows.lastOffset, rows.select);
   const [openConnection, setOpenConnection] = React.useState<number | false>(false);
   const toggle = React.useCallback((connectionId: number) => {
     setOpenConnection(previous => {
@@ -50,11 +57,10 @@ const DraftMatrix = ({ systems, changes, layer, showReferences, openLink, review
     <CellChanges entries={entries} showReferences={showReferences} openLink={openLink}
       review={review} openConnection={openConnection} toggle={toggle} />
   ), [openConnection, openLink, review, showReferences, toggle]);
-  let empty: string = labels.noChanges;
-  if (systems.length === 0) { empty = labels.noSystemsInThisDraft; }
   return <>
     <AshtrayMatrix rowSystems={rowSystems} columnSystems={columnSystems} entries={changes} caption={`${labels.changesBySystem}${layer}`}
-      rowOffset={rows.offset} columnOffset={columns.offset} windowSize={matrixWindowSize} empty={empty} renderCell={renderCell} />
+      rowOffset={rows.offset} columnOffset={columns.offset} windowSize={matrixWindowSize} empty={emptyMatrixLabel(systems)} renderCell={renderCell}
+      tableRef={tableRef} />
     {(rows.lastOffset > 0 || columns.lastOffset > 0) && <nav className="draft-matrix-navigation" aria-label="Matrix navigation">
       {columns.lastOffset > 0 && <DraftMatrixAxis axis="columns" total={columnSystems.length} offset={columns.offset}
         size={matrixWindowSize} select={columns.select} />}

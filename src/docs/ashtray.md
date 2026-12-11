@@ -53,8 +53,12 @@ column.
 The matrix shows up to three system rows and three data columns at a time.
 The **Systems** column identifies each visible row. Use the left and right
 buttons to move one column if the matrix has more than three data columns.
-Use the up and down buttons to move one row if the matrix has more than three
-system rows. Scroll inside a cell to read a long change.
+If the matrix has more than three system rows, use the up and down buttons
+to move one row. Scroll up or down over the matrix to move through its rows.
+
+Scroll inside a cell to read a long change or its references. When you reach
+the edge of the cell's content, continue to scroll in the same direction to
+see more rows if they are available.
 
 Turn on **Show references** to see references below each connection. The
 toggle starts off when you open a draft. The setting applies to all layers
