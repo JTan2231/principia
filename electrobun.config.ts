@@ -14,6 +14,7 @@ export = {
       legal: "legal",
       "src/view/index.html": "views/main/index.html",
       "src/view/styles.css": "views/main/styles.css",
+      "tools/search": "search",
     },
     mac: {
       bundleMode: "expanded",

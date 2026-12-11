@@ -85,6 +85,7 @@ const startup = {
   },
   owner,
   publish,
+  searchDirectory: nodePath.resolve(VIEWS_FOLDER, "../search"),
   teleteBinDir: async (): Promise<string> => nodePath.dirname(await teleteBinary()),
 };
 

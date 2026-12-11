@@ -36,6 +36,11 @@ as the default working directory. The app writes `codex/config.toml` when it
 sets up the profile. The configuration selects ChatGPT sign-in and the system
 credential store.
 
+The profile configuration registers the `principia` MCP server. Codex
+starts the server over standard input and output with the app's bundled Bun
+runtime. See [Search with Codex](../../tools/search/docs/search.md#search-with-codex)
+for the tool's arguments and results.
+
 See [Chats, projects, and permissions](conversations.md) for project folders,
 saved chat state, and the permissions available for a turn.
 

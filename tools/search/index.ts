@@ -1,8 +1,7 @@
 import { parseArgs } from "node:util";
-import { searchCodex } from "./codex";
-import { searchDrafts } from "./drafts";
 import { selectProfile } from "./profile";
-import { collectMatches, terminalText, type SearchKind, type SearchResult } from "./search";
+import { defaultLimit, kinds, searchProfile } from "./query";
+import { terminalText, type SearchResult } from "./search";
 
 const usage = `Usage: bun tools/search/index.ts [options] <phrase>
 
@@ -14,9 +13,6 @@ Quote a phrase with spaces. Use -- before a phrase that starts with a dash.
   --limit NUMBER               Maximum results (default: 20)
   --json                       Write a JSON array
   -h, --help                   Show this help`;
-const kinds: readonly SearchKind[] = ["chat", "draft", "activity"];
-const defaultLimit = 20;
-
 const render = ({ kind, timestamp, id, threadId, parentThreadId, turnId, itemId, draftName, path, excerpt }: SearchResult): string => {
   const date = new Date(timestamp);
   const time = Number.isNaN(date.valueOf()) ? "" : date.toISOString();
@@ -61,14 +57,7 @@ const main = async (): Promise<number> => {
   }
 
   const profile = await selectProfile(values.profile);
-  const selected = new Set(kind ? [kind] : kinds);
-  const { offer, results } = collectMatches(query, limit);
-  if (selected.has("chat") || selected.has("activity")) {
-    await searchCodex(profile, selected, offer);
-  }
-  if (selected.has("draft")) {
-    await searchDrafts(profile, offer);
-  }
+  const results = await searchProfile(profile, query, kind, limit);
 
   if (values.json) {
     console.log(JSON.stringify(results));

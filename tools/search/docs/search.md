@@ -1,8 +1,12 @@
 # Search options and data coverage
 
+Search matches literal text without regard to case.
+
+## CLI
+
 Pass one nonempty search phrase. Quote a phrase that contains spaces. Put
-`--` before a phrase that starts with a dash. The command matches literal
-text without regard to case.
+`--` before a phrase that starts with a dash. The command keeps its search
+data in memory for one invocation.
 
 | Option | Purpose |
 | --- | --- |
@@ -17,6 +21,22 @@ On macOS, automatic selection uses the sole profile under
 when more than one profile exists or when your profile is elsewhere. Give
 the path to the parent directory of the profile's `codex` directory.
 
+## Search with Codex
+
+Ask Codex in Principia to find a phrase in saved records. The read-only
+`search` tool from the `principia` MCP server is available in chats and to
+their delegated agents. All callers search the open app's profile.
+
+| Argument | Purpose |
+| --- | --- |
+| `phrase` | Search for one nonempty phrase. |
+| `type` | Search `chat`, `draft`, or `activity`. Omit this argument to search all three. |
+| `limit` | Return up to this many matches. Use an integer from 1 to 100. The default is 20. |
+
+The tool returns the matches in `structuredContent.results`. An empty
+`results` array means the search found zero matches. If the input is invalid
+or a required source cannot be read, the tool returns an error.
+
 ## Searchable fields
 
 | Record type | Fields |
@@ -27,7 +47,7 @@ the path to the parent directory of the profile's `codex` directory.
 
 Chat search covers current and archived threads. It reads paginated history
 from the profile's Codex databases and legacy history from saved `.jsonl` or
-`.jsonl.zst` rollouts. The command applies saved turn reversions.
+`.jsonl.zst` rollouts. Search applies saved turn reversions.
 Activity search covers records that Codex saved in that history, including
 activity from delegated threads. It includes the parent thread ID when Codex
 recorded the link. Use the desktop's Active jobs monitor for live process
@@ -41,9 +61,11 @@ is the last modification time of its profile record or Ashtray file.
 ## Results
 
 Each result contains a short excerpt and the source identifiers available for
-that record. The command sorts results by timestamp, newest first, and uses
-the record ID to order results with the same time. JSON timestamps are Unix
-milliseconds. Text output uses UTC and escapes control characters.
+that record. Search sorts results by timestamp, newest first. It uses the
+record ID to order results with the same time. JSON timestamps are Unix
+milliseconds. CLI text output uses UTC and escapes control characters.
+
+### CLI exit codes
 
 | Exit code | Meaning |
 | --- | --- |

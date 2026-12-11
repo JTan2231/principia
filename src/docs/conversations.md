@@ -201,6 +201,9 @@ Text search ignores letter case. Principia applies the search and filters
 together. The project filter starts at **Any**. The chat type and approval
 filters start at **All**. Codex retains archived chats in the profile.
 
+To find text in saved messages, drafts, or agent activity, ask Codex to
+[search saved records](../../tools/search/docs/search.md#search-with-codex).
+
 Select **Rename chat** in the header's **Chat actions** menu to change the
 name of the open chat.
 

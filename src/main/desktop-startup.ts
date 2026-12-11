@@ -19,6 +19,7 @@ interface Startup {
   readonly managedCi: NonNullable<ConstructorParameters<typeof CodexService>[0]["managedCi"]>;
   readonly openSignInUrl: (url: string) => void;
   readonly publish: (event: DeepReadonly<AppEvent>) => void;
+  readonly searchDirectory: string;
 }
 
 const startupError = (error: unknown): string => {
@@ -35,7 +36,7 @@ const connectService = async (startup: Startup): Promise<CodexService | undefine
   const binary = await verifyCodexPackage(startup.binaryDirectory);
   if (!startup.host.isClosing()) {
     // Telete Activity reports package failures independently of the Codex connection.
-    const [profile, teleteBinDir] = await Promise.all([prepareProfile(startup.dataDirectory), startup.teleteBinDir().catch(() => {
+    const [profile, teleteBinDir] = await Promise.all([prepareProfile(startup.dataDirectory, startup.searchDirectory), startup.teleteBinDir().catch(() => {
       // Chat remains available while the private Telete runtime is unavailable.
     })]);
     if (!startup.host.isClosing()) {

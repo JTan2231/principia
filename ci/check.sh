@@ -33,7 +33,7 @@ if [[ -n ${TELETE_CONTEXT:-} && ${1:-} != --prepare-installation ]]; then
         base=$(git rev-parse --verify --quiet "$commit^" || git hash-object -t tree /dev/null)
     fi
     if git diff --quiet --no-ext-diff --no-renames "$base" "$commit" -- tools/search/; then
-        printf '%s\n' 'Skip the search CLI check. No changes under tools/search/.'
+        printf '%s\n' 'Skip the search checks. No changes under tools/search/.'
     elif [[ $? == 1 ]]; then
         bun run check:search
     else
