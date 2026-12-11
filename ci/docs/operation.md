@@ -51,6 +51,12 @@ Electrobun, and runs type-aware Oxlint and TypeScript. It prepares the
 Codex and Telete packages and [builds the signed app](build.md#check-and-build).
 A check-only job ends after the signed build.
 
+During the check stage, CI typechecks and bundles the search CLI when the
+Git diff includes paths under `tools/search/`. CI compares the checked commit
+with its merge base on `master`. For a commit in `master`, CI compares the
+commit with its first parent. The diff includes files that move into or out
+of the directory. Run `bun run check:search` to check the CLI directly.
+
 For an installation job, Telete combines the checked change with local
 `master`. It builds the signed app from that commit, updates `master`, and
 [installs the verified app](build.md#install-a-signed-build). If installation

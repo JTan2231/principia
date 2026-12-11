@@ -1,0 +1,52 @@
+# Search options and data coverage
+
+Pass one nonempty search phrase. Quote a phrase that contains spaces. Put
+`--` before a phrase that starts with a dash. The command matches literal
+text without regard to case.
+
+| Option | Purpose |
+| --- | --- |
+| `--type chat\|draft\|activity` | Search one record type. The default searches all three. |
+| `--profile PATH` | Use the Principia application data directory at `PATH`. |
+| `--limit NUMBER` | Return up to this many matches. The default is 20. |
+| `--json` | Return a JSON array for use in scripts. |
+| `-h`, `--help` | Show usage. |
+
+On macOS, automatic selection uses the sole profile under
+`~/Library/Application Support/dev.principia.chat`. Use `--profile PATH`
+when more than one profile exists or when your profile is elsewhere. Give
+the path to the parent directory of the profile's `codex` directory.
+
+## Searchable fields
+
+| Record type | Fields |
+| --- | --- |
+| `chat` | Saved thread titles, user messages, and assistant replies. |
+| `draft` | Draft names, system names, layers, proposed changes, and references. |
+| `activity` | Saved commentary, plans, reasoning summaries, commands, changed file paths, tool names, and subagent activity. |
+
+Chat search covers current and archived threads. It reads paginated history
+from the profile's Codex databases and legacy history from saved `.jsonl` or
+`.jsonl.zst` rollouts. The command applies saved turn reversions.
+Activity search covers records that Codex saved in that history, including
+activity from delegated threads. It includes the parent thread ID when Codex
+recorded the link. Use the desktop's Active jobs monitor for live process
+activity.
+
+Draft search uses the profile's current saved drafts. It also reads earlier
+files from `~/.ashtray` when a saved discussion or a thread ID links them to
+the profile. Each saved draft name appears at most once. The draft timestamp
+is the last modification time of its profile record or Ashtray file.
+
+## Results
+
+Each result contains a short excerpt and the source identifiers available for
+that record. The command sorts results by timestamp, newest first, and uses
+the record ID to order results with the same time. JSON timestamps are Unix
+milliseconds. Text output uses UTC and escapes control characters.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | The command found at least one match or printed help. |
+| 1 | The command found zero matches. JSON output is `[]`. |
+| 2 | Input is invalid or a required source could not be read. Read the diagnostic on standard error. |

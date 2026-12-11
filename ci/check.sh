@@ -27,6 +27,20 @@ if [[ $(bun --version 2>/dev/null || true) != "$bun_version" ]]; then
 fi
 
 bun install --frozen-lockfile
+if [[ -n ${TELETE_CONTEXT:-} && ${1:-} != --prepare-installation ]]; then
+    base=$(git merge-base "$commit" refs/heads/master)
+    if [[ $base == "$commit" ]]; then
+        base=$(git rev-parse --verify --quiet "$commit^" || git hash-object -t tree /dev/null)
+    fi
+    if git diff --quiet --no-ext-diff --no-renames "$base" "$commit" -- tools/search/; then
+        printf '%s\n' 'Skip the search CLI check. No changes under tools/search/.'
+    elif [[ $? == 1 ]]; then
+        bun run check:search
+    else
+        exit 1
+    fi
+fi
+
 bun run desktop:prepare
 bun run lint
 bun run typecheck
