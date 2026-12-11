@@ -16,6 +16,11 @@ project, the new composer starts with that project selected.
 Each composer keeps its text, attachments, settings, and project while you
 switch tabs. The first message opens the new thread in the same tab.
 
+A chat tab shows a yellow gear while Principia sends a message or Codex
+works on a response. The gear stays visible when you select a different
+tab. Point to the chat tab to read **Working**. A screen reader includes
+**Working** with the tab name.
+
 Select the close button beside a tab title to close the page. A running
 turn continues. Open the saved chat again from [Chat history](#manage-history).
 When you close the active tab, Principia selects the next tab in the list,

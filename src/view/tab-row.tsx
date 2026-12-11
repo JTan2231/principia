@@ -1,5 +1,6 @@
-import type { DraftTabIndicator } from "./draft-tab-status";
+import type { CiStatusTone } from "./ci-run-status";
 import { Icon } from "./icon";
+import type { IconName } from "./icon";
 import React from "react";
 import type { SidebarProps } from "./chat-sidebar-types";
 import type { WorkspaceTab } from "./workspace-tabs";
@@ -10,19 +11,25 @@ interface TabLabel {
   readonly icon: "message" | "matrix" | "monitor";
 }
 
-const TabRow = ({ tab, navigation, label, status }: Pick<SidebarProps, "navigation"> & {
+interface TabIndicator {
+  readonly icon: IconName;
+  readonly label: string;
+  readonly tone: CiStatusTone;
+}
+
+const TabRow = ({ tab, navigation, label, status = false }: Pick<SidebarProps, "navigation"> & {
   readonly tab: WorkspaceTab;
   readonly label: TabLabel;
-  readonly status?: DraftTabIndicator;
+  readonly status?: TabIndicator | false;
 }): React.ReactNode => {
   const { selectTab, closeTab, activeTabId, setSidebarOpen } = navigation;
   const select = React.useCallback(() => { selectTab(tab.id); setSidebarOpen(false); }, [selectTab, setSidebarOpen, tab.id]);
   const close = React.useCallback(() => { closeTab(tab.id); }, [closeTab, tab.id]);
   let { title } = label;
   let icon = <Icon name={label.icon} size={17} />;
-  if (status) {
+  if (status !== false) {
     title = `${label.title} · ${status.label}`;
-    icon = <span className="draft-tab-status" data-ci-status={status.tone}><Icon name={status.icon} size={16} /></span>;
+    icon = <span className="tab-status" data-ci-status={status.tone}><Icon name={status.icon} size={16} /></span>;
   }
   return <li className="chat-history-row">
     <button type="button" className="chat-link" onClick={select} aria-current={optionalAttribute(activeTabId === tab.id, "page")} title={title} aria-label={title}>
@@ -34,4 +41,4 @@ const TabRow = ({ tab, navigation, label, status }: Pick<SidebarProps, "navigati
   </li>;
 };
 
-export { type TabLabel, TabRow };
+export { type TabIndicator, type TabLabel, TabRow };

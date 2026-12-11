@@ -1,14 +1,18 @@
 import type { ComposerView, WorkspaceTab } from "./workspace-tabs";
+import type { TabIndicator, TabLabel } from "./tab-row";
+import { displayName, generationFor } from "./conversation";
 import { labels, newChatTitles } from "./labels";
+import type { AppState } from "./snapshots";
 import { OpenDraftTab } from "./open-draft-tab";
 import React from "react";
 import type { SidebarProps } from "./chat-sidebar-types";
-import type { TabLabel } from "./tab-row";
 import { TabRow } from "./tab-row";
-import { displayName } from "./conversation";
 import { hasText } from "#src/shared/text";
+import { isGenerating } from "./use-workspace-connection";
 
-type TabProps = Pick<SidebarProps, "bridge" | "navigation" | "feeds" | "runList">;
+type TabProps = Pick<SidebarProps, "bridge" | "navigation" | "feeds" | "runList" | "sendingThreads"> & {
+  readonly appState: AppState;
+};
 interface WorkspaceLabel extends TabLabel { readonly draftThreadId?: string; }
 const savedLabel = (summary: TabProps["feeds"]["activeChat"]): WorkspaceLabel => {
   if (summary?.type === "ashtray") { return { draftThreadId: summary.id, icon: "matrix", title: displayName(summary) }; }
@@ -29,9 +33,20 @@ const tabLabel = ({ view }: WorkspaceTab, { activeChat, listedChats }: TabProps[
   return savedLabel(listedChats.get(chat.id) ?? chat.summary);
 };
 
-const TabList = ({ navigation, feeds, bridge, runList }: TabProps): React.ReactNode => {
+const workingIndicator: TabIndicator = { icon: "gear", label: "Working", tone: "in-progress" };
+
+const isWorking = ({ view }: WorkspaceTab, appState: AppState, workingThreads: ReadonlySet<string>): boolean => {
+  if (view.kind === "first-send") { return view.pending || isGenerating(generationFor(appState, view.clientId)); }
+  return view.kind === "chat" && workingThreads.has(view.chat.id);
+};
+
+const TabList = ({ navigation, feeds, bridge, runList, appState, sendingThreads }: TabProps): React.ReactNode => {
   const [query, setQuery] = React.useState("");
   const search = React.useCallback((event: React.ChangeEvent<HTMLInputElement>) => { setQuery(event.currentTarget.value); }, []);
+  const workingThreads = new Set(sendingThreads);
+  for (const generation of Object.values(appState.generations)) {
+    if (hasText(generation.threadId) && isGenerating(generation)) { workingThreads.add(generation.threadId); }
+  }
   const rows = navigation.tabs.map(tab => ({ label: tabLabel(tab, feeds), tab } as const))
     .filter(({ label }) => label.title.toLowerCase().includes(query.toLowerCase()));
   return <nav className="tab-navigation" aria-label="Open tabs">
@@ -41,7 +56,8 @@ const TabList = ({ navigation, feeds, bridge, runList }: TabProps): React.ReactN
         return <OpenDraftTab key={tab.id} tab={tab} label={label} navigation={navigation} threadId={label.draftThreadId}
           bridge={bridge} runList={runList} />;
       }
-      return <TabRow key={tab.id} tab={tab} label={label} navigation={navigation} />;
+      const working = label.icon === "message" && isWorking(tab, appState, workingThreads);
+      return <TabRow key={tab.id} tab={tab} label={label} navigation={navigation} status={working && workingIndicator} />;
     })}</ul>
     {rows.length === 0 && <p className="sidebar-note">{labels.noMatchingTabs}</p>}
   </nav>;

@@ -55,6 +55,7 @@ const App = ({ bridge }: { readonly bridge: AppBridge }): React.ReactNode => {
         connection={workspace.connection}
         navigation={workspace.navigation}
         feeds={workspace.feeds}
+        sendingThreads={workspace.delivery.sendingThreads}
         ciAttention={ci.attention}
         busy={workspace.actions.busy}
         anyGenerating={workspace.conversation.anyGenerating}

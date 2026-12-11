@@ -1,8 +1,7 @@
-import type { DraftTabIndicator } from "./draft-tab-status";
+import type { TabIndicator, TabLabel } from "./tab-row";
 import type { DraftTabStatus } from "#src/shared/rpc";
 import type React from "react";
 import type { SidebarProps } from "./chat-sidebar-types";
-import type { TabLabel } from "./tab-row";
 import { TabRow } from "./tab-row";
 import type { WorkspaceTab } from "./workspace-tabs";
 import { draftTabStatus } from "./draft-tab-status";
@@ -15,7 +14,7 @@ type DraftTabProps = Pick<SidebarProps, "bridge" | "navigation" | "runList"> & {
   readonly threadId: string;
 };
 
-const currentStatus = (draft: Readonly<DraftTabStatus>, threadId: string, list: DraftTabProps["runList"]): DraftTabIndicator => {
+const currentStatus = (draft: Readonly<DraftTabStatus>, threadId: string, list: DraftTabProps["runList"]): TabIndicator => {
   const run = list.runs.get(draft.clientId ?? "");
   if (run?.threadId === threadId) { return draftTabStatus(draft, run); }
   if (draft.phase === "completed" && !list.loaded) {

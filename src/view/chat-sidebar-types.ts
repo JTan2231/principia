@@ -15,6 +15,7 @@ interface SidebarProps {
   readonly feeds: Pick<ReturnType<typeof useChatFeeds>,
     "folders" | "foldersById" | "history" | "historyCursor" | "chats" | "activeChat" | "projectId" |
     "historyType" | "setHistoryType" | "draftApproval" | "setDraftApproval" | "listedChats">;
+  readonly sendingThreads: ReadonlySet<string>;
   readonly ciAttention: ReadonlySet<string>;
   readonly busy: boolean;
   readonly anyGenerating: boolean;

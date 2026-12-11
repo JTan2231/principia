@@ -2,16 +2,11 @@ import type { CiStatusTone } from "./ci-run-status";
 import type { DraftTabStatus } from "#src/shared/rpc";
 import type { IconName } from "./icon";
 import type { ManagedCiSummary } from "./snapshots";
+import type { TabIndicator } from "./tab-row";
 import { labels } from "./labels";
 import { runStatus } from "./ci-run-status";
 
-interface DraftTabIndicator {
-  readonly icon: IconName;
-  readonly label: string;
-  readonly tone: CiStatusTone;
-}
-
-const draftPhases: Record<DraftTabStatus["phase"], DraftTabIndicator> = {
+const draftPhases: Record<DraftTabStatus["phase"], TabIndicator> = {
   approved: { icon: "shield-check", label: "Approved", tone: "neutral" },
   awaitingApproval: { icon: "clock", label: "Awaiting approval", tone: "neutral" },
   completed: { icon: "check", label: "Implementation complete", tone: "success" },
@@ -35,7 +30,7 @@ const ciIcons: Record<CiStatusTone, IconName> = {
   success: "circle-check",
 };
 
-const ciTabIndicator = (run: ManagedCiSummary): DraftTabIndicator => {
+const ciTabIndicator = (run: ManagedCiSummary): TabIndicator => {
   const { label, tone } = runStatus(run);
   if (tone === "attention") {
     const detail = run.error ?? run.warning ?? label;
@@ -46,7 +41,7 @@ const ciTabIndicator = (run: ManagedCiSummary): DraftTabIndicator => {
   return { icon: ciIcons[tone], label, tone };
 };
 
-const draftTabStatus = (draft: Readonly<DraftTabStatus>, run?: ManagedCiSummary): DraftTabIndicator => {
+const draftTabStatus = (draft: Readonly<DraftTabStatus>, run?: ManagedCiSummary): TabIndicator => {
   const indicator = draftPhases[draft.phase];
   if (!run) {
     return indicator;
@@ -61,4 +56,4 @@ const draftTabStatus = (draft: Readonly<DraftTabStatus>, run?: ManagedCiSummary)
   return ci;
 };
 
-export { type DraftTabIndicator, draftTabStatus };
+export { draftTabStatus };

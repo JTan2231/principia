@@ -1355,7 +1355,7 @@ p, h1, h2 { margin: 0; }
 [data-ci-status="attention"] { background: #fbe8ed; }
 [data-ci-status="success"] { color: #21653b; background: #e5f5ea; }
 [data-ci-status="in-progress"] { color: #674b00; background: #fff1b7; }
-.chat-link .draft-tab-status {
+.chat-link .tab-status {
   display: inline-flex;
   flex: none;
   align-items: center;
