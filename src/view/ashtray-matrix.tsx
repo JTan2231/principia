@@ -23,8 +23,11 @@ const cellContent = (content: React.ReactNode, windowSize?: number): React.React
   return content;
 };
 
-const AshtrayMatrix = <Entry extends MatrixEntry>({ systems, entries, caption, empty, renderCell, rowOffset = 0, columnOffset = 0, windowSize }: {
-  readonly systems: readonly string[];
+const AshtrayMatrix = <Entry extends MatrixEntry>({
+  rowSystems, columnSystems, entries, caption, empty, renderCell, rowOffset = 0, columnOffset = 0, windowSize,
+}: {
+  readonly rowSystems: readonly string[];
+  readonly columnSystems: readonly string[];
   readonly rowOffset?: number;
   readonly columnOffset?: number;
   readonly windowSize?: number;
@@ -33,19 +36,18 @@ const AshtrayMatrix = <Entry extends MatrixEntry>({ systems, entries, caption, e
   readonly empty: string;
   readonly renderCell: (entries?: readonly Entry[]) => React.ReactNode;
 }): React.ReactNode => {
-  if (systems.length === 0) { return <p className="ashtray-empty">{empty}</p>; }
+  if (rowSystems.length === 0 || columnSystems.length === 0) { return <p className="ashtray-empty">{empty}</p>; }
 
   const byPair = groupByPair(entries);
-  const count = windowSize ?? systems.length;
-  const visibleRows = systems.slice(rowOffset, rowOffset + count);
-  const visibleColumns = systems.slice(columnOffset, columnOffset + count);
+  const visibleRows = rowSystems.slice(rowOffset, rowOffset + (windowSize ?? rowSystems.length));
+  const visibleColumns = columnSystems.slice(columnOffset, columnOffset + (windowSize ?? columnSystems.length));
   const headings = visibleColumns.map(system => <th scope="col" key={system}
     title={optionalAttribute(typeof windowSize === "number", system)}>{system}</th>);
-  const rows = visibleRows.map((row, rowIndex) => <tr key={row}>
+  const rows = visibleRows.map(row => <tr key={row}>
     <th scope="row">{cellContent(row, windowSize)}</th>
-    {visibleColumns.map((column, columnIndex) => {
+    {visibleColumns.map(column => {
       // Ashtray pairs are unordered. Show each one where the system names appear in ascending order.
-      if (rowOffset + rowIndex > columnOffset + columnIndex) { return <td key={column} className="ashtray-mirrored-cell" aria-hidden="true" />; }
+      if (row > column) { return <td key={column} className="ashtray-mirrored-cell" aria-hidden="true" />; }
       const content = renderCell(byPair.get(`${row}:${column}`));
       return <td key={column} className={optionalAttribute(row === column, "ashtray-same-system")}>
         {cellContent(content, windowSize)}

@@ -41,14 +41,13 @@ const AshtrayDraftView = ({ draft, openLink, review, children }: {
   readonly review?: DraftReview;
   readonly children?: React.ReactNode;
 }): React.ReactNode => {
-  const { layers, layerTabs, systems } = React.useMemo(() => {
+  const { layers, layerTabs } = React.useMemo(() => {
     const sortedLayers = draft.layers.toSorted();
     return {
       layerTabs: sortedLayers.map(name => ({ label: name, value: name })),
       layers: sortedLayers,
-      systems: draft.systems.toSorted(),
     };
-  }, [draft.layers, draft.systems]);
+  }, [draft.layers]);
   const [showReferences, setShowReferences] = React.useState(false);
   const [selectedLayer, setSelectedLayer] = React.useState<string>();
   const layer = selectedLayer ?? layers.find(name => draft.changes.some(change => change.layer === name)) ?? layers[0];
@@ -57,7 +56,7 @@ const AshtrayDraftView = ({ draft, openLink, review, children }: {
     setShowReferences(event.currentTarget.checked);
   }, []);
 
-  const matrix = <DraftMatrix systems={systems} changes={changes} layer={layer} showReferences={showReferences}
+  const matrix = <DraftMatrix systems={draft.systems} changes={changes} layer={layer} showReferences={showReferences}
     openLink={openLink} review={review} />;
   return <section className="ashtray-draft" aria-label={draft.name}>
     <DraftTabs label="Layers" variant="layer" options={layerTabs}

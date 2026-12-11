@@ -40,13 +40,21 @@ The **Chat log** sidebar is to the right of the draft. In a narrow window,
 the sidebar is below the draft.
 
 Select a layer. Select **Add**, **Modify**, or **Remove** to see that type of
-change. The matrix shows a change within one system on the diagonal. It
-shows a change that involves two systems in the cell for that pair.
+change. The matrix includes only system rows and data columns that have
+changes in this selection.
+
+If the draft has systems and this selection has no changes, the panel
+shows **No changes**.
+
+The matrix shows each change where the row and column for its system pair
+meet. A change within one system uses the same system name for the row and
+column.
 
 The matrix shows up to three system rows and three data columns at a time.
-The **Systems** column identifies each visible row. For a larger draft, use
-the left and right buttons to move one column. Use the up and down buttons
-to move one row. Scroll inside a cell to read a long change.
+The **Systems** column identifies each visible row. Use the left and right
+buttons to move one column if the matrix has more than three data columns.
+Use the up and down buttons to move one row if the matrix has more than three
+system rows. Scroll inside a cell to read a long change.
 
 Turn on **Show references** to see references below each connection. The
 toggle starts off when you open a draft. The setting applies to all layers
