@@ -1017,12 +1017,6 @@ p, h1, h2 { margin: 0; }
   scrollbar-gutter: auto;
 }
 
-.ashtray-draft-overview {
-  max-height: min(45%, max(48px, calc(100% - 260px)));
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-
 .ashtray-draft, .ashtray-layer-panel:not([hidden]) {
   display: flex;
   flex: 1;
@@ -1034,6 +1028,9 @@ p, h1, h2 { margin: 0; }
 .ashtray-draft {
   padding: clamp(14px, 2vw, 28px);
 }
+
+.ashtray-stage[data-draft="true"] > .ashtray-draft { overflow-y: auto; }
+.ashtray-stage[data-draft="true"] .ashtray-layer-panel:not([hidden]) { min-height: min-content; }
 
 .ashtray-chat-sidebar {
   --chat-sidebar-inset: 16px;
@@ -1165,9 +1162,11 @@ p, h1, h2 { margin: 0; }
 
 .ashtray-reference-toggle {
   display: flex;
+  flex: none;
   align-self: flex-end;
   align-items: center;
   gap: 6px;
+  margin-block-start: 8px;
   color: var(--muted);
   font-size: 12px;
 }
@@ -1247,8 +1246,9 @@ p, h1, h2 { margin: 0; }
 
 .ashtray-operation-panel:not([hidden]) {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: minmax(112px, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
+  min-height: min-content;
   overflow: hidden;
 }
 .draft-matrix-navigation {
@@ -1257,7 +1257,7 @@ p, h1, h2 { margin: 0; }
   flex-wrap: wrap;
   gap: 2px 16px;
   padding: 3px 8px;
-  border-bottom: 1px solid var(--line);
+  border-top: 1px solid var(--line);
 }
 .draft-matrix-axis {
   display: flex;
@@ -1273,7 +1273,6 @@ p, h1, h2 { margin: 0; }
 .draft-matrix-axis[data-axis="rows"] [data-direction="next"] svg { transform: rotate(90deg); }
 
 .ashtray-operation-panel > .ashtray-matrix {
-  grid-row: 2;
   height: 100%;
   table-layout: fixed;
 }
@@ -1312,9 +1311,14 @@ p, h1, h2 { margin: 0; }
 
 .draft-ci {
   display: grid;
+  flex: none;
+  align-content: start;
   gap: 6px;
-  margin: 0 0 16px;
+  max-height: min(45%, max(80px, calc(100% - 260px)));
+  margin-block-start: 8px;
   padding: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--line);
   border-radius: 8px;
   font-size: 13px;

@@ -30,7 +30,8 @@ const ManagedCiView = ({ runs, approved, act, error, jobReports }: {
       <RunDetails run={run} act={act} />
     </details>;
   });
-  return <section className="draft-ci" aria-label="CI status">
+  // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Give keyboard users access to the scrollable CI status.
+  return <section className="draft-ci" aria-label="CI status" tabIndex={0}>
     <h2>{labels.ciStatus}</h2>
     {hasText(error) && <p role="alert">{error}</p>}
     {!latest && <p>{labels.noCiRecord}</p>}

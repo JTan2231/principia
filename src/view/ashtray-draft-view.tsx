@@ -41,7 +41,6 @@ const AshtrayDraftView = ({ draft, openLink, review, children }: {
   readonly review?: DraftReview;
   readonly children?: React.ReactNode;
 }): React.ReactNode => {
-  const titleId = React.useId();
   const { layers, layerTabs } = React.useMemo(() => {
     const sortedLayers = draft.layers.toSorted();
     return {
@@ -59,26 +58,19 @@ const AshtrayDraftView = ({ draft, openLink, review, children }: {
 
   const matrix = <DraftMatrix systems={draft.systems} changes={changes} layer={layer} showReferences={showReferences}
     openLink={openLink} review={review} />;
-  const overview = <div className="ashtray-draft-overview">
-    <header className="ashtray-draft-heading">
-      <h1 id={titleId}>{draft.name}</h1>
-      <p>{labels.savedToAshtray}</p>
-    </header>
-    {children}
-  </div>;
-  return <section className="ashtray-draft" aria-labelledby={titleId}>
-    {overview}
+  return <section className="ashtray-draft" aria-label={draft.name}>
+    <DraftTabs label="Layers" variant="layer" options={layerTabs}
+      value={layer} onSelect={setSelectedLayer} tabsBelowPanel>
+      <DraftTabs label="Change type" variant="operation" options={categories} value={operation}
+        focusPanel onSelect={selectOperation} tabsBelowPanel>
+        {matrix}
+      </DraftTabs>
+    </DraftTabs>
     <label className="ashtray-reference-toggle">
       <input type="checkbox" role="switch" aria-checked={showReferences} checked={showReferences} onChange={toggleReferences} />
       {labels.showReferences}
     </label>
-    <DraftTabs label="Layers" variant="layer" options={layerTabs}
-      value={layer} onSelect={setSelectedLayer}>
-      <DraftTabs label="Change type" variant="operation" options={categories} value={operation}
-        focusPanel onSelect={selectOperation}>
-        {matrix}
-      </DraftTabs>
-    </DraftTabs>
+    {children}
   </section>;
 };
 

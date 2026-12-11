@@ -53,14 +53,14 @@ const DraftMatrix = ({ systems, changes, layer, showReferences, openLink, review
   let empty: string = labels.noChanges;
   if (systems.length === 0) { empty = labels.noSystemsInThisDraft; }
   return <>
+    <AshtrayMatrix rowSystems={rowSystems} columnSystems={columnSystems} entries={changes} caption={`${labels.changesBySystem}${layer}`}
+      rowOffset={rows.offset} columnOffset={columns.offset} windowSize={matrixWindowSize} empty={empty} renderCell={renderCell} />
     {(rows.lastOffset > 0 || columns.lastOffset > 0) && <nav className="draft-matrix-navigation" aria-label="Matrix navigation">
       {columns.lastOffset > 0 && <DraftMatrixAxis axis="columns" total={columnSystems.length} offset={columns.offset}
         size={matrixWindowSize} select={columns.select} />}
       {rows.lastOffset > 0 && <DraftMatrixAxis axis="rows" total={rowSystems.length} offset={rows.offset}
         size={matrixWindowSize} select={rows.select} />}
     </nav>}
-    <AshtrayMatrix rowSystems={rowSystems} columnSystems={columnSystems} entries={changes} caption={`${labels.changesBySystem}${layer}`}
-      rowOffset={rows.offset} columnOffset={columns.offset} windowSize={matrixWindowSize} empty={empty} renderCell={renderCell} />
   </>;
 };
 
