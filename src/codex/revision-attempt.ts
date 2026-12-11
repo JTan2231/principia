@@ -1,6 +1,6 @@
-import type { ActivityMessage, AshtrayRevision, TurnStatus } from "#src/shared/rpc";
+import type { ActivityMessage, TurnStatus } from "#src/shared/rpc";
 import type { AgentMessage } from "./ashtray";
-import type { DeepReadonly } from "#src/shared/readonly";
+import type { RevisionOutput } from "./revision-save";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
 import type { Turn } from "./generated/v2/Turn";
 import { TurnActivity } from "./activity";
@@ -18,15 +18,9 @@ interface RevisionAttempt {
   items: Map<string, AgentMessage>;
   projection: TurnActivity;
   activity: Map<string, ActivityMessage>;
-  output?: string;
+  output?: RevisionOutput;
   save?: Promise<void>;
 }
-const revisionInProgress = (revision: DeepReadonly<AshtrayRevision | undefined>): boolean =>
-  revision?.phase === "sending" ||
-  revision?.phase === "running" ||
-  revision?.phase === "stopping" ||
-  revision?.phase === "saving";
-
 const projectItem = (attempt: RevisionAttempt, item: ThreadItem, completed: boolean): ActivityMessage | undefined => {
   if (completed && item.type === "agentMessage" && !attempt.items.has(item.id)) {
     attempt.items.set(item.id, item);
@@ -68,4 +62,4 @@ const projectTurn = (attempt: RevisionAttempt, turn: Turn): void => {
     }
   }
 };
-export { type RevisionAttempt, createAttempt, projectTurn, readActivity, revisionInProgress, settleRevisionActivity };
+export { type RevisionAttempt, createAttempt, projectTurn, readActivity, settleRevisionActivity };

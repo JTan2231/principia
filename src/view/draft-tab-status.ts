@@ -2,7 +2,9 @@ import type { CiStatusTone } from "./ci-run-status";
 import type { DraftTabStatus } from "#src/shared/rpc";
 import type { IconName } from "./icon";
 import type { ManagedCiSummary } from "./snapshots";
+import type { RunList } from "./use-managed-ci";
 import type { TabIndicator } from "./tab-row";
+import { hasText } from "#src/shared/text";
 import { labels } from "./labels";
 import { runStatus } from "./ci-run-status";
 
@@ -41,19 +43,24 @@ const ciTabIndicator = (run: ManagedCiSummary): TabIndicator => {
   return { icon: ciIcons[tone], label, tone };
 };
 
-const draftTabStatus = (draft: Readonly<DraftTabStatus>, run?: ManagedCiSummary): TabIndicator => {
-  const indicator = draftPhases[draft.phase];
-  if (!run) {
-    return indicator;
-  }
-  const ci = ciTabIndicator(run);
-  if (ci.tone === "neutral" && run.phase === "skipped" && indicator.tone === "attention") {
-    return { ...indicator, label: `${indicator.label} · ${ci.label}` };
-  }
-  if (ci.tone === "in-progress" && run.phase === "implementing" && draft.phase !== "completed") {
-    return indicator;
-  }
-  return ci;
+const draftTabStatus = (draft: Readonly<DraftTabStatus>, threadId: string, list: RunList): TabIndicator => {
+  const turn = draftPhases[draft.phase];
+  const run = list.runs.get(draft.clientId ?? "");
+  const matchesRun = run?.threadId === threadId && run.clientId === draft.clientId;
+  let endpoint = turn;
+  if (matchesRun) { endpoint = ciTabIndicator(run); }
+  const ciPhase = matchesRun && run.phase;
+  const waitingForLookup = !matchesRun && draft.phase === "completed" && !list.loaded;
+
+  // The first matching row supplies the tab icon and its accessible label.
+  const rules: readonly (readonly [boolean, TabIndicator])[] = [
+    [ciPhase === "implementing" && endpoint.tone === "in-progress" && draft.phase !== "completed", turn],
+    [ciPhase === "skipped" && endpoint.tone === "neutral" && turn.tone === "attention",
+      { ...turn, label: `${turn.label} · ${endpoint.label}` }],
+    [waitingForLookup && hasText(list.readError), { icon: "alert", label: "CI status unavailable", tone: "attention" }],
+    [waitingForLookup, { icon: "branch", label: "Checking CI status", tone: "in-progress" }],
+  ];
+  return rules.find(([matches]) => matches)?.[1] ?? endpoint;
 };
 
 export { draftTabStatus };

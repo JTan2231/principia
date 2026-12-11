@@ -16,6 +16,13 @@ interface AshtrayDraft {
   changes: readonly AshtrayChange[];
 }
 
+type RevisionState =
+  | { readonly phase: "sending" | "stopping" | "saving" | "interrupted" }
+  | { readonly phase: "running"; readonly error?: string }
+  | { readonly phase: "failed" | "retryableSaveFailure"; readonly error: string }
+  | { readonly phase: "completed"; readonly revisedDraft: AshtrayDraft }
+  | { readonly phase: "archived"; readonly outcome: "completed" | "interrupted" | "failed" };
+
 interface DraftTabStatus {
   readonly draftName?: string;
   /** Identifies the implementation attempt for the current saved revision. */
@@ -55,4 +62,5 @@ export {
   type AshtrayObservation,
   type AshtrayObservationConnection,
   type DraftTabStatus,
+  type RevisionState,
 };

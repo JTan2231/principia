@@ -1,12 +1,21 @@
-import type { AppEventListener, AppState, AshtrayChat, Generation } from "#src/shared/rpc";
+import type { AppEventListener, AppState, AshtrayChat, ChatSummary, Generation } from "#src/shared/rpc";
 import type { FreshChat, Submission } from "./service-types";
 import type { AshtrayStorage } from "./ashtray";
 import type { DeepReadonly } from "#src/shared/readonly";
 import { DraftSaves } from "./draft-saves";
 import { isDefined } from "#src/shared/optional";
+import { recordedApproval } from "#src/shared/draft-review";
 
 const OTHER_RETAINED_TURNS = 9;
 type GenerationEntry = readonly [string, DeepReadonly<Generation>];
+
+const promotedSummary = (ashtray: DeepReadonly<AshtrayChat>, chat?: DeepReadonly<ChatSummary>): ChatSummary | undefined => {
+  const approval = recordedApproval(ashtray);
+  if (chat && ashtray.draft && approval) {
+    return { ...chat, approved: approval.phase === "approved", recordName: ashtray.draft.name };
+  }
+  return chat;
+};
 
 const omitGenerations = (
   generations: DeepReadonly<AppState["generations"]>,
@@ -100,8 +109,11 @@ class ConversationState {
 
   public promote(threadId: string, ashtray: DeepReadonly<AshtrayChat>): void {
     const current = this.findGeneration(threadId);
+    const fresh = this.fresh.get(threadId);
+    const chat = promotedSummary(ashtray, fresh?.chat ?? current?.[1].chat);
+    if (fresh && chat) { fresh.chat = chat; }
     if (current) {
-      this.patchGeneration(current[0], { ashtray });
+      this.patchGeneration(current[0], { ashtray, chat });
     }
     this.historyChanged(threadId);
   }

@@ -30,7 +30,7 @@ const useApproveDraft = ({ bridge, viewport, connection: { refresh }, conversati
 
 const AshtrayDraftFooter = ({ workspace }: { readonly workspace: ChatWorkspace }): React.ReactNode => {
   const { conversation, navigation: { selectedId }, settings: { choosePermissions, permissionValue }, delivery: { approvalComments, setApprovalComment, stopResponse }, feeds: { live } } = workspace;
-  const { ashtrayDraft, review, ci, stopThreadId, stopping, canChooseAshtrayAccess, canApproveAshtray, implementationTurn, implementationComplete } = conversation;
+  const { ashtrayDraft, review, ci, stopThreadId, stopping, canChooseAshtrayAccess, canApproveAshtray, implementationReadOnly, implementationComplete } = conversation;
   const approveAshtrayDraft = useApproveDraft(workspace);
   if (!ashtrayDraft || !hasText(selectedId) || implementationComplete ||
     (review.revising && !review.controls.canStop)) { return false; }
@@ -39,7 +39,7 @@ const AshtrayDraftFooter = ({ workspace }: { readonly workspace: ChatWorkspace }
     <AshtrayDraftActions key={selectedId} threadId={selectedId} review={review.controls} stopThreadId={stopThreadId}
       stopping={live?.phase === "stopping" || stopping} comments={approvalComments.get(selectedId) ?? ""}
       canChooseAccess={canChooseAshtrayAccess} permissions={permissionValue} permissionLabels={permissionLabels}
-      canApprove={canApproveAshtray} approveAgain={implementationTurn?.status === "completed"}
+      canApprove={canApproveAshtray} approveAgain={implementationReadOnly}
       onStop={stopResponse} onApprove={approveAshtrayDraft} onChangeComments={setApprovalComment}
       onChangePermissions={choosePermissions}
       ciOptions={ci.options} ciError={ci.error} ciLoading={ci.loading} />

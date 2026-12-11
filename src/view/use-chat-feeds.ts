@@ -16,7 +16,6 @@ type ChatFeedsResult = ReturnType<typeof usePages> & ReturnType<typeof useGroups
   readonly ashtray?: AshtrayChat;
   readonly chatCursor?: string | null;
   readonly historyCursor?: string | null;
-  readonly implementationId?: string;
   readonly live?: Generation;
   readonly page?: ChatPage;
   readonly project?: ProjectFolder;
@@ -90,10 +89,11 @@ const useChatFeeds = (bridge: AppBridge, connection: Connection, navigation: Nav
   const page = pages.chat.pages.at(0);
   const activeChat = page?.chat ?? activeSummary(navigation, groups.listedChats, live);
   const projectId = projectForChat(navigation, activeChat);
-  const ashtray = live?.ashtray ?? page?.ashtray;
+  let ashtray = live?.ashtray ?? page?.ashtray;
+  if (!ashtray?.draft && page?.ashtray?.draft) { ({ ashtray } = page); }
   return {
     ...groups, ...pages, activeChat, ashtray, chatCursor: pages.chat.pages.at(lastPage)?.nextCursor,
-    historyCursor: pages.history.pages.at(lastPage)?.nextCursor, implementationId: ashtray?.implementationClientIds?.at(lastPage),
+    historyCursor: pages.history.pages.at(lastPage)?.nextCursor,
     live, page, project: groups.foldersById.get(projectId ?? ""), projectId,
   };
 };

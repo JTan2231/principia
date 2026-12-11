@@ -76,6 +76,7 @@ const savedChat = (value: unknown): value is AshtrayChat | null =>
     ashtrayPayload(value) &&
     (!isDefined(value.draftSource) || source(value.draftSource)) &&
     optionalFields(value, ["error", "clientId"], "string") &&
+    (value.approvedDraftName === null || optionalFields(value, ["approvedDraftName"], "string")) &&
     (!isDefined(value.implementationClientIds) || strings(value.implementationClientIds)) &&
     permissionMode(value.permissions) && permissionMode(value.originalDraftPermissions) &&
     optionalFields(value, ["canRetrySave"], "boolean"));

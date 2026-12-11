@@ -5,10 +5,9 @@ import {
   createAttempt,
   projectTurn,
   readActivity,
-  revisionInProgress,
   settleRevisionActivity,
 } from "./revision-attempt";
-import type { DeepReadonly } from "#src/shared/readonly";
+import { revisionGenerating, revisionInProgress } from "#src/shared/ashtray-revision";
 import type { RevisionAttempt } from "./revision-attempt";
 import { RevisionRegistry } from "./revision-state";
 import type { Turn } from "./generated/v2/Turn";
@@ -32,25 +31,16 @@ class AshtrayRevisions extends RevisionRegistry {
     this.forks = new RevisionForks(options);
   }
 
-  public async start(request: DeepReadonly<RevisionRequest>): Promise<void> {
+  public async start(request: RevisionRequest): Promise<void> {
     const source = await this.forks.read(request);
-    this.abandonAttempt(request.threadId);
     const attempt = createAttempt(request.threadId, request.draftName);
-    this.attempts.set(request.threadId, attempt);
-    this.setRevision(attempt, { phase: "sending" });
+    if (!this.transition(attempt, { type: "start" })) {
+      throw new Error("Wait for the current revision to finish.");
+    }
     try {
       await this.startFork(attempt, source);
     } catch (error) {
-      this.failStart(attempt, error);
-    }
-  }
-  private failStart(attempt: RevisionAttempt, error: unknown): void {
-    const phase = this.revisions.get(attempt.threadId)?.phase;
-    if (
-      this.attempts.get(attempt.threadId) === attempt &&
-      (phase === "sending" || phase === "running" || phase === "stopping")
-    ) {
-      this.finishRevision(attempt, { error: errorMessage(error), phase: "failed" });
+      this.transition(attempt, { error: errorMessage(error), type: "generationFailed" });
     }
   }
   private async startFork(attempt: RevisionAttempt, source: RevisionSource): Promise<void> {
@@ -92,42 +82,48 @@ class AshtrayRevisions extends RevisionRegistry {
   }
   public async stop(threadId: string): Promise<void> {
     const attempt = this.attempts.get(threadId);
-    const phase = this.revisions.get(threadId)?.phase;
-    if (!attempt || (phase !== "sending" && phase !== "running")) {
-      return;
+    if (attempt && this.transition(attempt, { dispatched: attempt.turnRequested, type: "stop" }) && attempt.turnRequested) {
+      await this.interruptRevision(attempt);
     }
-    if (!attempt.turnRequested) {
-      this.finishRevision(attempt, { phase: "interrupted" });
-      return;
-    }
-    this.setRevision(attempt, { phase: "stopping" });
-    await this.interruptRevision(attempt);
+  }
+
+  public pendingSave(threadId: string): Promise<void> | undefined {
+    return this.attempts.get(threadId)?.save;
   }
 
   public async retrySave(threadId: string): Promise<void> {
     const attempt = this.attempts.get(threadId);
-    if (!attempt || this.revisions.get(threadId)?.canRetrySave !== true) {
+    if (!attempt?.output || this.revisions.get(threadId)?.phase !== "retryableSaveFailure") {
       throw new Error("This chat has no revised draft save to retry.");
     }
-    const ashtray = await this.options.ashtray?.read(threadId);
-    if (ashtray) {
-      await this.forks.eligibility(threadId, ashtray);
+    attempt.save ??= this.retryRetained(attempt);
+    try {
+      await attempt.save;
+    } finally {
+      delete attempt.save;
     }
-    await this.saveRevision(attempt);
+  }
+
+  private async retryRetained(attempt: RevisionAttempt): Promise<void> {
+    const ashtray = await this.options.ashtray?.read(attempt.threadId);
+    if (ashtray?.draft?.name === attempt.draftName) {
+      await this.forks.eligibility(attempt.threadId, ashtray);
+    }
+    if (this.transition(attempt, { type: "retrySave" })) {
+      await this.writeRevision(attempt);
+    }
   }
 
   public inProgress(threadId: string): boolean {
-    return revisionInProgress(this.revisions.get(threadId));
+    return revisionInProgress(this.revisions.get(threadId)?.phase);
   }
 
   public disconnect(): void {
     for (const attempt of this.attempts.values()) {
-      if (this.inProgress(attempt.threadId) && this.revisions.get(attempt.threadId)?.phase !== "saving") {
-        this.finishRevision(attempt, {
-          error: "Codex disconnected during revision. Reconnect to revise again.",
-          phase: "failed",
-        });
-      }
+      this.transition(attempt, {
+        error: "Codex disconnected during revision. Reconnect to revise again.",
+        type: "generationFailed",
+      });
     }
   }
 
@@ -157,18 +153,18 @@ class AshtrayRevisions extends RevisionRegistry {
   }
   private notifyAttempt(attempt: RevisionAttempt, method: string, params: Readonly<Record<string, unknown>>): void {
     const revision = this.revisions.get(attempt.threadId);
-    if (!revision || revision.phase === "saving" || !revisionInProgress(revision)) {
+    if (!revision || !revisionGenerating(revision.phase)) {
       return;
     }
     if (method === "turn/started" || method === "turn/completed") {
       this.handleRevisionTurn(attempt, readTurnNotification(params).turn);
     } else if (method === "thread/closed") {
-      this.finishRevision(attempt, { error: "Codex closed the revision. Revise the draft again.", phase: "failed" });
+      this.transition(attempt, { error: "Codex closed the revision. Revise the draft again.", type: "generationFailed" });
     } else if (hasText(attempt.turnId) && params.turnId === attempt.turnId) {
       const activity = readActivity(attempt, method, params);
       if (activity) {
         attempt.activity.set(activity.id, activity);
-        this.setRevision(attempt, revision);
+        this.publishAttempt(attempt, revision);
       }
     }
   }
@@ -177,7 +173,7 @@ class AshtrayRevisions extends RevisionRegistry {
   }
 
   private async interruptRevision(attempt: RevisionAttempt): Promise<void> {
-    const { forkId, turnId, threadId } = attempt;
+    const { forkId, turnId } = attempt;
     if (!hasText(forkId) || !hasText(turnId) || attempt.interruptSent) {
       return;
     }
@@ -185,9 +181,8 @@ class AshtrayRevisions extends RevisionRegistry {
     try {
       await this.options.transport.request("turn/interrupt", { threadId: forkId, turnId });
     } catch (error) {
-      if (this.attempts.get(threadId) === attempt && this.revisions.get(threadId)?.phase === "stopping") {
+      if (this.transition(attempt, { error: errorMessage(error), type: "interruptFailed" })) {
         attempt.interruptSent = false;
-        this.setRevision(attempt, { error: errorMessage(error), phase: "running" });
         throw error;
       }
     }
@@ -202,23 +197,23 @@ class AshtrayRevisions extends RevisionRegistry {
       return;
     }
     const phase = this.revisions.get(attempt.threadId)?.phase;
-    if (phase !== "sending" && phase !== "running" && phase !== "stopping") {
+    if (!revisionGenerating(phase)) {
       return;
     }
     attempt.turnId = turn.id;
 
     projectTurn(attempt, turn);
     if (turn.status === "inProgress") {
-      this.updateRunning(attempt, phase);
+      this.turnStarted(attempt, phase === "stopping");
     } else {
       this.finishTurn(attempt, turn, phase === "stopping");
     }
   }
-  private updateRunning(attempt: RevisionAttempt, phase: string): void {
-    if (phase === "stopping") {
+  private turnStarted(attempt: RevisionAttempt, stopping: boolean): void {
+    if (stopping) {
       void this.retryInterrupt(attempt);
-    } else if (phase === "sending") {
-      this.setRevision(attempt, { phase: "running" });
+    } else {
+      this.transition(attempt, { type: "turnStarted" });
     }
   }
   private async retryInterrupt(attempt: RevisionAttempt): Promise<void> {
@@ -230,13 +225,13 @@ class AshtrayRevisions extends RevisionRegistry {
   }
   private finishTurn(attempt: RevisionAttempt, turn: Turn, stopping: boolean): void {
     if (stopping || turn.status === "interrupted") {
-      this.finishRevision(attempt, { phase: "interrupted" });
+      this.transition(attempt, { type: "interrupted" });
       return;
     }
     if (turn.status === "failed") {
-      this.finishRevision(attempt, {
+      this.transition(attempt, {
         error: turn.error?.message ?? "Codex could not revise the draft.",
-        phase: "failed",
+        type: "generationFailed",
       });
       return;
     }
@@ -246,41 +241,36 @@ class AshtrayRevisions extends RevisionRegistry {
   private saveOutput(attempt: RevisionAttempt): void {
     const output = finalDraftText(attempt.items.values());
     attempt.items.clear();
-    if (!hasText(output?.trim())) {
-      this.finishRevision(attempt, { error: "Codex did not return an Ashtray draft.", phase: "failed" });
+    const { forkId, turnId, threadId, draftName } = attempt;
+    if (!hasText(output) || !hasText(output.trim()) || !hasText(forkId) || !hasText(turnId)) {
+      this.transition(attempt, { error: "Codex did not return an Ashtray draft.", type: "generationFailed" });
       return;
     }
-    attempt.output = output;
-    void this.saveRevision(attempt);
-    void this.releaseFork(attempt.forkId);
+    if (this.transition(attempt, { type: "outputReady" })) {
+      attempt.output = { draftName, forkId, output, threadId, turnId };
+      attempt.save = this.writeRevision(attempt);
+      void this.releaseFork(forkId);
+    }
   }
 
-  // oxlint-disable-next-line typescript/promise-function-async -- Concurrent callers share the same pending operation.
-  private saveRevision(attempt: RevisionAttempt): Promise<void> {
-    if (attempt.save) {
-      return attempt.save;
-    }
-    this.setRevision(attempt, { phase: "saving" });
-    attempt.save = this.finishSave(attempt, this.writeRevision(attempt));
-    return attempt.save;
-  }
-  private async finishSave(attempt: RevisionAttempt, operation: Readonly<PromiseLike<void>>): Promise<void> {
+  private async writeRevision(attempt: RevisionAttempt): Promise<void> {
     try {
-      await operation;
+      if (!attempt.output) {
+        throw new AshtrayOutputError("No revised Ashtray draft is available to save.");
+      }
+      const { draft, updated } = await persistRevision(this.options.ashtray, attempt.output);
+      if (this.transition(attempt, { draft, type: "saved" })) {
+        this.options.promote(attempt.threadId, updated);
+      }
     } catch (error) {
-      this.finishRevision(attempt, {
-        canRetrySave: !(error instanceof AshtrayOutputError),
+      this.transition(attempt, {
         error: errorMessage(error),
-        phase: "failed",
+        retryable: !(error instanceof AshtrayOutputError),
+        type: "saveFailed",
       });
     } finally {
       delete attempt.save;
     }
-  }
-  private async writeRevision(attempt: RevisionAttempt): Promise<void> {
-    const { draft, updated } = await persistRevision(this.options.ashtray, attempt);
-    this.finishRevision(attempt, { phase: "completed", revisedDraft: draft });
-    this.options.promote(attempt.threadId, updated);
   }
 }
 export { AshtrayRevisions };

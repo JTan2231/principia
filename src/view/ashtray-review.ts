@@ -1,4 +1,5 @@
 import type { AppState, AshtrayConnectionComment, AshtrayDraft, AshtrayRevision } from "./snapshots";
+import { canStopRevision, revisionInProgress } from "#src/shared/ashtray-revision";
 import type { AppBridge } from "#src/shared/rpc";
 import { hasText } from "#src/shared/text";
 import { settleRequest } from "./settle-request";
@@ -43,14 +44,11 @@ interface RevisionControls {
   readonly canStop: boolean;
   readonly showRevise: boolean;
   readonly canRevise: boolean;
+  readonly retrying: boolean;
   readonly commentsTooLong: boolean;
   readonly revise: () => Promise<void>;
   readonly stop: () => Promise<void>;
 }
-
-const isRevising = (revision?: AshtrayRevision): boolean =>
-  revision?.phase === "sending" || revision?.phase === "running" ||
-  revision?.phase === "stopping" || revision?.phase === "saving";
 
 const useReviewRequest = (threadId: string | undefined, reportError: ReportError): ReviewRequestResult => {
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
@@ -72,21 +70,15 @@ const useReviewRequest = (threadId: string | undefined, reportError: ReportError
   return { anyInFlight: (pending.size > 0), inFlight: (hasText(threadId) && pending.has(threadId)), send };
 };
 
-const resolveDraft = (revision?: AshtrayRevision, savedDraft?: AshtrayDraft | null, liveDraft?: AshtrayDraft | null): ResolveDraftResult => {
-  const original = liveDraft ?? savedDraft;
-  const replacement = revision?.revisedDraft;
-  return {
-    draft: replacement ?? original,
-    draftCanSubmit: !replacement || original?.name === replacement.name,
-  };
-};
-
 interface ReviewInput {
   readonly bridge: AppBridge;
   readonly revisions: AppState["ashtrayRevisions"];
   readonly threadId?: string;
-  readonly savedDraft?: AshtrayDraft | null;
-  readonly liveDraft?: AshtrayDraft | null;
+  readonly lifecycle: {
+    readonly draft?: AshtrayDraft | null;
+    readonly draftCanSubmit: boolean;
+    readonly revision?: AshtrayRevision;
+  };
   readonly canReview: boolean;
   readonly ready: boolean;
   readonly busy: boolean;
@@ -102,14 +94,14 @@ interface ReviewSession extends ResolveDraftResult {
 const revisionControls = (input: ReviewInput, session: ReviewSession): RevisionControls => {
   const { bridge, busy, canReview, ready, threadId } = input;
   const { comments, draft, draftCanSubmit, requests, revision, stops } = session;
-  const revising = requests.inFlight || isRevising(revision);
+  const revising = requests.inFlight || revisionInProgress(revision?.phase);
   const stopping = stops.inFlight || revision?.phase === "stopping";
-  const retrying = revision?.canRetrySave === true;
+  const retrying = revision?.phase === "retryableSaveFailure";
   const submitted = [...comments.connections.values()].filter(comment => Boolean(comment.text.trim()));
   const commentsTooLong = submitted.reduce((length, comment) => length + comment.text.length, 0) > maximumCommentLength;
   const canRevise = canReview && ready && !busy && draftCanSubmit && !revising && (retrying || submitted.length > 0 && !commentsTooLong);
   return {
-    canRevise, canStop: ready && (revision?.phase === "sending" || revision?.phase === "running"), commentsTooLong,
+    canRevise, canStop: ready && canStopRevision(revision?.phase), commentsTooLong, retrying,
     async revise(): Promise<void> {
       if (!hasText(threadId) || !draft || !canRevise) { return; }
       await requests.send(threadId, async () => {
@@ -129,21 +121,21 @@ const reviewEditor = (input: ReviewInput, session: ReviewSession, revising: bool
   if (!input.canReview || !session.draft) { return {}; }
   return {
     editor: {
-      comments: session.comments.connections, disabled: revising || session.revision?.canRetrySave === true || input.busy,
+      comments: session.comments.connections, disabled: revising || session.revision?.phase === "retryableSaveFailure" || input.busy,
       onComment: session.comments.onComment,
     }
   };
 };
 const useAshtrayReview = (input: ReviewInput): AshtrayReviewResult => {
-  const { revisions, threadId, savedDraft, liveDraft, reportError } = input;
-  const revision = revisions?.[threadId ?? ""];
-  const resolved = resolveDraft(revision, savedDraft, liveDraft);
+  const { revisions, threadId, lifecycle, reportError } = input;
+  const { draft, draftCanSubmit, revision } = lifecycle;
+  const resolved = { draft, draftCanSubmit };
   const comments = useReviewComments(revisions, threadId, resolved.draft?.name);
   const requests = useReviewRequest(threadId, reportError);
   const stops = useReviewRequest(threadId, reportError);
   const session = { ...resolved, comments, requests, revision, stops };
   const controls = revisionControls(input, session);
-  const anyRevising = requests.anyInFlight || Object.values(revisions ?? {}).some(item => isRevising(item));
+  const anyRevising = requests.anyInFlight || Object.values(revisions ?? {}).some(item => revisionInProgress(item?.phase));
   return { ...resolved, ...reviewEditor(input, session, controls.revising), anyRevising, clearComments: comments.clearComments, controls, revising: controls.revising };
 };
 

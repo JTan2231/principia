@@ -107,6 +107,7 @@ class TurnSubmission {
   }
 
   private async prepare(context: DeepReadonly<Context>): Promise<Dispatch> {
+    if (context.mode === "implementing") { await this.recordApproval(context); }
     const thread = await prepareThread(this.options, context);
     if (context.discussion) {
       const discussion = await this.delivery.registerDiscussion(thread.threadId, {
@@ -124,14 +125,15 @@ class TurnSubmission {
 
   private async prepareDispatch(
     threadId: string,
-    { clientId, attempt, folder, mode, input }: DeepReadonly<Context>,
+    { attempt, folder, mode, input }: DeepReadonly<Context>,
   ): Promise<Dispatch["outputSchema"]> {
     if (folder) {
       await checkProjectPath(folder.path);
     }
     const outputSchema = await this.outputSchema({ attempt, folder, mode });
+    if (mode === "implementing") { return outputSchema; }
     if (attempt) {
-      await this.storeDraftAttempt(threadId, clientId, attempt);
+      await this.ashtrayStorage().write(threadId, attempt);
     } else if (input.permissions) {
       await this.options.settings.chatPermissions?.write(threadId, input.permissions);
     }
@@ -212,17 +214,20 @@ class TurnSubmission {
     this.options.conversation.historyChanged(threadId);
   }
 
-  private async storeDraftAttempt(threadId: string, clientId: string, attempt: DeepReadonly<AshtrayChat>): Promise<void> {
+  private ashtrayStorage(): NonNullable<Options["settings"]["ashtray"]> {
     const storage = this.options.settings.ashtray;
-    if (!storage) {
-      throw new Error("Ashtray saving is unavailable.");
-    }
-    if (!attempt.draft || attempt.type === "ashtray-observation") {
-      await storage.write(threadId, attempt);
-      return;
-    }
-    const stored = { ...attempt, approvedDraftName: attempt.draft.name };
-    await storage.write(threadId, stored);
+    if (!storage) { throw new Error("Ashtray saving is unavailable."); }
+    return storage;
+  }
+
+  private async recordApproval({ input: { threadId }, attempt, clientId, permissions }: DeepReadonly<Context>): Promise<void> {
+    if (!hasText(threadId) || !attempt?.draft) { throw new Error("This chat has no saved Ashtray draft to approve."); }
+    const stored = {
+      ...attempt, approvedDraftName: attempt.draft.name,
+      implementationClientIds: [...(attempt.implementationClientIds ?? []), clientId], permissions,
+    };
+    await this.ashtrayStorage().write(threadId, stored);
+    this.options.retainRevisionActivity(threadId);
     this.publishApproved(threadId, clientId, stored);
   }
 

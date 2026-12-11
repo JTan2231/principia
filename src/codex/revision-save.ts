@@ -2,17 +2,22 @@ import { AshtrayOutputError, saveDraft } from "./ashtray";
 import type { AshtrayChat } from "#src/shared/rpc";
 import type { AshtrayDraft } from "#src/shared/ashtray";
 import type { AshtrayStorage } from "./ashtray";
-import type { RevisionAttempt } from "./revision-attempt";
-import { hasText } from "#src/shared/text";
 import { nullable } from "./protocol-fields";
 
+interface RevisionOutput {
+  readonly threadId: string;
+  readonly draftName: string;
+  readonly forkId: string;
+  readonly turnId: string;
+  readonly output: string;
+}
 const persistRevision = async (
   storage: AshtrayStorage | undefined,
-  attempt: Readonly<Pick<RevisionAttempt, "threadId" | "draftName" | "forkId" | "output" | "turnId">>,
+  attempt: RevisionOutput,
 ): Promise<{ draft: AshtrayDraft; updated: AshtrayChat }> => {
   const { threadId, draftName, forkId, output, turnId } = attempt;
 
-  if (!storage || !hasText(forkId) || !hasText(output) || !hasText(turnId)) {
+  if (!storage) {
     throw new AshtrayOutputError("No revised Ashtray draft is available to save.");
   }
   const current = await storage.read(threadId);
@@ -25,4 +30,4 @@ const persistRevision = async (
   await storage.write(threadId, updated);
   return { draft, updated };
 };
-export { persistRevision };
+export { type RevisionOutput, persistRevision };

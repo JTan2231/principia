@@ -32,7 +32,7 @@ const draftAttempt = (
   permissions: PermissionMode,
 ): AshtrayChat | undefined => {
   if (ashtray?.draft && ashtray.type !== "ashtray-observation") {
-    return { ...ashtray, implementationClientIds: [...(ashtray.implementationClientIds ?? []), clientId], permissions };
+    return ashtray;
   }
   if (ashtray) {
     return { clientId, draft: nullable(), originalDraftPermissions: permissions, permissions, type: ashtray.type };

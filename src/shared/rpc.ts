@@ -1,9 +1,10 @@
-import type { AshtrayConnectionComment, AshtrayDraft, AshtrayObservation, DraftTabStatus } from "./ashtray";
+import type { AshtrayConnectionComment, AshtrayDraft, AshtrayObservation, DraftTabStatus, RevisionState } from "./ashtray";
 import type { ChatStartingSettings, ModelOption, ModelSpeed } from "./model-speed";
 import type { JobReportState, ManagedCiAction, ManagedCiOptions, ManagedCiScope, ManagedCiSummary } from "./managed-ci";
 import type { TeleteConfigDocument, TeleteConfigFile, TeleteConfigSaveResult, TeleteDryRun } from "./telete-configuration";
 import type { TeleteDashboardSnapshot, TeleteDashboardUpdate } from "./telete-dashboard";
 import type { DeepReadonly } from "./readonly";
+import type { DraftReviewState } from "./draft-review";
 import type { ProjectInstructions } from "./project-instructions";
 import type { QuotaLimit } from "./quota";
 import type { RPCSchema } from "electrobun/view";
@@ -50,15 +51,11 @@ interface AshtrayChat {
   canRetrySave?: boolean;
 }
 
-interface AshtrayRevision {
-  draftName: string;
-  revisionId?: string;
-  phase: "sending" | "running" | "stopping" | "saving" | "completed" | "interrupted" | "failed";
-  activity?: readonly ActivityMessage[];
-  error?: string;
-  canRetrySave?: boolean;
-  revisedDraft?: AshtrayDraft;
-}
+type AshtrayRevision = RevisionState & {
+  readonly draftName: string;
+  readonly revisionId: string;
+  readonly activity: readonly ActivityMessage[];
+};
 
 interface DraftDiscussion {
   readonly type?: "ashtray-observation";
@@ -138,7 +135,7 @@ interface ChatTurn {
 
 interface Page<Item> { data: Item[]; nextCursor: string | null; }
 
-type ChatPage = Page<ChatTurn> & { chat: ChatSummary; ashtray?: AshtrayChat; };
+type ChatPage = Page<ChatTurn> & { chat: ChatSummary; ashtray?: AshtrayChat; draftReview?: DraftReviewState; };
 
 interface Generation {
   threadId: string | null;

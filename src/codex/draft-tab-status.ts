@@ -1,11 +1,13 @@
-import type { AshtrayChat, DraftTabStatus, Generation, PermissionMode, TurnStatus } from "#src/shared/rpc";
+import type { AshtrayChat, DraftTabStatus, Generation, TurnStatus } from "#src/shared/rpc";
 import type { AshtrayApprovals } from "./ashtray-approvals";
 import type { AshtrayStorage } from "./ashtray";
 import type { ConversationState } from "./conversation-state";
 import type { DeepReadonly } from "#src/shared/readonly";
+import type { ImplementationPhase } from "#src/shared/draft-review";
 import type { TurnHistory } from "./turn-history";
 import { hasText } from "#src/shared/text";
 import { nullable } from "./protocol-fields";
+import { readDraftReview } from "./draft-implementation";
 
 type Phase = DraftTabStatus["phase"];
 interface Source {
@@ -15,55 +17,22 @@ interface Source {
   readonly history: Readonly<Pick<TurnHistory, "findClientTurnStatus">>;
 }
 
-const unsavedDraftPhase = (generation: DeepReadonly<Generation>): Phase => {
-  if (hasText(generation.ashtray?.error) || generation.phase === "failed") {
-    return "draftFailed";
-  }
-  if (generation.phase === "saving") {
-    return "saving";
-  }
-  if (generation.phase === "sending" || generation.phase === "running" || generation.phase === "stopping") {
-    return "drafting";
-  }
-  return "draftIncomplete";
+const unsavedPhases: Record<Generation["phase"] | TurnStatus, Phase> = {
+  completed: "draftIncomplete",
+  failed: "draftFailed",
+  inProgress: "drafting",
+  interrupted: "draftIncomplete",
+  running: "drafting",
+  saving: "saving",
+  sending: "drafting",
+  stopping: "drafting",
+  unknown: "draftIncomplete",
 };
 
-type ImplementationStatus = TurnStatus | Generation["phase"];
-const implementationPhases: Record<Exclude<ImplementationStatus, "completed">, Phase> = {
-  failed: "failed",
-  inProgress: "implementing",
-  interrupted: "interrupted",
-  running: "implementing",
-  saving: "implementing",
-  sending: "approved",
-  stopping: "implementing",
-  unknown: "unknown",
-};
-
-const implementationPhase = (status: ImplementationStatus, permissions?: PermissionMode): Phase => {
-  if (status !== "completed") {
-    return implementationPhases[status];
-  }
-  if (permissions === "ask" || permissions === "full-access") {
-    return "completed";
-  }
-  return "readOnly";
-};
-
-const currentPhase = async (
-  source: Source,
-  threadId: string,
-  { clientId, permissions }: Readonly<{ clientId: string; permissions?: PermissionMode }>,
-): Promise<Phase> => {
-  const generation = source.conversation.getGeneration(clientId);
-  if (generation?.threadId === threadId) {
-    if ((generation.approvals?.length ?? 0) > 0) {
-      return "permissionRequired";
-    }
-    return implementationPhase(generation.phase, permissions);
-  }
-  const status = await source.history.findClientTurnStatus(threadId, clientId).catch(() => nullable());
-  return implementationPhase(status ?? "unknown", permissions);
+const approvedTabPhase = (phase: ImplementationPhase): Phase => {
+  if (phase === "idle" || phase === "sending") { return "approved"; }
+  if (phase === "missing") { return "unknown"; }
+  return phase;
 };
 
 const savedDraftStatus = async (
@@ -73,15 +42,11 @@ const savedDraftStatus = async (
 ): Promise<DraftTabStatus> => {
   const draftName = ashtray.draft.name;
   try {
-    const approval = await source.ashtrayApprovals.current(threadId, ashtray);
-    if (!approval) {
+    const { approval, implementation } = await readDraftReview(source, threadId, ashtray);
+    if (approval.phase === "unapproved") {
       return { draftName, phase: "awaitingApproval" };
     }
-    const { clientId } = approval;
-    if (!hasText(clientId)) {
-      return { draftName, phase: "approved" };
-    }
-    return { clientId, draftName, phase: await currentPhase(source, threadId, { clientId, permissions: ashtray.permissions }) };
+    return { clientId: approval.clientId, draftName, phase: approvedTabPhase(implementation.phase) };
   } catch {
     return { draftName, phase: "unavailable" };
   }
@@ -90,13 +55,7 @@ const savedDraftStatus = async (
 const recoverUnsavedDraft = async (source: Source, threadId: string, clientId: string): Promise<DraftTabStatus> => {
   try {
     const turn = await source.history.findClientTurnStatus(threadId, clientId);
-    if (turn === "inProgress") {
-      return { phase: "drafting" };
-    }
-    if (turn === "failed") {
-      return { phase: "draftFailed" };
-    }
-    return { phase: "draftIncomplete" };
+    return { phase: unsavedPhases[turn ?? "unknown"] };
   } catch {
     return { phase: "unavailable" };
   }
@@ -107,18 +66,20 @@ const unsavedDraftStatus = async (
   threadId: string,
   ashtray: DeepReadonly<AshtrayChat>,
 ): Promise<DraftTabStatus> => {
-  const { clientId } = ashtray;
   if (hasText(ashtray.error)) {
     return { phase: "draftFailed" };
   }
-  if (!hasText(clientId)) {
+  if (!hasText(ashtray.clientId)) {
     return { phase: "draftIncomplete" };
   }
-  const generation = source.conversation.getGeneration(clientId);
+  const generation = source.conversation.getGeneration(ashtray.clientId);
   if (generation?.threadId === threadId) {
-    return { phase: unsavedDraftPhase(generation) };
+    if (hasText(generation.ashtray?.error)) {
+      return { phase: "draftFailed" };
+    }
+    return { phase: unsavedPhases[generation.phase] };
   }
-  return recoverUnsavedDraft(source, threadId, clientId);
+  return recoverUnsavedDraft(source, threadId, ashtray.clientId);
 };
 
 const readDraftTabStatus = async (source: Source, threadId: string): Promise<DraftTabStatus | null> => {

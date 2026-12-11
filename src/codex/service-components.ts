@@ -14,6 +14,7 @@ import type { Thread } from "./generated/v2/Thread";
 import type { Turn } from "./generated/v2/Turn";
 import { TurnEvents } from "./turn-events";
 import { hasText } from "#src/shared/text";
+import { requireDraftReview } from "./draft-implementation";
 
 class ServiceComponents {
   public readonly transport: CodexTransport;
@@ -99,6 +100,7 @@ class ServiceComponents {
       readAshtrayGuidelines: this.options.readAshtrayGuidelines,
       readProjectInstructions: this.options.readProjectInstructions,
       rememberSpeed: async (id, speed) => this.history.rememberSpeed(id, speed),
+      requireReview: async (threadId, chat) => requireDraftReview(this, threadId, chat),
       transport: this.transport,
     });
   }
@@ -130,6 +132,8 @@ class ServiceComponents {
       history: this.history,
       listModels: async () => this.account.listModels(),
       projects: this.projects,
+      requireReview: async (threadId, chat) => requireDraftReview(this, threadId, chat),
+      retainRevisionActivity: (threadId): void => { this.revisions.retainActivity(threadId); },
       settings: this.options,
       transport: this.transport,
     });

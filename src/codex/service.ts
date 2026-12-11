@@ -211,11 +211,7 @@ class CodexService implements Omit<
   }
 
   public async approveAshtrayDraft(params: Params<"approveAshtrayDraft">): Promise<{ threadId: string }> {
-    return this.session.mutate(params.threadId, async () => {
-      const result = await this.session.turnSubmission.approveAshtrayDraft(params);
-      this.session.revisions.retainActivity(params.threadId);
-      return result;
-    });
+    return this.session.mutate(params.threadId, async () => this.session.turnSubmission.approveAshtrayDraft(params));
   }
 
   public async reviseAshtrayDraft(params: Params<"reviseAshtrayDraft">): Promise<void> {
@@ -232,7 +228,8 @@ class CodexService implements Omit<
   }
 
   public async retryAshtrayRevisionSave({ threadId }: Params<"retryAshtrayRevisionSave">): Promise<void> {
-    return this.session.mutate(threadId, async () => this.session.revisions.retrySave(threadId));
+    const pending = this.session.revisions.pendingSave(threadId);
+    return pending ?? this.session.mutate(threadId, async () => this.session.revisions.retrySave(threadId));
   }
 
   public async respondToApproval(params: Params<"respondToApproval">): Promise<void> {

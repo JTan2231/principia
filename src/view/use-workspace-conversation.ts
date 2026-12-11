@@ -1,7 +1,9 @@
 import type { AppBridge, ChatType } from "#src/shared/rpc";
-import type { AshtrayDraft, AshtrayObservation, ChatTurn } from "./snapshots";
+import type { AshtrayDraft, AshtrayObservation } from "./snapshots";
 import type { Connection, ConversationSources, Delivery, Feeds, Navigation, Settings } from "./conversation-sources";
 import { currentActivity, mergeTurns } from "./conversation";
+import { canReviewDraft } from "#src/shared/draft-review";
+import { draftReviewStatus } from "./draft-review-status";
 import { hasText } from "#src/shared/text";
 import { isGenerating } from "./use-workspace-connection";
 import { useAshtrayReview } from "./ashtray-review";
@@ -11,7 +13,8 @@ interface ImplementationAccessResult {
   readonly canApproveAshtray: boolean;
   readonly canChooseAshtrayAccess: boolean;
   readonly implementationComplete: boolean;
-  readonly implementationTurn: ChatTurn | undefined;
+  readonly implementationReadOnly: boolean;
+  readonly draftApproved: boolean;
 }
 
 type WorkspaceConversationResult = ReturnType<typeof conversationLayout> &
@@ -99,41 +102,19 @@ const generationStatus = ({
 };
 
 const implementationAccess = (
-  {
-    connection: { ready, signedIn },
-    feeds: { ashtray, implementationId, live },
-  }: Pick<ConversationSources, "connection" | "feeds">,
   review: ReturnType<typeof useAshtrayReview>,
-  {
-    busy,
-    generating,
-    turns,
-    permissions,
-  }: {
-    readonly busy: boolean;
-    readonly generating: boolean;
-    readonly turns: ReturnType<typeof mergeTurns>;
-    readonly permissions: Settings["permissionValue"];
-  }
+  status: ReturnType<typeof draftReviewStatus>,
+  { available, permissions }: Readonly<{ available: boolean; permissions: Settings["permissionValue"] }>,
 ): ImplementationAccessResult => {
-  const implementationTurn = turns.find(
-    (turn) => hasText(implementationId) && turn.messages.some((message) => message.clientId === implementationId)
-  );
-  const implementationComplete =
-    implementationTurn?.status === "completed" && (ashtray?.permissions ?? "read-only") !== "read-only";
-  const canChooseAshtrayAccess =
-    ready &&
-    signedIn &&
-    !busy &&
-    !generating &&
-    live?.phase !== "unknown" &&
-    implementationTurn?.status !== "inProgress" &&
-    !implementationComplete &&
-    !review.revising &&
-    Boolean(review.draft) &&
-    review.draftCanSubmit;
-  const canApproveAshtray = canChooseAshtrayAccess && permissions !== "read-only";
-  return { canApproveAshtray, canChooseAshtrayAccess, implementationComplete, implementationTurn };
+  const canChooseAshtrayAccess = available && canReviewDraft(status.phase) &&
+    !review.revising && Boolean(review.draft) && review.draftCanSubmit;
+  return {
+    canApproveAshtray: canChooseAshtrayAccess && permissions !== "read-only",
+    canChooseAshtrayAccess,
+    draftApproved: status.approved,
+    implementationComplete: status.phase === "completed",
+    implementationReadOnly: status.phase === "readOnly",
+  };
 };
 
 const useImplementationReview = ({
@@ -145,7 +126,6 @@ const useImplementationReview = ({
   delivery,
   busy,
   generating,
-  turns,
 }: {
   readonly bridge: AppBridge;
   readonly connection: Connection;
@@ -155,28 +135,23 @@ const useImplementationReview = ({
   readonly delivery: Delivery;
   readonly busy: boolean;
   readonly generating: boolean;
-  readonly turns: ReturnType<typeof mergeTurns>;
 }): ImplementationReviewResult => {
   const { appState, ready, signedIn } = connection;
   const { selected, selectedId } = navigation;
-  const { activeChat, ashtray, implementationId, live, page, projectId } = feeds;
+  const { activeChat, ashtray, live, page, projectId } = feeds;
+  const status = draftReviewStatus({ chat: ashtray, saved: page?.draftReview, state: appState, threadId: selectedId });
+  const unavailable = busy || generating || live?.phase === "unknown";
   const review = useAshtrayReview({
     bridge,
-    busy: busy || generating || live?.phase === "unknown",
-    canReview: (ashtray?.type ?? activeChat?.type) !== "ashtray-observation" && Boolean(selected && !hasText(implementationId)),
-    liveDraft: live?.ashtray?.draft,
+    busy: unavailable,
+    canReview: (ashtray?.type ?? activeChat?.type) !== "ashtray-observation" && Boolean(selected && canReviewDraft(status.phase)),
+    lifecycle: status,
     ready: ready && signedIn,
     reportError: delivery.setResponseError,
     revisions: appState.ashtrayRevisions,
-    savedDraft: page?.ashtray?.draft,
     threadId: selectedId,
   });
-  const access = implementationAccess({ connection, feeds }, review, {
-    busy,
-    generating,
-    permissions: settings.permissionValue,
-    turns,
-  });
+  const access = implementationAccess(review, status, { available: ready && signedIn && !unavailable, permissions: settings.permissionValue });
   const ci = useManagedCi(bridge, {
     draftName: review.draft?.name,
     implementationComplete: access.implementationComplete,
@@ -203,7 +178,6 @@ const useWorkspaceConversation = (sources: {
   const implementation = useImplementationReview({
     ...sources,
     generating: status.generating,
-    turns,
   });
   const ashtrayDraft = implementation.review.draft;
   const ashtrayObservation = live?.ashtray?.observation ?? feeds.page?.ashtray?.observation;

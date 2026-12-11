@@ -116,13 +116,23 @@ field to remove its comment. You can send up to 65,536 characters across all
 comments. Select **Revise** to send the current draft and the comments in a
 fork of the original conversation. The fork uses **Read-only** access.
 Follow the [revision activity](conversations.md#follow-codex-activity) in the
-source **Chat log**. After the new draft saves, Principia displays it and
-clears the submitted comments.
+source **Chat log**. The current draft keeps its approval and comments until
+the replacement saves.
 
-Select **Stop revision** to stop an active revision. If a revision stops or
-fails, the current draft and its comments stay available. Keep the app open
-if the revision completes and the save fails. Correct the save problem, then
-select **Retry saving revision** to save the completed response.
+| Starting state | Event | Result | Next action |
+| --- | --- | --- | --- |
+| Ready for review | You select **Revise**. | Principia sends the request. | Follow the activity in **Chat log**. |
+| Sending | Codex starts the turn. | The revision is running. | Wait for the response or select **Stop revision**. |
+| Sending | You stop before Principia requests the turn. | The revision is interrupted. | Review the comments and select **Revise** to try again. |
+| Sending or running | You stop after Principia requests the turn. | Principia requests an interruption. | Wait for Codex to finish the turn. |
+| Stopping | The turn ends. | The revision is interrupted. | Review the comments and select **Revise** to try again. |
+| Stopping | The stop request fails. | The revision returns to running. | Select **Stop revision** to try again. |
+| Sending or running | Codex completes the response. | Principia saves the replacement. | Wait for the save to finish, including after a Codex disconnect. |
+| Saving | The save fails and Principia offers a retry. | Principia keeps the response and its fork available for this session. | Keep the app open. Correct the save problem and select **Retry saving revision**. |
+| Retry available | You select **Retry saving revision**. | Principia saves the same response from the same fork. | Wait for the save to finish. |
+| Retry available | You approve the current saved draft. | Principia discards the pending revision and starts implementation of the approved draft. | Follow implementation in **Chat log**. |
+| Revising or saving | The turn fails, the output is invalid, or the source draft has changed. | Principia discards the attempt. | Review the current draft and submit a new revision. |
+| Saving | Principia records the replacement and its source turn. | The tab shows **Awaiting approval**. Principia clears the submitted comments and keeps the fork for discussion. | Review the replacement before approving it. |
 
 ## Approve a draft
 
@@ -141,31 +151,32 @@ follow the selected workflow from implementation to its CI result.
 
 Follow the Codex turn in **Chat log**. Select **Stop response** to stop the
 implementation. If Codex disconnects, select **Reconnect** and check the log.
-Principia uses saved turns to recover the implementation outcome. A completed
-implementation with write access ends the approval workflow. A draft whose
-older implementation completed with **Read-only** can be approved again with
-write access.
+Principia uses saved turns to recover the implementation outcome.
 
 ### Approval status
 
 The [Chat history approval filter](conversations.md#manage-history) uses the
 approval status of the current saved draft. **Unapproved** includes chats
-where drafting or saving is still in progress. A saved revision starts as
-**Unapproved**.
+where the initial draft is still in progress.
 
-The draft becomes **Approved** when Principia records your approval from
-**Implementation only** or **Approve with CI**. Principia records it before
-implementation and any worktree setup. The status stays **Approved** if
-setup or implementation fails, or if you stop implementation. Changes to
-[CI status](managed-ci/operation.md#read-the-result) also leave the draft
-**Approved**.
+| Starting state | Event | Result | Next action |
+| --- | --- | --- | --- |
+| Drafting | Principia saves the first draft. | The draft is **Unapproved**. | Review the saved draft. |
+| Ready for review | You select **Implementation only** or **Approve with CI**. | Principia records approval for this draft before worktree setup or implementation. | Follow the attempt in **Chat log**. |
+| Approved | Setup fails, or implementation fails or stops. | Approval stays **Approved**. For a failed implementation, the tab can show **Implementation failed**. | Read the error. Revise the draft or start another implementation attempt. |
+| Approved | Implementation completes with write access. | Review closes for this draft. | Read the implementation summary. For managed CI, follow the selected workflow. |
+| Approved | An older implementation completed with **Read-only** access. | The draft is available for review again. | Choose write access to implement it. |
+| Approved | The CI result changes. | Approval stays **Approved**. | Read the [CI result](managed-ci/operation.md#read-the-result). |
 
-For older drafts, Principia uses the saved implementation turn in the draft's
-chat to recover approval for that revision.
+Principia checks the approved draft name against the current saved draft.
+For older records that omit the approval field, Principia uses the original
+request and a matching implementation turn to recover approval.
 
 ### Read the status in Open tabs
 
-Each draft tab shows the status of its current revision. Point to the tab
+Each draft tab shows the status of its current saved draft during revision.
+Principia reads the matching live implementation turn when available. It
+uses saved turn history when the live turn is unavailable. Point to the tab
 to read the status. A screen reader includes the status with the tab name.
 
 | Icon | Status |
@@ -179,6 +190,12 @@ to read the status. A screen reader includes the status with the tab name.
 | Red alert | The draft, implementation, or CI run needs attention. Open the tab for details. |
 | Green circled check | The selected Telete endpoint succeeded. For a shared release, both the job and the release succeeded. |
 | Stop | CI was skipped or cancelled. |
+
+The tab uses the CI run for the same chat and implementation attempt. While
+CI waits for implementation, the tab shows the turn status. If CI skips a
+run after an implementation problem, the tab keeps the alert and adds
+**CI skipped**. After implementation completes, the tab shows **Checking CI
+status** during lookup or **CI status unavailable** if the lookup fails.
 
 ## Recover a draft save
 

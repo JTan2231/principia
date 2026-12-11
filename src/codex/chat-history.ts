@@ -19,6 +19,7 @@ import type { Turn } from "./generated/v2/Turn";
 import { TurnHistory } from "./turn-history";
 import { chatDeletionScope } from "./chat-deletion";
 import { hasText } from "#src/shared/text";
+import { readDraftReview } from "./draft-implementation";
 import { speedFromTier } from "#src/shared/model-speed";
 
 interface Options {
@@ -109,6 +110,7 @@ class ChatHistory extends TurnHistory {
       return {
         chat: await this.withChatMetadata(fresh.chat, ashtray, discussion),
         data: [],
+        draftReview: await this.reviewState(threadId, ashtray),
         nextCursor: nullable(),
         ...(ashtray && { ashtray }),
       };
@@ -125,9 +127,15 @@ class ChatHistory extends TurnHistory {
     return {
       chat: await this.withChatMetadata(summarize(thread), ashtray, discussion),
       data: data.toReversed().map((turn) => displayTurn(turn, { ashtray, discussion, projectImage })),
+      draftReview: await this.reviewState(threadId, ashtray, cursor),
       nextCursor,
       ...(ashtray && { ashtray }),
     };
+  }
+
+  private async reviewState(threadId: string, chat?: DeepReadonly<AshtrayChat> | null, cursor?: string): Promise<ChatPage["draftReview"]> {
+    if (!chat?.draft || hasText(cursor)) { return optional(); }
+    return readDraftReview({ ...this.options, history: this }, threadId, chat).catch(() => optional());
   }
 
   public async discussionPosted(record: DiscussionRecord): Promise<boolean> {
@@ -285,8 +293,8 @@ class ChatHistory extends TurnHistory {
       return { ...chat, permissions: "read-only", recordName: ashtray.observation?.name, type: ashtray.type };
     }
     if (ashtray) {
-      const approved = Boolean(await this.options.ashtrayApprovals.current(chat.id, ashtray).catch(() => nullable()));
-      return { ...chat, ...(ashtray.permissions && { permissions: ashtray.permissions }), approved, recordName: ashtray.draft?.name, type: "ashtray" };
+      const approval = await this.options.ashtrayApprovals.current(chat.id, ashtray).catch(() => nullable());
+      return { ...chat, ...(ashtray.permissions && { permissions: ashtray.permissions }), approved: approval?.phase === "approved", recordName: ashtray.draft?.name, type: "ashtray" };
     }
     const savedDiscussion = discussion ?? await this.options.settings.draftDiscussions?.read(chat.id);
     if (savedDiscussion) {

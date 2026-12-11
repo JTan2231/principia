@@ -14,7 +14,6 @@ import type { Thread } from "./generated/v2/Thread";
 import type { Turn } from "./generated/v2/Turn";
 import { hasText } from "#src/shared/text";
 
-const LAST_ITEM = -1;
 const revisionThreadSource = "principia-ashtray-revision";
 interface ForkContext {
   readonly source: Thread;
@@ -26,7 +25,7 @@ interface ForkContext {
   readonly imageInputs: DeepReadonly<readonly ImageInput[]>;
 }
 const JSON_INDENT = 2;
-type RevisionRequest = AppRequests["reviseAshtrayDraft"]["params"];
+type RevisionRequest = DeepReadonly<AppRequests["reviseAshtrayDraft"]["params"]>;
 interface RevisionOptions {
   readonly transport: CodexTransport;
   readonly images: Pick<CodexServiceOptions["images"], "projector">;
@@ -35,6 +34,7 @@ interface RevisionOptions {
   readonly ashtray?: CodexServiceOptions["ashtray"];
   readonly readAshtrayGuidelines?: CodexServiceOptions["readAshtrayGuidelines"];
   readonly readProjectInstructions?: CodexServiceOptions["readProjectInstructions"];
+  readonly requireReview: (threadId: string, chat: DeepReadonly<AshtrayChat>) => Promise<void>;
   readonly findTurn: (threadId: string, clientId: string) => Promise<Turn | undefined>;
   readonly checkCwd: (source: Thread) => Promise<string>;
   readonly publish: (revisions: DeepReadonly<AppState["ashtrayRevisions"]>) => void;
@@ -81,17 +81,10 @@ class RevisionForks {
     this.options = options;
   }
   public async eligibility(threadId: string, ashtray: DeepReadonly<AshtrayChat>): Promise<void> {
-    const lastImplementation = ashtray.implementationClientIds?.at(LAST_ITEM);
-    if (!hasText(lastImplementation)) {
-      return;
-    }
-    const turn = await this.options.findTurn(threadId, lastImplementation);
-    if (turn?.status === "inProgress" || (turn?.status === "completed" && ashtray.permissions !== "read-only")) {
-      throw new Error("This Ashtray draft has already been approved for implementation.");
-    }
+    await this.options.requireReview(threadId, ashtray);
   }
 
-  public async read({ threadId, draftName, comments }: DeepReadonly<RevisionRequest>): Promise<RevisionSource> {
+  public async read({ threadId, draftName, comments }: RevisionRequest): Promise<RevisionSource> {
     const ashtray = await this.options.ashtray?.read(threadId);
     if (ashtray?.type === "ashtray-observation" || !ashtray?.draft || !hasText(ashtray.clientId)) {
       throw new Error("This chat has no saved Ashtray draft to revise.");

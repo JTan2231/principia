@@ -10,8 +10,6 @@ import { chatThread } from "./chat-list";
 import { hasText } from "#src/shared/text";
 import { isDefined } from "#src/shared/optional";
 
-const LAST = -1;
-
 const implementationPermissions = (ashtray: DeepReadonly<AshtrayChat>, selected: PermissionMode | undefined): PermissionMode => {
   const permissions = selected ?? ashtray.permissions;
   if (permissions !== "ask" && permissions !== "full-access") {
@@ -226,7 +224,7 @@ class TurnRequests {
     }
     const ashtray = approvedDraft(await this.options.settings.ashtray?.read(threadId), draftName);
     const selectedPermissions = implementationPermissions(ashtray, permissions);
-    await this.checkPreviousImplementation(threadId, ashtray);
+    await this.options.requireReview(threadId, ashtray);
     const { original, imageInputs, thread } = await this.draftSource(threadId, ashtray.clientId);
     if (ciScope && (!hasText(thread.projectId) || !this.options.settings.managedCi)) {
       throw new Error("Select a project folder with a Telete workflow.");
@@ -276,20 +274,6 @@ class TurnRequests {
     }
   }
 
-  private async checkPreviousImplementation(threadId: string, ashtray: DeepReadonly<AshtrayChat>): Promise<void> {
-    const latest = ashtray.implementationClientIds?.at(LAST);
-    if (!hasText(latest)) {
-      return;
-    }
-    const previous = await this.options.history.findClientTurn(threadId, latest);
-    // Older versions could complete an implementation turn with Read-only access.
-    if (previous?.status === "completed" && (ashtray.permissions === "ask" || ashtray.permissions === "full-access")) {
-      throw new Error("This draft already has a completed implementation run.");
-    }
-    if (previous?.status === "inProgress") {
-      throw new Error("This Ashtray draft is already being implemented.");
-    }
-  }
 }
 
 export { type Request, TurnRequests };

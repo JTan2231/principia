@@ -21,7 +21,7 @@ const TranscriptTurns = ({ workspace, openConfirmation }: TranscriptProps): Reac
   if (ashtrayDraft && displayedRevision) {
     const position = revisionPosition(turns, ashtray?.implementationClientIds);
     entries.splice(position, 0,
-      <RevisionActivity key={`revision:${displayedRevision.revisionId ?? displayedRevision.draftName}`}
+      <RevisionActivity key={`revision:${displayedRevision.revisionId}`}
         revision={displayedRevision} copyMessageText={workspace.bridge.copyMessageText} />);
   }
   return entries;

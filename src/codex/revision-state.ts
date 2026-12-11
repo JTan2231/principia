@@ -2,11 +2,13 @@ import type { AshtrayRevision } from "#src/shared/rpc";
 import { CodexConnectionError } from "./connection-error";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { RevisionAttempt } from "./revision-attempt";
+import type { RevisionEvent } from "./revision-transitions";
 import type { RevisionOptions } from "./revision-source";
+import type { RevisionState } from "#src/shared/ashtray";
 import { hasText } from "#src/shared/text";
 import { settleRevisionActivity } from "./revision-attempt";
+import { transitionRevision } from "./revision-transitions";
 
-type RevisionState = Omit<AshtrayRevision, "draftName" | "revisionId" | "activity">;
 class RevisionRegistry {
   protected readonly options: RevisionOptions;
 
@@ -18,9 +20,37 @@ class RevisionRegistry {
   public constructor(options: RevisionOptions) {
     this.options = options;
   }
-  protected setRevision(attempt: RevisionAttempt, revision: DeepReadonly<RevisionState>): void {
+  protected transition(attempt: RevisionAttempt, event: DeepReadonly<RevisionEvent>): boolean {
+    const { threadId } = attempt;
+    if (event.type !== "start" && this.attempts.get(threadId) !== attempt) {
+      return false;
+    }
+    const state = transitionRevision(this.revisions.get(threadId)?.phase, event);
+    if (!state) {
+      return false;
+    }
+    this.updateOwnership(attempt, state.phase);
+    this.publishAttempt(attempt, state);
+    return true;
+  }
+
+  private updateOwnership(attempt: RevisionAttempt, phase: RevisionState["phase"]): void {
+    const { threadId } = attempt;
+    if (phase === "sending") {
+      this.abandonAttempt(threadId);
+      this.attempts.set(threadId, attempt);
+    } else if (phase === "completed") {
+      // The saved chat now owns this fork as its discussion source.
+      this.attempts.delete(threadId);
+    } else if (phase === "failed" || phase === "interrupted") {
+      settleRevisionActivity(attempt, phase);
+      this.abandonAttempt(threadId);
+    }
+  }
+
+  protected publishAttempt(attempt: RevisionAttempt, state: DeepReadonly<RevisionState>): void {
     this.revisions.set(attempt.threadId, {
-      ...revision,
+      ...state,
       activity: [...attempt.activity.values()],
       draftName: attempt.draftName,
       revisionId: attempt.clientId,
@@ -37,33 +67,20 @@ class RevisionRegistry {
 
   public retainActivity(threadId: string): void {
     const revision = this.revisions.get(threadId);
-    if (!revision?.activity || revision.activity.length === 0) {
+    if (!revision || revision.activity.length === 0) {
       this.clear(threadId);
       return;
     }
-    const { draftName, revisionId, phase, activity } = revision;
-    this.abandonAttempt(threadId);
-    this.revisions.set(threadId, { activity, draftName, phase, revisionId });
-    this.publish();
-  }
-
-  protected finishRevision(attempt: RevisionAttempt, result: DeepReadonly<RevisionState>): void {
-    const { threadId } = attempt;
-    if (this.attempts.get(threadId) !== attempt) {
-      return;
-    }
-    if (result.phase === "failed" || result.phase === "interrupted") {
-      settleRevisionActivity(attempt, result.phase);
-    }
-    if (result.phase === "completed") {
-      this.attempts.delete(threadId);
-    } else if (result.canRetrySave !== true) {
+    const state = transitionRevision(revision.phase, { type: "approve" });
+    if (state) {
+      const { draftName, revisionId, activity } = revision;
       this.abandonAttempt(threadId);
+      this.revisions.set(threadId, { ...state, activity, draftName, revisionId });
+      this.publish();
     }
-    this.setRevision(attempt, result);
   }
 
-  protected abandonAttempt(threadId: string): void {
+  private abandonAttempt(threadId: string): void {
     const attempt = this.attempts.get(threadId);
     this.attempts.delete(threadId);
     this.discardFork(attempt?.forkId);

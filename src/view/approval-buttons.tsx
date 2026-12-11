@@ -31,14 +31,13 @@ const ApprovalButtons = ({ actions, scope }: {
   const implement = React.useCallback(() => { void onApprove(threadId); }, [onApprove, threadId]);
   const approve = React.useCallback(() => { void onApprove(threadId, scope); }, [onApprove, scope, threadId]);
   const choices = Object.entries(permissionLabels).map(([value, label]: readonly [string, string]) => <option key={value} value={value}>{label}</option>);
-  const retrying = review.revision?.canRetrySave === true;
   return <div className="ashtray-approval-actions">
     <select className="settings-picker" aria-label="Implementation permissions" disabled={!canChooseAccess}
       value={permissions} aria-describedby={optionalAttribute(permissions === "read-only", "ashtray-permissions-help")} onChange={change}>
       {choices}
     </select>
     {review.showRevise && <button type="button" className="secondary-button" disabled={!review.canRevise} onClick={revise}>
-      {retrying && actionText.retry}{!retrying && actionText.revise}
+      {review.retrying && actionText.retry}{!review.retrying && actionText.revise}
     </button>}
     <button type="button" className={implementationButton(scope)} disabled={!canApprove} onClick={implement}>
       {approveAgain && actionText.implementAgain}{!approveAgain && actionText.implement}
