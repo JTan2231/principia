@@ -1,8 +1,10 @@
+/* oxlint-disable import/max-dependencies -- Service contracts reference the subsystems that supply their types. */
 import type { AppRequests, ApprovalRequest, ChatStartingSettings, ChatSummary, ModelSpeed, PermissionMode } from "#src/shared/rpc";
 import type { ManagedCiScope, ManagedCiSummary } from "#src/shared/managed-ci";
 import type { AshtrayStorage } from "./ashtray";
 import type { ChatImages } from "#src/main/chat-images";
 import type { DeepReadonly } from "#src/shared/readonly";
+import type { DeliveryState } from "./delivery-state";
 import type { DraftDiscussionStorage } from "./draft-discussion";
 import type { IncomingMessage } from "./transport";
 import type { LiveTranscript } from "./transcript";
@@ -51,10 +53,9 @@ interface FreshChat {
 }
 interface Submission {
   clientId: string;
-  turnRequested: boolean;
+  delivery: DeliveryState;
   pendingSettings?: { readonly speed?: ModelSpeed; readonly startingSettings?: ChatStartingSettings };
   previousTurnId?: string | null;
-  interruptSent: boolean;
   transcript: LiveTranscript;
   delegatedTurns: Map<string, string>;
   approvalItems?: Map<string, ApprovalItem>;

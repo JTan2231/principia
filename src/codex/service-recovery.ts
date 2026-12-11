@@ -1,4 +1,4 @@
-import type { CodexServiceOptions } from "./service-types";
+import type { CodexServiceOptions, Submission } from "./service-types";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { Generation } from "#src/shared/rpc";
 import type { ServiceComponents } from "./service-components";
@@ -7,6 +7,10 @@ import { ashtrayRecordLabel } from "./draft-discussion";
 import { discardDiscussion } from "./turn-delivery";
 import { hasText } from "#src/shared/text";
 import { matchesClient } from "./transcript";
+
+type HistoryResult =
+  | { readonly status: "unavailable" | "missing" | "inProgress" }
+  | { readonly status: "terminal"; readonly turn: Turn };
 
 const RECOVERY_RETRY_MS = 15_000;
 class ServiceRecovery {
@@ -52,93 +56,98 @@ class ServiceRecovery {
     }, RECOVERY_RETRY_MS);
   }
   private async reconcile(threadId: string, clientId: string): Promise<boolean> {
-    const generation = this.parts.conversation.getGeneration(clientId);
-    if (this.parts.conversation.submissions.has(clientId) && generation?.phase !== "unknown") {
+    const { conversation } = this.parts;
+    const submission = conversation.submissions.get(clientId);
+    const generation = conversation.getGeneration(clientId);
+    if (submission && submission.delivery.stage !== "unknown") {
       return false;
     }
-    const lookup = await this.findTurn(threadId, clientId);
-    if (!lookup) {
+    const result = await this.findTurn(threadId, clientId, generation?.turnId);
+    if (conversation.getGeneration(clientId) !== generation || conversation.submissions.get(clientId) !== submission) {
       return true;
     }
-    if (lookup.turn?.status === "inProgress") {
+    return this.reportManagedTurn({ clientId, threadId }, submission, result);
+  }
+
+  private async reportManagedTurn(
+    { clientId, threadId }: Readonly<{ clientId: string; threadId: string }>,
+    submission: Submission | undefined,
+    result: HistoryResult,
+  ): Promise<boolean> {
+    if (result.status === "unavailable" || result.status === "inProgress") {
       return true;
     }
-    await this.reportTurn({ clientId, threadId }, lookup.turn, generation?.phase === "unknown");
+    const generation = this.parts.conversation.getGeneration(clientId);
+    if (submission && generation) {
+      await this.applyHistory(submission, generation, result);
+    } else {
+      this.parts.options.managedCi?.finish(threadId, clientId, result.status === "terminal" && result.turn.status === "completed");
+    }
     return false;
   }
-  private async reportTurn(
-    { clientId, threadId }: Readonly<{ clientId: string; threadId: string }>,
-    turn: Turn | undefined,
-    unknownPhase: boolean,
-  ): Promise<void> {
-    if (turn && unknownPhase) {
-      await this.parts.turnEvents.handleTurn(threadId, turn);
-    } else {
-      this.parts.options.managedCi?.finish(threadId, clientId, turn?.status === "completed");
+
+  private async findTurn(threadId: string, clientId: string, turnId?: string | null): Promise<HistoryResult> {
+    try {
+      const turn = await this.parts.history.findTurn(threadId, (current) => current.id === turnId || matchesClient(current, clientId));
+      if (!turn) {
+        return { status: "missing" };
+      }
+      if (turn.status === "inProgress") {
+        return { status: "inProgress" };
+      }
+      return { status: "terminal", turn };
+    } catch {
+      return { status: "unavailable" };
     }
   }
 
-  private async findTurn(threadId: string, clientId: string): Promise<{ turn: Turn | undefined } | undefined> {
-    try {
-      return { turn: await this.parts.history.findClientTurn(threadId, clientId) };
-    } catch {
-      // oxlint-disable-next-line eslint/no-undefined -- A failed lookup must be retried, while a missing turn can finish.
-      return undefined;
-    }
-  }
-  public async recoverUnknownTurn(clientId: string, generation: DeepReadonly<Generation>): Promise<void> {
-    if (!hasText(generation.threadId)) {
+  public async recoverUnknownTurn(submission: Submission): Promise<void> {
+    const { conversation } = this.parts;
+    const { clientId } = submission;
+    const generation = conversation.getGeneration(clientId);
+    if (!hasText(generation?.threadId)) {
       return;
     }
-    const { threadId, turnId } = generation;
-    try {
-      const turn = await this.matchTurn(threadId, turnId, clientId);
-      if (this.parts.conversation.getGeneration(clientId) !== generation) {
-        return;
-      }
-      if (turn && turn.status !== "inProgress") {
-        await this.parts.turnEvents.handleTurn(threadId, turn);
-      } else if (!turn) {
-        await this.missingTurn(threadId, clientId, generation);
-      }
-    } catch {
-      // An unmaterialized thread can disappear after the process exits.
+    const result = await this.findTurn(generation.threadId, clientId, generation.turnId);
+    if (conversation.getGeneration(clientId) === generation && conversation.submissions.get(clientId) === submission) {
+      await this.applyHistory(submission, generation, result);
     }
   }
-  private async matchTurn(
-    threadId: string,
-    turnId: string | null | undefined,
-    clientId: string,
-  ): Promise<Turn | undefined> {
-    return this.parts.history.findTurn(threadId, (current) => current.id === turnId || matchesClient(current, clientId));
+
+  private async applyHistory(submission: Submission, generation: DeepReadonly<Generation>, result: HistoryResult): Promise<void> {
+    const { threadId } = generation;
+    if (!hasText(threadId)) {
+      return;
+    }
+    if (result.status === "terminal") {
+      await this.parts.turnEvents.handleTurn(threadId, result.turn);
+    } else if (result.status === "missing") {
+      await this.missingTurn(submission, threadId, generation);
+    }
   }
-  private async missingTurn(
-    threadId: string,
-    clientId: string,
-    generation: DeepReadonly<Generation>,
-  ): Promise<void> {
+
+  private async missingTurn(submission: Submission, threadId: string, generation: DeepReadonly<Generation>): Promise<void> {
     if (generation.ashtray?.draft && generation.ashtray.type !== "ashtray-observation") {
-      this.missingImplementation(threadId, clientId);
-    } else if (generation.chat?.draftDiscussion) {
-      const { conversation, transport, options: settings } = this.parts;
-      const record = await settings.draftDiscussions?.read(threadId);
-      if (record?.firstClientId === clientId && !record.posted && conversation.getGeneration(clientId) === generation) {
-        conversation.submissions.delete(clientId);
-        await discardDiscussion({ conversation, settings, transport }, threadId, clientId);
-        conversation.patchGeneration(clientId, {
-          error: `The first question was not delivered. Start a discussion from the saved ${ashtrayRecordLabel(record.type)}.`,
-          phase: "failed",
-        });
+      const error = "No implementation turn was found in this chat. Check the log before approving again.";
+      if (this.parts.conversation.transition(submission, "missing", { error })) {
+        this.parts.options.managedCi?.finish(threadId, submission.clientId, false);
       }
+    } else if (generation.chat?.draftDiscussion) {
+      await this.missingDiscussion(submission, threadId, generation);
     }
   }
-  private missingImplementation(threadId: string, clientId: string): void {
-    this.parts.conversation.submissions.delete(clientId);
-    this.parts.options.managedCi?.finish(threadId, clientId, false);
-    this.parts.conversation.patchGeneration(clientId, {
-      error: "No implementation turn was found in this chat. Check the log before approving again.",
-      phase: "failed",
-    });
+
+  private async missingDiscussion(submission: Submission, threadId: string, generation: DeepReadonly<Generation>): Promise<void> {
+    const { conversation, transport, options: settings } = this.parts;
+    const { clientId } = submission;
+    const record = await settings.draftDiscussions?.read(threadId);
+    if (record?.firstClientId !== clientId || record.posted || conversation.getGeneration(clientId) !== generation) {
+      return;
+    }
+    const error = `The first question was not delivered. Start a discussion from the saved ${ashtrayRecordLabel(record.type)}.`;
+    if (conversation.transition(submission, "missing", { error })) {
+      await discardDiscussion({ conversation, settings, transport }, threadId, clientId);
+    }
   }
 }
 export { ServiceRecovery };

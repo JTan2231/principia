@@ -25,12 +25,16 @@ const approvalItem = (
   return optional();
 };
 
+type ConfirmRoot = (submission: Submission, turnId: string) => void;
+
 class ApprovalEvents {
+  private readonly confirmRoot: ConfirmRoot;
   private readonly options: Options;
   private readonly lookup: Readonly<SubmissionLookup>;
 
   // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The service owns live session state.
-  public constructor(options: Options, lookup: Readonly<SubmissionLookup>) {
+  public constructor(options: Options, lookup: Readonly<SubmissionLookup>, confirmRoot: ConfirmRoot) {
+    this.confirmRoot = confirmRoot;
     this.options = options;
     this.lookup = lookup;
   }
@@ -60,19 +64,26 @@ class ApprovalEvents {
   }
 
   public request(message: ServerRequest): boolean {
+    if (message.method !== "item/commandExecution/requestApproval" && message.method !== "item/fileChange/requestApproval") {
+      return false;
+    }
     const { params } = message;
     if (!isObject(params) || typeof params.threadId !== "string" || typeof params.turnId !== "string") {
       return false;
     }
-    return this.requestForTurn(message, { threadId: params.threadId, turnId: params.turnId }, params);
+    const { threadId, turnId } = params;
+    const root = this.lookup.rootSubmission(threadId, turnId);
+    if (root) {
+      this.confirmRoot(root, turnId);
+    }
+    return this.requestForTurn(message, { root, threadId, turnId }, params);
   }
 
   private requestForTurn(
     message: ServerRequest,
-    { threadId, turnId }: Readonly<{ threadId: string; turnId: string }>,
+    { root, threadId, turnId }: { readonly root?: Submission; readonly threadId: string; readonly turnId: string },
     params: Readonly<Record<string, unknown>>,
   ): boolean {
-    const root = this.lookup.rootSubmission(threadId, turnId);
     const submission = root ?? this.lookup.delegatedSubmission(threadId, turnId);
     if (!submission?.approvals || !this.acceptsApprovals(submission.clientId)) {
       return false;

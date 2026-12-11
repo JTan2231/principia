@@ -16,6 +16,17 @@ import { isObject } from "./rpc-requests";
 import { rejectServerRequest } from "./reject-server-request";
 import { upsert } from "./transcript";
 
+const turnEvent = (status: Turn["status"]): "started" | Exclude<Turn["status"], "inProgress"> => {
+  if (status === "inProgress") { return "started"; }
+  return status;
+};
+
+interface RootTurn {
+  readonly generation: DeepReadonly<Generation>;
+  readonly submission: Submission;
+  readonly threadId: string;
+}
+
 const turnMessages = (submission: Submission, previous: DeepReadonly<readonly Message[]>, turn: Turn): readonly Message[] => {
   const terminal = turn.status !== "inProgress";
   let messages = previous;
@@ -34,16 +45,6 @@ const turnMessages = (submission: Submission, previous: DeepReadonly<readonly Me
   return messages;
 };
 
-const nextPhase = (status: Turn["status"], phase: Generation["phase"]): Generation["phase"] => {
-  if (status !== "inProgress") {
-    return status;
-  }
-  if (phase === "stopping") {
-    return phase;
-  }
-  return "running";
-};
-
 class TurnEvents {
   private readonly options: Options;
   private readonly lookup: SubmissionLookup;
@@ -55,7 +56,12 @@ class TurnEvents {
     this.options = options;
     this.lookup = new SubmissionLookup(options);
     this.history = new HistoryNotifications(options);
-    this.approvals = new ApprovalEvents(options, this.lookup);
+    this.approvals = new ApprovalEvents(options, this.lookup, (submission, turnId) => {
+      const generation = options.conversation.getGeneration(submission.clientId);
+      if (generation) {
+        this.updateMessage({ generation, submission, turnId });
+      }
+    });
   }
 
   public receive(message: DeepReadonly<IncomingMessage>): void {
@@ -115,26 +121,15 @@ class TurnEvents {
     ]);
   }
 
-  private async handleRootTurn(
-    {
-      generation,
-      submission,
-      threadId,
-    }: { readonly generation: DeepReadonly<Generation>; readonly submission: Submission; readonly threadId: string },
-    turn: Turn,
-  ): Promise<void> {
+  private async handleRootTurn({ generation, submission, threadId }: RootTurn, turn: Turn): Promise<void> {
     const messages = turnMessages(submission, generation.messages, turn);
-    if (turn.status !== "inProgress") {
-      this.settleSubmission(threadId, submission);
-    }
     if (turn.status === "completed" && generation.ashtray && submission.transcript.draftItems) {
-      this.options.conversation.patchGeneration(submission.clientId, {
-        approvals: optional(),
-        error: nullable(),
-        messages,
-        phase: "saving",
-        turnId: turn.id,
-      });
+      if (!this.options.conversation.transition(submission, "save", {
+        approvals: optional(), error: nullable(), messages, turnId: turn.id,
+      })) {
+        return;
+      }
+      this.settleSubmission(threadId, submission);
       // Completed item events and saved history can supply text omitted by notifications.
       return this.saveDraft(
         submission,
@@ -150,48 +145,44 @@ class TurnEvents {
     { attempt, threadId, turnId }: DeepReadonly<{ attempt: AshtrayChat; threadId: string; turnId: string }>,
     output: string | undefined,
   ): Promise<void> {
-    const ashtray = await this.options.completeDraft(threadId, attempt, { output, turnId });
-    this.options.conversation.patchGeneration(submission.clientId, { ashtray, phase: "completed" });
-    this.options.conversation.historyChanged(threadId);
+    const { conversation } = this.options;
+    try {
+      const ashtray = await this.options.completeDraft(threadId, attempt, { output, turnId });
+      conversation.transition(submission, "saved", { ashtray });
+    } catch (error) {
+      conversation.transition(submission, "failed", { error: String(error) });
+    }
+    conversation.historyChanged(threadId);
   }
 
   private updateTurn(
-    {
-      generation,
-      messages,
-      submission,
-      threadId,
-    }: {
-      readonly generation: DeepReadonly<Generation>;
-      readonly messages: DeepReadonly<readonly Message[]>;
-      readonly submission: Submission;
-      readonly threadId: string;
-    },
+    { generation, messages, submission, threadId }: RootTurn & { readonly messages: DeepReadonly<readonly Message[]> },
     turn: Turn,
   ): void {
     const { clientId } = submission;
-    const phase = nextPhase(turn.status, generation.phase);
-    this.options.conversation.patchGeneration(clientId, {
+    if (!this.options.conversation.transition(submission, turnEvent(turn.status), {
       error: nullable(turn.error?.message),
       messages,
-      phase,
       turnId: turn.id,
       ...(turn.status !== "inProgress" && { approvals: optional() }),
-    });
-    if (turn.status !== "inProgress") {
+    })) {
+      return;
+    }
+    if (turn.status === "inProgress") {
+      void this.interrupt(submission);
+    } else {
+      this.settleSubmission(threadId, submission);
       if (generation.ashtray?.draft && generation.ashtray.type !== "ashtray-observation") {
         this.options.finishImplementation(threadId, clientId, turn.status === "completed");
       }
       this.options.conversation.historyChanged(threadId);
     }
-    if (phase === "stopping") {
-      void this.interrupt(clientId);
-    }
   }
 
-  private async interrupt(clientId: string): Promise<void> {
+  private async interrupt(submission: Submission): Promise<void> {
+    if (submission.delivery.stage !== "stopPending") { return; }
     try {
-      await this.options.interrupt(clientId);
+      await this.options.interrupt(submission.clientId);
     } catch {
       // The failed interrupt already updates the generation state.
     }
@@ -216,8 +207,7 @@ class TurnEvents {
       return;
     }
     this.updateMessage(
-      { clientId: submission.clientId, turnId },
-      generation.messages,
+      { generation, submission, turnId },
       submission.transcript.item(generation.messages, item, { completed }),
     );
   }
@@ -239,20 +229,25 @@ class TurnEvents {
     if (!submission || !generation) {
       return;
     }
-    this.updateMessage(
-      { clientId: submission.clientId, turnId },
-      generation.messages,
-      submission.transcript.notify(generation.messages, method, params),
-    );
+    const message = submission.transcript.notify(generation.messages, method, params);
+    if (message) {
+      this.updateMessage({ generation, submission, turnId }, message);
+    }
   }
 
   private updateMessage(
-    { clientId, turnId }: Readonly<{ clientId: string; turnId: string }>,
-    messages: DeepReadonly<readonly Message[]>,
-    message: DeepReadonly<Message> | undefined,
+    { generation, submission, turnId }: Pick<RootTurn, "generation" | "submission"> & { readonly turnId: string },
+    message?: DeepReadonly<Message>,
   ): void {
+    let { messages } = generation;
     if (message) {
-      this.options.conversation.patchGeneration(clientId, { messages: upsert(messages, message), turnId });
+      messages = upsert(messages, message);
+    }
+    if (generation.turnId !== turnId) {
+      this.options.conversation.transition(submission, "started", { messages, turnId });
+      void this.interrupt(submission);
+    } else if (message) {
+      this.options.conversation.patchGeneration(submission.clientId, { messages });
     }
   }
 
@@ -279,20 +274,25 @@ class TurnEvents {
   }
 
   private startDelegate(root: Submission, threadId: string, turnId: string): void {
+    if (root.delegatedTurns.get(threadId) === turnId) {
+      return;
+    }
     root.delegatedTurns.set(threadId, turnId);
-    if (this.options.conversation.getGeneration(root.clientId)?.phase === "stopping") {
+    if (root.delivery.stage === "interruptRequested") {
       void this.options.interruptDelegate(threadId, turnId);
     }
   }
 
   private settleSubmission(threadId: string, submission: Submission): void {
     this.options.conversation.fresh.delete(threadId);
-    this.options.conversation.submissions.delete(submission.clientId);
+    submission.delegatedTurns.clear();
     for (const { request, message } of submission.approvals?.values() ?? []) {
       if (request.delegated === true) {
         rejectServerRequest(message);
       }
     }
+    submission.approvals?.clear();
+    submission.approvalItems?.clear();
   }
 }
 
