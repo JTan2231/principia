@@ -1,6 +1,6 @@
 import type { ChatStartingSettings, ModelOption, ModelSpeed } from "#src/shared/rpc";
 import {
-  ashtrayDeveloperInstructions, ashtrayImplementationInstructions, ashtrayManagedImplementationInstructions, ashtrayObservationInstructions,
+  ashtrayImplementationInstructions, ashtrayManagedImplementationInstructions,
   discussionInstructions, forkDiscussion,
 } from "./ashtray";
 import { instructionMode, projectTurnInstructions } from "./project-instructions";
@@ -21,21 +21,15 @@ interface PreparedThread {
   readonly collaborationMode?: CollaborationMode;
 }
 
-const structuredInstructions = ({ attempt, discussion, mode }: DeepReadonly<Pick<Context, "attempt" | "mode"> & Partial<Pick<Context, "discussion">>>): string | undefined => {
+const structuredInstructions = ({ discussion, draftingInstructions }: DeepReadonly<Context>): string | undefined => {
   if (discussion) {
     return discussionInstructions(discussion.type);
   }
-  if (attempt?.type === "ashtray-observation") {
-    return ashtrayObservationInstructions;
-  }
-  if (mode !== "drafting") {
-    return optional();
-  }
-  return ashtrayDeveloperInstructions;
+  return draftingInstructions;
 };
 
 const workflowInstructions = ({
-  attempt, mode, ciScope, discussion, discussionContinuation, instructions,
+  draftingInstructions, mode, ciScope, discussion, discussionContinuation, instructions,
 }: DeepReadonly<Context>): string | undefined => {
   if (mode === "implementing") {
     if (ciScope) {
@@ -46,10 +40,7 @@ const workflowInstructions = ({
   if (instructions && (discussionContinuation || discussion?.fork)) {
     return discussionInstructions(discussionContinuation?.record.type ?? discussion?.type);
   }
-  if (instructions) {
-    return structuredInstructions({ attempt, mode });
-  }
-  return optional();
+  return draftingInstructions;
 };
 
 const collaborationMode = (

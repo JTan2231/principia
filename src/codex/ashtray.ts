@@ -25,7 +25,7 @@ interface DraftSaveOptions {
 
 const originalRequestHeading = "## Original request";
 const approvedDraftHeading = "## Approved Ashtray draft";
-const ashtrayDeveloperInstructions = `When drafting with the Ashtray proposal schema, put the complete proposal for the user's request in the final response.
+const ashtrayDraftInstructions = `When drafting with the Ashtray proposal schema, put the complete proposal for the user's request in the final response.
 Choose a short, descriptive draft name. Use one or more layers to group related changes.
 Each change must use systems and a layer declared in the draft. Repeat the system for a change within one system.
 Give each change a concrete, single-line objective. Put relevant file paths or interface locations on separate lines in references.
@@ -37,6 +37,28 @@ Choose a short, descriptive name. Use one or more layers to group related connec
 Use only declared systems and layers. Repeat the system for a connection within one system.
 Give each connection a concrete, single-line description of the current state.
 Read the available context to make the observation. Keep the project unchanged.`;
+
+const withGuidelines = (instructions: string, introduction: string, guidelines?: string | null): string => {
+  if (!hasText(guidelines?.trim())) {
+    return instructions;
+  }
+  return [instructions, "These Ashtray guidelines apply only to this turn.", introduction, guidelines].join("\n\n");
+};
+
+const ashtrayDeveloperInstructions = (guidelines?: string | null, type?: AshtrayChat["type"]): string => {
+  if (type === "ashtray-observation") {
+    return withGuidelines(
+      ashtrayObservationInstructions,
+      "Apply these user guidelines where they help document current connections within the observation schema.",
+      guidelines,
+    );
+  }
+  return withGuidelines(
+    ashtrayDraftInstructions,
+    "Follow these user guidelines when drafting within the schema requirements.",
+    guidelines,
+  );
+};
 
 const ashtrayImplementationInstructions =
   "The drafting instructions apply to the earlier proposal. Implement the approved Ashtray draft with the available access and report progress and results in plain language.";
@@ -193,7 +215,6 @@ export {
   ashtrayDeveloperInstructions,
   ashtrayImplementationInstructions,
   ashtrayManagedImplementationInstructions,
-  ashtrayObservationInstructions,
   completeAshtrayDraft,
   finalDraftText,
   saveDraft,

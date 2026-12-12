@@ -3,9 +3,8 @@ import {
   AshtrayOutputError, CELL_PAIR_LENGTH, FIRST_ENTRY_ID, isName, isNameList, isObject, lineControl, nameSchema, parseJson, recordName,
 } from "./ashtray-schema";
 import type { JsonValue } from "./generated/serde_json/JsonValue";
-import { hasText } from "#src/shared/text";
 
-const observationSchema = {
+const ashtrayObservationOutputSchema = {
   additionalProperties: false,
   properties: {
     connections: {
@@ -28,16 +27,6 @@ const observationSchema = {
   required: ["name", "systems", "layers", "connections"],
   type: "object",
 } satisfies JsonValue;
-
-const ashtrayObservationOutputSchema = (guidelines?: string | null): JsonValue => {
-  if (!hasText(guidelines?.trim())) {
-    return observationSchema;
-  }
-  return {
-    ...observationSchema,
-    description: `Apply these user guidelines where they help document current connections within the observation schema.\n\n${guidelines}`,
-  };
-};
 
 const readConnection = (
   value: unknown, id: number, { layers, systems }: Readonly<Pick<AshtrayObservation, "systems" | "layers">>,

@@ -18,7 +18,7 @@ const revisionThreadSource = "principia-ashtray-revision";
 interface ForkContext {
   readonly source: Thread;
   readonly cwd: string;
-  readonly guidelines: string | null | undefined;
+  readonly draftingInstructions: string;
   readonly lastTurnId: string;
   readonly speed?: ModelSpeed;
   readonly instructions: Readonly<ProjectInstructions> | null;
@@ -115,23 +115,23 @@ class RevisionForks {
     ]);
     return { ...settings, cwd, imageInputs, lastTurnId: turn.id, source: thread, speed };
   }
-  private async projectSettings(projectId: string | null): Promise<Pick<ForkContext, "guidelines" | "instructions">> {
+  private async projectSettings(projectId: string | null): Promise<Pick<ForkContext, "draftingInstructions" | "instructions">> {
     if (!hasText(projectId)) {
-      return { guidelines: optional(), instructions: nullable() };
+      return { draftingInstructions: ashtrayDeveloperInstructions(), instructions: nullable() };
     }
     const [guidelines, instructions] = await Promise.all([
       this.options.readAshtrayGuidelines?.(projectId), this.options.readProjectInstructions?.(projectId),
     ]);
-    return { guidelines, instructions: nullable(instructions) };
+    return { draftingInstructions: ashtrayDeveloperInstructions(guidelines), instructions: nullable(instructions) };
   }
   public async fork(
     threadId: string,
-    { source, cwd, instructions, lastTurnId, speed }: ForkContext,
+    { source, cwd, draftingInstructions, instructions, lastTurnId, speed }: ForkContext,
   ): Promise<Methods["thread/fork"][1]> {
     const fork = await this.options.transport.request("thread/fork", {
       approvalPolicy: "never",
       cwd,
-      ...projectInstructionOverrides(hasText(source.projectId), instructions, ashtrayDeveloperInstructions),
+      ...projectInstructionOverrides(hasText(source.projectId), instructions, draftingInstructions),
       ephemeral: false,
       excludeTurns: true,
       lastTurnId,
@@ -148,7 +148,7 @@ class RevisionForks {
   }
   public async start(
     target: Readonly<{ forkId: string; clientId: string; model: string; reasoningEffort: string | null }>,
-    { source, guidelines, imageInputs, instructions }: ForkContext,
+    { source, draftingInstructions, imageInputs, instructions }: ForkContext,
     { draft, comments }: RevisionSource,
   ): Promise<Turn> {
     const prompt = [
@@ -160,19 +160,13 @@ class RevisionForks {
       "## Connection comments",
       JSON.stringify(comments, optional(), JSON_INDENT),
     ].join("\n\n");
-    const turnInstructions = instructions && projectTurnInstructions(instructions, ashtrayDeveloperInstructions);
-    let mode: Pick<Methods["turn/start"][0], "model" | "effort" | "collaborationMode"> = {
-      effort: optional(source.reasoningEffort), model: optional(source.model),
-    };
-    if (hasText(turnInstructions)) {
-      mode = { collaborationMode: instructionMode(target.model, source.reasoningEffort ?? target.reasoningEffort, turnInstructions) };
-    }
+    const turnInstructions = projectTurnInstructions(instructions, draftingInstructions) ?? draftingInstructions;
     const { turn } = await this.options.transport.startTurn({
       approvalPolicy: "never",
       clientUserMessageId: target.clientId,
-      ...mode,
+      collaborationMode: instructionMode(target.model, source.reasoningEffort ?? target.reasoningEffort, turnInstructions),
       input: [{ text: prompt, text_elements: [], type: "text" }, ...imageInputs],
-      outputSchema: ashtrayOutputSchema(guidelines),
+      outputSchema: ashtrayOutputSchema,
       sandboxPolicy: { networkAccess: false, type: "readOnly" },
       summary: "auto",
       threadId: target.forkId,

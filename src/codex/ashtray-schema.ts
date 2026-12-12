@@ -1,7 +1,6 @@
 import type { AshtrayChange, AshtrayChangeKind, AshtrayDraft } from "#src/shared/ashtray";
 import type { JsonValue } from "./generated/serde_json/JsonValue";
 import { createHash } from "node:crypto";
-import { hasText } from "#src/shared/text";
 
 const FIRST_ENTRY_ID = 1;
 const kinds: AshtrayChangeKind[] = ["addition", "modification", "removal"];
@@ -28,7 +27,7 @@ const nameSchema = { pattern: namePattern, type: "string" };
 const nameRegex = new RegExp(namePattern, "u");
 const lineControl = /[\p{Cc}\u2028\u2029]/u;
 
-const proposalSchema = {
+const ashtrayOutputSchema = {
   additionalProperties: false,
   properties: {
     changes: {
@@ -53,16 +52,6 @@ const proposalSchema = {
   required: ["name", "systems", "layers", "changes"],
   type: "object",
 } satisfies JsonValue;
-
-const ashtrayOutputSchema = (guidelines?: string | null): JsonValue => {
-  if (!hasText(guidelines?.trim())) {
-    return proposalSchema;
-  }
-  return {
-    ...proposalSchema,
-    description: `Follow these user guidelines when drafting within the schema requirements.\n\n${guidelines}`,
-  };
-};
 
 class AshtrayOutputError extends Error {
   public override readonly name = "AshtrayOutputError";

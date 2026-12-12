@@ -17,6 +17,7 @@ interface Context {
   readonly clientId: string;
   readonly folder: ProjectFolder | undefined;
   readonly instructions: ProjectInstructions | null;
+  readonly draftingInstructions?: string;
   readonly cwd: string;
   readonly mode: TurnMode;
   readonly attempt: AshtrayChat | undefined;

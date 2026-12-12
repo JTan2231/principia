@@ -2,7 +2,7 @@
 import { ASHTRAY_APPROVAL_LABEL, LiveTranscript, PREVIEW_LENGTH } from "./transcript";
 import type { AshtrayChat, Message, ProjectFolder } from "#src/shared/rpc";
 import type { Params, Submission } from "./service-types";
-import { ashtrayObservationOutputSchema, ashtrayOutputSchema } from "./ashtray";
+import { ashtrayDeveloperInstructions, ashtrayObservationOutputSchema, ashtrayOutputSchema } from "./ashtray";
 import { draftAttempt, submissionMode } from "./submission-context";
 import { nullable, optional } from "./protocol-fields";
 import { CodexConnectionError } from "./connection-error";
@@ -60,6 +60,12 @@ class TurnSubmission {
     const [folder, instructions] = await Promise.all([
       this.requireFolder(projectId), this.options.history.projectThreads.instructions(projectId),
     ]);
+    const mode = submissionMode(ashtray);
+    let draftingInstructions = optional<string>();
+    if (mode === "drafting") {
+      const guidelines = folder && await this.options.settings.readAshtrayGuidelines?.(folder.id);
+      draftingInstructions = ashtrayDeveloperInstructions(guidelines, ashtray?.type);
+    }
     const permissions = input.permissions ?? "read-only";
     return {
       attempt: draftAttempt(ashtray, clientId, permissions),
@@ -68,11 +74,12 @@ class TurnSubmission {
       cwd: folder?.path ?? discussion?.fork?.cwd ?? discussionContinuation?.cwd ?? this.options.settings.cwd,
       discussion,
       discussionContinuation,
+      draftingInstructions,
       folder,
       imageInputs,
       input,
       instructions,
-      mode: submissionMode(ashtray),
+      mode,
       permissions,
     };
   }
@@ -123,27 +130,17 @@ class TurnSubmission {
     if (folder) {
       await checkProjectPath(folder.path);
     }
-    const outputSchema = await this.outputSchema({ attempt, folder, mode });
-    if (mode === "implementing") { return outputSchema; }
-    if (attempt) {
+    if (mode === "drafting" && attempt) {
       await this.ashtrayStorage().write(threadId, attempt);
-    } else if (input.permissions) {
+      if (attempt.type === "ashtray-observation") {
+        return ashtrayObservationOutputSchema;
+      }
+      return ashtrayOutputSchema;
+    }
+    if (mode === "chat" && input.permissions) {
       await this.options.settings.chatPermissions?.write(threadId, input.permissions);
     }
-    return outputSchema;
-  }
-
-  private async outputSchema(
-    { attempt, folder, mode }: DeepReadonly<Pick<Context, "attempt" | "folder" | "mode">>,
-  ): Promise<Dispatch["outputSchema"]> {
-    if (mode !== "drafting") {
-      return optional();
-    }
-    const guidelines = folder && await this.options.settings.readAshtrayGuidelines?.(folder.id);
-    if (attempt?.type === "ashtray-observation") {
-      return ashtrayObservationOutputSchema(guidelines);
-    }
-    return ashtrayOutputSchema(guidelines);
+    return optional();
   }
 
   private previousGeneration(threadId?: string): ReturnType<Options["conversation"]["findGeneration"]> {
