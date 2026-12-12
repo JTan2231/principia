@@ -1,6 +1,7 @@
 import type { ChatType } from "#src/shared/rpc";
 
 const labels = {
+  activity: "Activity",
   addFolder: "Add folder",
   approvalCommentsOptional: "Approval comments (optional)",
   approveOnce: "Approve once",
@@ -139,6 +140,14 @@ const labels = {
   you: "You",
 } as const;
 
+const activityStatus = {
+  completed: "Completed",
+  declined: "Declined",
+  failed: "Failed",
+  interrupted: "Stopped",
+  running: "In progress",
+} as const;
+
 const newChatTitles = {
   ashtray: "New Ashtray draft",
   "ashtray-observation": "New Ashtray observation",
@@ -158,4 +167,4 @@ const discussionLabels = (type: ChatType): DiscussionLabels => {
   return { action: labels.discussDraft, record: labels.draftRevision, title: labels.draftDiscussion };
 };
 
-export { discussionLabels, labels, newChatTitles };
+export { activityStatus, discussionLabels, labels, newChatTitles };

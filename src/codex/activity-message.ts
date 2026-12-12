@@ -76,15 +76,15 @@ const fileChangeDetail = ({ path, kind }: FileUpdateChange): string => {
   return `Update ${path}`;
 };
 
+type AgentMessage = DeepReadonly<Extract<ThreadItem, { type: "agentMessage" }>>;
+const visibleMessage = (item: AgentMessage): boolean =>
+  item.moderation?.display?.mode !== "hide" && item.moderation?.display?.mode !== "block";
+
 const commentary = (
-  item: DeepReadonly<Extract<ThreadItem, { type: "agentMessage" }>>,
+  item: AgentMessage,
   recorded: Status,
 ): ActivityMessage | undefined => {
-  if (
-    item.phase !== "commentary" ||
-    item.moderation?.display?.mode === "hide" ||
-    item.moderation?.display?.mode === "block"
-  ) {
+  if (item.phase !== "commentary" || !visibleMessage(item)) {
     // oxlint-disable-next-line eslint/no-undefined -- Suppressed and non-commentary messages must not create a visible activity.
     return undefined;
   }
@@ -286,4 +286,4 @@ const settleActivity = (entry: DeepReadonly<Message>, status: TurnStatus): Messa
   return entry;
 };
 
-export { displayActivity, mcpLabel, message, settleActivity, settleActivityMessage };
+export { displayActivity, mcpLabel, message, settleActivity, settleActivityMessage, visibleMessage };

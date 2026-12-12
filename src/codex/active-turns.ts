@@ -1,16 +1,27 @@
+import { readItemNotification, readTurnNotification } from "./notifications";
 import type { ActiveTurn } from "#src/shared/active-jobs";
+import type { DeepReadonly } from "#src/shared/readonly";
 import type { Methods } from "./rpc-methods";
 import type { Turn } from "./generated/v2/Turn";
+import { TurnPreview } from "./turn-preview";
 import { hasText } from "#src/shared/text";
 import { isObject } from "./rpc-requests";
-import { readTurnNotification } from "./notifications";
 
 type TurnOrigin = Pick<ActiveTurn, "label" | "chatId">;
 type StartResult = Methods["turn/start"][1];
 
-interface PendingStart {
+interface StartOptions {
   readonly origin: TurnOrigin;
+  readonly structured: boolean;
+}
+
+interface PendingStart extends StartOptions {
   readonly completed: Set<string>;
+}
+
+interface TrackedTurn {
+  info: ActiveTurn;
+  readonly preview: TurnPreview;
 }
 
 const turnKey = (threadId: string, turnId: string): string => JSON.stringify([threadId, turnId]);
@@ -23,7 +34,7 @@ const delegateOrigin = (parent: ActiveTurn): TurnDetails => ({
 
 // This registry belongs to one app-server connection. A turn can outlive the submission that started it.
 class ActiveTurns {
-  private readonly turns = new Map<string, ActiveTurn>();
+  private readonly turns = new Map<string, TrackedTurn>();
   private readonly starts = new Map<string, PendingStart>();
   private readonly parents = new Map<string, { threadId: string; turnId?: string; turn?: ActiveTurn }>();
   private readonly changed: () => void;
@@ -33,11 +44,11 @@ class ActiveTurns {
   }
 
   public list(): ActiveTurn[] {
-    return [...this.turns.values()];
+    return Array.from(this.turns.values(), ({ info, preview }: DeepReadonly<TrackedTurn>) => ({ ...info, ...preview.updates }));
   }
 
-  public async start(threadId: string, origin: TurnOrigin, request: () => Promise<StartResult>): Promise<StartResult> {
-    const start: PendingStart = { completed: new Set(), origin };
+  public async start(threadId: string, options: StartOptions, request: () => Promise<StartResult>): Promise<StartResult> {
+    const start: PendingStart = { ...options, completed: new Set() };
     this.starts.set(threadId, start);
     try {
       const result = await request();
@@ -62,8 +73,8 @@ class ActiveTurns {
       this.record(threadId, turn);
     } else if (method === "thread/started" && isObject(params.thread)) {
       this.recordParent(params.thread);
-    } else if (method === "item/completed" && isObject(params.item) && params.item.type === "subAgentActivity" && params.item.kind === "started") {
-      this.recordLaunch(params);
+    } else if (method === "item/started" || method === "item/completed") {
+      this.recordItem(params, method === "item/completed");
     } else if ((method === "thread/closed" || method === "thread/deleted") && typeof params.threadId === "string") {
       this.removeThread(params.threadId);
     }
@@ -73,7 +84,7 @@ class ActiveTurns {
     if (typeof thread.id !== "string" || typeof thread.parentThreadId !== "string") {
       return;
     }
-    const parent = this.list().find((turn) => turn.threadId === thread.parentThreadId);
+    const parent = this.forThread(thread.parentThreadId);
     if (parent) {
       this.setParent(thread.id, parent);
     } else if (!this.parents.has(thread.id)) {
@@ -81,14 +92,15 @@ class ActiveTurns {
     }
   }
 
-  private recordLaunch(params: Readonly<Record<string, unknown>>): void {
-    const { item, threadId, turnId } = params;
-    if (!isObject(item) || typeof item.agentThreadId !== "string" || typeof threadId !== "string" || typeof turnId !== "string") {
-      return;
+  private recordItem(params: Readonly<Record<string, unknown>>, completed: boolean): void {
+    const { item, threadId, turnId, startedAtMs } = readItemNotification(params);
+    const turn = this.turns.get(turnKey(threadId, turnId));
+    if (turn?.preview.record(item, completed, startedAtMs) === true) {
+      this.changed();
     }
-    const parent = this.turns.get(turnKey(threadId, turnId));
-    if (parent) {
-      this.setParent(item.agentThreadId, parent);
+    if (!completed || item.type !== "subAgentActivity" || item.kind !== "started") { return; }
+    if (turn) {
+      this.setParent(item.agentThreadId, turn.info);
     } else if (this.parents.get(item.agentThreadId)?.turnId !== turnId) {
       this.parents.set(item.agentThreadId, { threadId, turnId });
     }
@@ -97,9 +109,10 @@ class ActiveTurns {
   private setParent(threadId: string, parent: ActiveTurn): void {
     this.parents.set(threadId, { threadId: parent.threadId, turn: parent, turnId: parent.turnId });
     // A child turn notification can arrive before its parent thread or launch notification.
-    for (const [key, child] of this.turns) {
+    for (const entry of this.turns.values()) {
+      const child = entry.info;
       if (child.threadId === threadId && (child.parentTurnId !== parent.turnId || child.parentThreadId !== parent.threadId)) {
-        this.turns.set(key, { ...child, ...delegateOrigin(parent) });
+        entry.info = { ...child, ...delegateOrigin(parent) };
         this.changed();
       }
     }
@@ -115,9 +128,14 @@ class ActiveTurns {
       }
     } else if (!this.turns.has(key)) {
       const origin = start?.origin ?? this.delegate(threadId, turn);
-      this.turns.set(key, { ...origin, threadId, turnId: turn.id });
+      const preview = new TurnPreview(start?.structured ?? false, turn);
+      this.turns.set(key, { info: { ...origin, threadId, turnId: turn.id }, preview });
       this.changed();
     }
+  }
+
+  private forThread(threadId: string): ActiveTurn | undefined {
+    return this.turns.values().find(({ info }: DeepReadonly<TrackedTurn>) => info.threadId === threadId)?.info;
   }
 
   private parent(threadId: string, turn: Turn): ActiveTurn | undefined {
@@ -126,11 +144,12 @@ class ActiveTurns {
       return launch.turn;
     }
     if (launch) {
-      const current = this.list().find(active => active.threadId === launch.threadId);
+      const current = this.forThread(launch.threadId);
       const parent = current ?? launch.turn;
       if (parent) { return parent; }
     }
-    return this.list().find(active => active.turnId === turn.rootTurnId && active.threadId !== threadId);
+    return this.turns.values().find(({ info }: DeepReadonly<TrackedTurn>) =>
+      info.turnId === turn.rootTurnId && info.threadId !== threadId)?.info;
   }
 
   private delegate(threadId: string, turn: Turn): TurnDetails {
@@ -147,9 +166,9 @@ class ActiveTurns {
   private removeThread(threadId: string): void {
     this.parents.delete(threadId);
     this.starts.delete(threadId);
-    for (const turn of this.turns.values()) {
-      if (turn.threadId === threadId) {
-        this.turns.delete(turnKey(turn.threadId, turn.turnId));
+    for (const [key, { info }] of this.turns) {
+      if (info.threadId === threadId) {
+        this.turns.delete(key);
         this.changed();
       }
     }

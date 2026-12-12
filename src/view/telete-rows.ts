@@ -28,8 +28,8 @@ const reasonLabels = new Map([
 ]);
 
 const phaseLabel = (phase: string): string => jobPhase({ phase });
-const displayReason = ({ kind, jobId, phase, stateRoot }: DeepReadonly<ActivityReason>): string =>
-  [reasonLabels.get(kind) ?? phaseLabel(kind), jobId, hasText(phase) && phaseLabel(phase), stateRoot].filter(Boolean).join(" · ");
+const displayReason = ({ kind, phase, stateRoot }: DeepReadonly<ActivityReason>): string =>
+  [reasonLabels.get(kind) ?? phaseLabel(kind), hasText(phase) && phaseLabel(phase), stateRoot].filter(Boolean).join(" · ");
 const jobRow = (
   { id, phase, reason, stage, threadId }: DeepReadonly<ActivityJob>,
   actions: readonly DeepReadonly<ActivityAction>[],

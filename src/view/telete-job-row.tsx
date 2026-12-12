@@ -1,3 +1,4 @@
+import { activityStatus, labels } from "./labels";
 import type { DeepReadonly } from "#src/shared/readonly";
 import { Icon } from "./icon";
 import type { JobNode } from "./active-job-tree";
@@ -21,12 +22,19 @@ const jobHeading = ({ title, type }: Pick<JobNode, "title" | "type">): React.JSX
     <span className="telete-job-type">{type}</span>
   </div>;
 
+const preview = (label: string, text: string): React.JSX.Element =>
+  <span className="telete-job-preview" title={text}><strong>{label}</strong>{labels.separator}{text}</span>;
+
+const activityText = ({ label, status, text }: NonNullable<JobNode["activity"]>): string =>
+  [label, status && activityStatus[status], text].filter(Boolean).join(labels.separator);
+
 const jobDetails = (node: DeepReadonly<JobNode>, open: () => void): React.JSX.Element => {
-  const { details, status, stale, chatId, title, tone } = node;
+  const { activity, message, details, status, stale, chatId, title, tone } = node;
   const identity = <div className="telete-job-identity">
     {jobHeading(node)}
+    {activity && preview(labels.activity, activityText(activity))}
+    {hasText(message) && preview(labels.message, message)}
     {details.map(detail => <span key={detail}>{detail}</span>)}
-    {hasText(chatId) && <span>{`Chat ID · ${chatId}`}</span>}
   </div>;
   const state = <div className="telete-job-status">
     {hasText(status) && <span data-ci-status={tone}>{status}</span>}

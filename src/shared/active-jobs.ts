@@ -1,3 +1,5 @@
+import type { ActivityMessage } from "./rpc";
+
 interface ActiveTurn {
   readonly threadId: string;
   readonly turnId: string;
@@ -6,6 +8,12 @@ interface ActiveTurn {
   readonly parentTurnId?: string;
   readonly parentThreadId?: string;
   readonly parentLabel?: string;
+  readonly activity?: {
+    readonly label: string;
+    readonly status?: ActivityMessage["activity"]["status"];
+    readonly text: string;
+  };
+  readonly message?: string;
 }
 
 interface CodexJobs {
