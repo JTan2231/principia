@@ -1,40 +1,13 @@
 import { chatCommands, useChatConfirmation } from "./chat-commands";
 import type { AppBridge } from "#src/shared/rpc";
 import { ChatSidebar } from "./chat-sidebar";
-import type { ChatWorkspace } from "./use-chat-workspace";
 import { ImageBridge } from "./image-bridge";
 import React from "react";
 import { WorkspaceDialogs } from "./workspace-dialogs";
 import { WorkspaceMain } from "./workspace-main";
-import { useAccount } from "#devices/view";
 import { useChatWorkspace } from "./use-chat-workspace";
+import { useCodexAccount } from "./use-codex-account";
 import { useProjectConfiguration } from "./use-project-configuration";
-
-const accountStatus = ({
-  appState,
-  online,
-  signedIn,
-  signingIn,
-}: ChatWorkspace["connection"]):
-  | "Connecting"
-  | "Reconnect"
-  | "Connected"
-  | "Cancel sign-in"
-  | "Sign in with ChatGPT" => {
-  if (appState.connection === "connecting") {
-    return "Connecting";
-  }
-  if (!online) {
-    return "Reconnect";
-  }
-  if (signedIn) {
-    return "Connected";
-  }
-  if (signingIn) {
-    return "Cancel sign-in";
-  }
-  return "Sign in with ChatGPT";
-};
 
 const App = ({ bridge }: { readonly bridge: AppBridge }): React.ReactNode => {
   const workspace = useChatWorkspace(bridge);
@@ -43,9 +16,8 @@ const App = ({ bridge }: { readonly bridge: AppBridge }): React.ReactNode => {
   const configuration = useProjectConfiguration();
   const [instructionProjectId, setInstructionProjectId] = React.useState("");
   const closeProjectInstructions = React.useCallback(() => { setInstructionProjectId(""); }, []);
-  const account = useAccount(workspace.connection);
-  const commands = chatCommands({ ...workspace, connection: account }, dialog);
-  const statusText = accountStatus(account);
+  const account = useCodexAccount(workspace.connection);
+  const commands = chatCommands({ ...workspace, connection: account.connection }, dialog);
 
   return (
     <ImageBridge value={bridge}><div className="app-shell">
@@ -58,9 +30,7 @@ const App = ({ bridge }: { readonly bridge: AppBridge }): React.ReactNode => {
         sendingThreads={workspace.delivery.sendingThreads}
         ciAttention={ci.attention}
         busy={workspace.actions.busy}
-        anyGenerating={workspace.conversation.anyGenerating}
-        statusText={statusText}
-        accountAction={commands.accountAction}
+        account={account}
         deleteChat={commands.confirmDeleteChat}
       />
       <WorkspaceMain
@@ -70,12 +40,13 @@ const App = ({ bridge }: { readonly bridge: AppBridge }): React.ReactNode => {
         workspace={workspace}
         openConfirmation={dialog.openConfirmation}
         accountAction={commands.accountAction}
-        statusText={statusText}
+        statusText={account.action ?? account.status}
       />
       <WorkspaceDialogs
         workspace={workspace}
         dialog={dialog}
         commands={commands}
+        account={account}
         instructionProjectId={instructionProjectId}
         closeProjectInstructions={closeProjectInstructions}
         configuration={configuration}

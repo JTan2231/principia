@@ -1,10 +1,13 @@
 # Devices
 
-Use **Devices** to select a filesystem for an agent. For example, connect
-from the Arch laptop and select the Mac mini in **Work on**. Select a Mac
-project. Codex runs on the Mac and uses its project instructions, files,
-tools and signed-in profile. The laptop keeps its own device key. It does
-not need a Codex installation or a mounted Mac folder.
+Use **Devices** to pair devices. Use **Codex and device** to
+[select a filesystem](#select-a-filesystem) for an agent.
+
+For example, connect from the Arch laptop and select the Mac mini in
+**Work on**. Select a Mac project. Codex runs on the Mac and uses its
+project instructions, files, tools and signed-in profile. The laptop
+keeps its own device key. It does not need a Codex installation or a
+mounted Mac folder.
 
 ## Supported devices
 
@@ -46,8 +49,8 @@ sudo tailscale up
 tailscale status
 ```
 
-5. Open Principia on the Mac. Sign in to Codex. Add the project folders
-   that you want to share.
+5. Open Principia on the Mac. [Sign in to Codex](runtime.md#sign-in).
+   Add the project folders that you want to share.
 6. Select **Devices** and **Start hosting**. Check the Serve message.
    Complete any HTTPS setup that Tailscale requests. Keep the Mac awake
    and Principia open.
@@ -80,8 +83,8 @@ and [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve).
 5. Select **Authorize client**. Select **Copy ID** beside the Mac name.
 6. Select **Refresh** on Arch. Select **Pair** beside the Mac. Compare
    the entire ID with the Mac ID. Select **Trust this ID** if they match.
-7. Wait for **Ready**. Select **New tab**, **Work on**, the host and the
-   project. Check the path before you send the first message.
+7. Wait for **Ready**. Close **Devices**. Select **New tab** and
+   [select a filesystem](#select-a-filesystem) on the Mac.
 
 The host grant permits access to chat history and agent work in the
 selected projects. The project list limits the Principia operations a
@@ -97,14 +100,21 @@ host if necessary.
 
 ## Select a filesystem
 
-Each new tab keeps its own selection. Changing **Work on** replaces the
-project choices with folders from the new host. The selection starts
-with its profile workspace if permitted, or its first permitted project.
-Select the folder again if you need another path.
+1. Select the **Codex** status row at the bottom of the sidebar to open
+   **Codex and device**.
+2. Select the host in **Work on** under **Target device**.
+3. Close the dialog. Use **Project** in the tab header to select the folder.
+4. Open **Codex and device** again to check the path before you send the
+   first message.
+
+Each tab keeps its own selection. A change to **Work on** immediately
+updates **Project** with folders from the new host. Principia selects
+the profile workspace if permitted, or the first permitted project.
 
 The first send binds the chat to the host and profile. The same host
 handles follow-ups, branches, revisions and implementation. Start a new
-chat to change hosts. A connection failure keeps the original destination.
+chat to change hosts. **Target device** shows the assigned device and
+path for a saved chat. A connection failure keeps the original destination.
 
 Open **Chat history** to filter by device. Open **Active jobs** to see
 where agents run. Check **Sent from** to identify the device that requested
@@ -128,7 +138,7 @@ Only paired clients can retrieve projects, chats or activity.
 | Incompatible | Install matching versions of Principia. |
 | Unpaired | Compare the full IDs and pair the devices. |
 | Awaiting host approval | Authorize the current client ID on the host. Check both system clocks. |
-| Codex unavailable | Reconnect Codex on the Mac. Check the sign-in and project access. |
+| Codex unavailable | [Reconnect Codex](runtime.md#recovery) on the Mac. Check the sign-in and project access. |
 | Out of date | Treat the displayed work as the last known state. Refresh Devices to reconnect. |
 
 Keep the client tab open during a network interruption. It retains unsent

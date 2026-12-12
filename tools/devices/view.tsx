@@ -1,5 +1,6 @@
 import React from "react";
 import { AppDialog } from "#src/view/app-dialog";
+import { Icon } from "#src/view/icon";
 import type { ChatWorkspace } from "#src/view/use-chat-workspace";
 import type { ProjectFolder } from "#src/view/snapshots";
 import type { AppBridge, ModelOption, PermissionMode } from "#src/shared/rpc";
@@ -43,7 +44,7 @@ function useDevice(target: string) {
       live.snapshot.state.account === "signedIn" &&
       (live.snapshot.projects.length > 0 || !!live.snapshot.workspace)
     : !!network.local && network.localReady;
-  return { network, name, ready, roster, live };
+  return { network, name, ready, roster, live, hosts };
 }
 export function useTarget(bridge: AppBridge, id?: string | null) {
   const target = targetOf(id);
@@ -295,62 +296,70 @@ export function Devices({ folders }: { folders: readonly ProjectFolder[] }) {
     </>
   );
 }
-export function WorkOn({ workspace }: { workspace: ChatWorkspace }) {
-  const { navigation, feeds } = workspace;
-  const target = targetOf(navigation.composerProjectId);
-  const { roster, network, ready, name } = useDevice(target);
-  const { hosts } = useNetwork();
+function useLocation({ navigation, feeds }: ChatWorkspace) {
+  const target = targetOf(navigation.selectedId ?? navigation.composerProjectId);
+  const device = useDevice(target);
+  const path =
+    feeds.project?.path ??
+    (feeds.projectId ? "Project unavailable" : target ? device.live?.snapshot.workspace : device.roster?.workspace);
+  return { ...device, target, path };
+}
+function DeviceSelect({ workspace, location }: { workspace: ChatWorkspace; location: ReturnType<typeof useLocation> }) {
+  const { target, roster, network, ready, name, hosts } = location;
+  const local = network.local && roster ? label(roster.local) : network.local ? "This device" : "Choose device";
+  const options = (roster?.peers ?? []).flatMap((peer) => {
+    if (!peer.trusted || !peer.device) return [];
+    const key = keyOf(peer.device);
+    const host = hosts.get(key);
+    if (!host || host.stale || host.snapshot.state.account !== "signedIn" || host.snapshot.state.connection !== "ready")
+      return [];
+    const first = workspace.feeds.folders.find((folder) => targetOf(folder.id) === key);
+    return first ? [{ key, name: label(peer.device), projectId: first.id }] : [];
+  });
+  const selected = target ? name + (ready ? "" : " · Offline") : local;
+  function change(event: React.ChangeEvent<HTMLSelectElement>) {
+    const key = event.currentTarget.value;
+    const option = options.find((item) => item.key === key);
+    if (option) workspace.navigation.setComposerProject(option.projectId);
+    else if (!key && network.local) workspace.navigation.setComposerProject(null);
+  }
   return (
     <label className="device-select">
       Work on
-      <select
-        value={target}
-        disabled={workspace.actions.busy}
-        onChange={(e) => {
-          const id = e.target.value;
-          const first = feeds.folders.find((f) => targetOf(f.id) === id);
-          navigation.setComposerProject(id ? (first?.id ?? scope(id, "")) : null);
-        }}
-      >
-        <option value="" disabled={!network.local}>
-          {network.local && roster ? label(roster.local) : network.local ? "This device" : "Choose device"}
-        </option>
-        {target && !ready && (
-          <option disabled value={target}>
-            {name} · Offline
-          </option>
-        )}
-        {roster?.peers.map((p) => {
-          if (!p.trusted || !p.device) return null;
-          const key = keyOf(p.device);
-          const info = hosts.get(key);
-          if (
-            !info ||
-            info.stale ||
-            info.snapshot.state.account !== "signedIn" ||
-            info.snapshot.state.connection !== "ready" ||
-            !feeds.folders.some((f) => targetOf(f.id) === key)
-          )
-            return null;
-          return (
-            <option key={key} value={key}>
-              {label(p.device)}
-            </option>
-          );
-        })}
-      </select>
-      {target && hosts.get(target) && <small>Up to {hosts.get(target)?.snapshot.maximum}</small>}
-      {feeds.project && <small title={feeds.project.path}>{feeds.project.path}</small>}
-      {!feeds.project && !target && network.local && <small title={roster?.workspace}>{roster?.workspace}</small>}
+      <span className="picker-menu">
+        <span aria-hidden="true">{selected}</span>
+        <Icon name="chevron" size={15} />
+        <select value={target} disabled={workspace.actions.busy} onChange={change}>
+          <option value="" disabled={!network.local}>{local}</option>
+          {target && !options.some((item) => item.key === target) && (
+            <option disabled value={target}>{selected}</option>
+          )}
+          {options.map((item) => (
+            <option key={item.key} value={item.key}>{item.name}</option>
+          ))}
+        </select>
+      </span>
     </label>
   );
 }
+export function WorkOn({ workspace }: { workspace: ChatWorkspace }) {
+  const location = useLocation(workspace);
+  const { target, network, ready, name, live, path } = location;
+  const { kind } = workspace.navigation.view;
+  return (
+    <>
+      {kind === "chooser" || kind === "composer" ? (
+        <DeviceSelect workspace={workspace} location={location} />
+      ) : (
+        <p>{name}{!ready && " · Offline"}</p>
+      )}
+      {live && <p>Up to {live.snapshot.maximum}</p>}
+      {(target || network.local) && <p className="device-path">{path ?? "Loading folder…"}</p>}
+    </>
+  );
+}
 export function Location({ workspace }: { workspace: ChatWorkspace }) {
-  const target = targetOf(workspace.navigation.selectedId);
-  const { name, ready, roster, live } = useDevice(target);
-  const path =
-    workspace.feeds.project?.path ??
-    (workspace.feeds.projectId ? "Project unavailable" : target ? live?.snapshot.workspace : roster?.workspace);
+  const { name, ready, path } = useLocation(workspace);
   return (
     <small className="device-location" title={path}>
       {name} · {path ?? "Loading folder…"}

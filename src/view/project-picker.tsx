@@ -1,4 +1,3 @@
-import { WorkOn, useDesktop } from "#devices/view";
 import type { ChatWorkspace } from "./use-chat-workspace";
 import { Icon } from "./icon";
 import { ProjectActions } from "./project-actions";
@@ -8,6 +7,7 @@ import { SplitPicker } from "./split-picker";
 import { hasText } from "#src/shared/text";
 import { labels } from "./labels";
 import { targetOf } from "#devices/bridge";
+import { useDesktop } from "#devices/view";
 
 const workspaceLabel = "Profile workspace";
 
@@ -39,7 +39,6 @@ const ProjectPicker = ({ workspace, addProjectFolder, openProjectInstructions, o
   const controls = project && <ProjectActions folder={project} openProjectInstructions={openProjectInstructions}
     openProjectConfiguration={openProjectConfiguration} />;
   return <div className="project-picker">
-    <WorkOn workspace={workspace} />
     {(hasText(target) || desktop) && select}{!target && desktop && controls}{!target && desktop && add}
     {error}
   </div>;

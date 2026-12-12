@@ -1,5 +1,6 @@
 import type { AppBridge } from "#src/shared/rpc";
 import type { ChatSummary } from "./snapshots";
+import type { CodexAccount } from "./use-codex-account";
 import type { RunList } from "./use-managed-ci";
 import type { useChatFeeds } from "./use-chat-feeds";
 import type { useWorkspaceConnection } from "./use-workspace-connection";
@@ -8,7 +9,7 @@ import type { useWorkspaceNavigation } from "./use-workspace-navigation";
 interface SidebarProps {
   readonly bridge: AppBridge;
   readonly runList: RunList;
-  readonly connection: Pick<ReturnType<typeof useWorkspaceConnection>, "appState" | "online" | "ready">;
+  readonly connection: Pick<ReturnType<typeof useWorkspaceConnection>, "appState" | "ready">;
   readonly navigation: Pick<ReturnType<typeof useWorkspaceNavigation>,
     "openChooser" | "openChat" | "openTelete" | "selectedId" | "sidebarOpen" | "setSidebarOpen" |
     "tabs" | "activeTabId" | "selectTab" | "closeTab" | "surface">;
@@ -18,9 +19,7 @@ interface SidebarProps {
   readonly sendingThreads: ReadonlySet<string>;
   readonly ciAttention: ReadonlySet<string>;
   readonly busy: boolean;
-  readonly anyGenerating: boolean;
-  readonly statusText: string;
-  readonly accountAction: () => void;
+  readonly account: CodexAccount;
   readonly deleteChat: (chat: ChatSummary) => void;
 }
 

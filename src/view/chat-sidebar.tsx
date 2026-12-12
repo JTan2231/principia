@@ -10,7 +10,7 @@ import { useNavigationSidebarLayout } from "./use-sidebar-layout";
 const paneId = "workspace-sidebar";
 
 const ChatSidebar = ({
-  bridge, runList, connection, navigation, feeds, sendingThreads, ciAttention, busy, anyGenerating, statusText, accountAction, deleteChat,
+  bridge, runList, connection, navigation, feeds, sendingThreads, ciAttention, busy, account, deleteChat,
 }: SidebarProps): React.ReactNode => {
   const { sidebarOpen, setSidebarOpen } = navigation;
   const handleCloseSidebar = React.useCallback(() => { setSidebarOpen(false); }, [setSidebarOpen]);
@@ -25,8 +25,7 @@ const ChatSidebar = ({
     <SidebarHeader folders={feeds.folders} navigation={navigation} projectId={feeds.projectId} openHistory={openHistory} />
     <TabList bridge={bridge} navigation={navigation} feeds={feeds} runList={runList}
       appState={connection.appState} sendingThreads={sendingThreads} />
-    <SidebarFooter connection={connection} busy={busy} anyGenerating={anyGenerating}
-      statusText={statusText} accountAction={accountAction} />
+    <SidebarFooter account={account} />
     <SidebarSeparator edge="right" label="Resize navigation sidebar" pane={pane} paneId={paneId} resize={resize} />
   </aside>;
   return <>

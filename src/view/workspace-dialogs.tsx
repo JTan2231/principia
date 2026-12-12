@@ -1,6 +1,8 @@
 import type { chatCommands, useChatConfirmation } from "./chat-commands";
 import type { ChatWorkspace } from "./use-chat-workspace";
+import type { CodexAccount } from "./use-codex-account";
 import { ConfirmationDialog } from "./chat-dialogs";
+import { ConnectionDialog } from "./connection-dialog";
 import { ProjectConfigurationDialogs } from "./project-configuration-dialogs";
 import { ProjectInstructionsDialog } from "./project-instructions-dialog";
 import React from "react";
@@ -10,6 +12,7 @@ const WorkspaceDialogs = ({
   workspace,
   dialog,
   commands,
+  account,
   instructionProjectId,
   closeProjectInstructions,
   configuration,
@@ -17,6 +20,7 @@ const WorkspaceDialogs = ({
   readonly workspace: ChatWorkspace;
   readonly dialog: ReturnType<typeof useChatConfirmation>;
   readonly commands: ReturnType<typeof chatCommands>;
+  readonly account: CodexAccount;
   readonly instructionProjectId: string;
   readonly closeProjectInstructions: () => void;
   readonly configuration: ReturnType<typeof useProjectConfiguration>;
@@ -28,6 +32,7 @@ const WorkspaceDialogs = ({
   const instructionProject = workspace.feeds.folders.find(folder => folder.id === instructionProjectId);
   return (
     <>
+      {account.isOpen && <ConnectionDialog workspace={workspace} account={account} accountAction={commands.accountAction} />}
       <ProjectConfigurationDialogs
         folders={workspace.feeds.folders}
         bridge={bridge}

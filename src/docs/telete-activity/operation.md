@@ -72,5 +72,5 @@ bundled executable for new submissions.
 
 Check observation messages when a source is unavailable. Restore access to
 the named repository, configuration, or queue volume. Principia retries
-observation and updates the last reported status. Select **Reconnect** if
-the Codex connection is offline.
+observation and updates the last reported status. [Reconnect Codex](../runtime.md#recovery)
+if it goes offline.

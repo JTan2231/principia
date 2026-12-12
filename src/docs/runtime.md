@@ -89,16 +89,20 @@ saved chat state, and the permissions available for a turn.
 
 ## Sign in
 
-1. Select **Sign in with ChatGPT**.
-2. Complete sign-in in your default browser.
-3. Return to Principia.
+1. Select the **Codex** status row in the sidebar on the host Mac to open
+   **Codex and device**.
+2. Select **Sign in with ChatGPT** under **Codex connection**.
+3. Complete sign-in in your default browser.
+4. Return to Principia. Check for **Connected**.
 
 Codex stores the session credentials in macOS Keychain. Usage follows your
 ChatGPT plan and workspace settings. See
 [Codex authentication](https://learn.chatgpt.com/docs/auth).
 
-Select **Cancel sign-in** to stop a pending sign-in. To sign out, select
-**Codex** in the sidebar when it shows **Connected**. Select **Sign out**.
+Select **Cancel sign-in** under **Codex connection** to stop a pending sign-in.
+
+To sign out, select the **Codex** status row in the sidebar. Select
+**Sign out** under **Codex connection**. Select **Sign out** again to confirm.
 
 ## Check your Codex quota
 
@@ -113,7 +117,8 @@ See [Codex CLI slash commands](https://developers.openai.com/codex/cli/slash-com
 
 ## Recovery
 
-Select **Reconnect** if the Codex process disconnects. See
+If the Codex process disconnects, select the **Codex** status row in the
+sidebar on the host Mac. Select **Reconnect** under **Codex connection**. See
 [Turn delivery](conversations.md#turn-delivery) for stop behavior and
 message recovery.
 

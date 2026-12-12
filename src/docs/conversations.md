@@ -36,12 +36,14 @@ Principia shows the four buttons again.
 ## Start a chat
 
 1. Select **New tab**, then **Chat**.
-2. Select the [execution device](devices.md#select-a-filesystem) in **Work on**.
-   Keep the current [project](#project-folders), select another project, or
+2. Select the **Codex** status row in the sidebar to open **Codex and device**.
+   Select the [execution device](devices.md#select-a-filesystem) in **Work on**.
+   Close the dialog.
+3. Keep the current [project](#project-folders), select another project, or
    select **Profile workspace** for a chat without a project.
-3. Select the **Model settings** gear. Set **Model**, **Reasoning effort**,
+4. Select the **Model settings** gear. Set **Model**, **Reasoning effort**,
    **Speed**, and [**Permissions**](#permissions). Close the dialog.
-4. Enter a message. Select **Send message**.
+5. Enter a message. Select **Send message**.
 
 Press **Enter** to send the message from the text field. Press **Shift+Enter**
 to start a new line.
@@ -330,9 +332,9 @@ for chats with paginated history. These turn actions apply to regular chats.
 
 ## Recover a message
 
-1. Select **Reconnect** if Codex goes offline. For an uncertain turn with a
-   known chat, Principia searches that chat's saved history for the turn ID
-   or the original message's client ID.
+1. [Reconnect Codex](runtime.md#recovery) if it goes offline. For an uncertain
+   turn with a known chat, Principia searches that chat's saved history for
+   the turn ID or the original message's client ID.
 2. Check the result in the chat. If Codex recorded a final outcome, Principia
    shows it. If delivery is still uncertain, check **Chat history** before
    you send the message again.
