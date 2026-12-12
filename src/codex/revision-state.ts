@@ -101,8 +101,7 @@ class RevisionRegistry {
 
   private async deleteFork(threadId: string): Promise<void> {
     try {
-      await this.options.transport.request("thread/delete", { threadId });
-      await this.options.chatSpeeds?.remove(threadId);
+      await this.options.discardChat(threadId);
     } catch (error) {
       if (error instanceof CodexConnectionError) {
         this.pendingForkCleanup.add(threadId);

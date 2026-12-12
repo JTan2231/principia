@@ -29,6 +29,7 @@ type RevisionRequest = DeepReadonly<AppRequests["reviseAshtrayDraft"]["params"]>
 interface RevisionOptions {
   readonly transport: CodexTransport;
   readonly images: Pick<CodexServiceOptions["images"], "projector">;
+  readonly discardChat: (threadId: string) => Promise<void>;
   readonly rememberSpeed: (threadId: string, speed: ModelSpeed) => Promise<void>;
   readonly chatSpeeds?: CodexServiceOptions["chatSpeeds"];
   readonly ashtray?: CodexServiceOptions["ashtray"];
@@ -69,6 +70,7 @@ const revisionComments = (
 };
 
 interface RevisionSource {
+  readonly expected: DeepReadonly<AshtrayChat>;
   readonly threadId: string;
   readonly draft: DeepReadonly<AshtrayDraft>;
   readonly sourceClientId: string;
@@ -94,7 +96,7 @@ class RevisionForks {
     }
     const checkedComments = revisionComments(ashtray.draft, comments);
     await this.eligibility(threadId, ashtray);
-    return { comments: checkedComments, draft: ashtray.draft, sourceClientId: ashtray.clientId, threadId };
+    return { comments: checkedComments, draft: ashtray.draft, expected: ashtray, sourceClientId: ashtray.clientId, threadId };
   }
   public async context({ threadId, sourceClientId }: RevisionSource): Promise<ForkContext> {
     const [{ thread }, turn, speed] = await Promise.all([

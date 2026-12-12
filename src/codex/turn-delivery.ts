@@ -11,7 +11,7 @@ import { discussionPreview } from "./draft-discussion";
 import { hasText } from "#src/shared/text";
 import { startParams } from "./turn-start";
 
-type DeliveryOptions = Pick<Options, "conversation" | "handleTurn" | "settings" | "transport">;
+type DeliveryOptions = Pick<Options, "conversation" | "handleTurn" | "history" | "settings" | "transport">;
 
 const includesVideo = ({ input }: DeepReadonly<Context>): boolean => input.images?.some((image) => Boolean(image.video)) === true;
 
@@ -33,18 +33,17 @@ const turnLabel = (context: DeepReadonly<Context>): string => {
 
 const discardDiscussion = async (
   // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Discard removes live and saved discussion state.
-  { conversation, settings, transport }: Pick<DeliveryOptions, "conversation" | "settings" | "transport">,
+  { conversation, history }: Pick<DeliveryOptions, "conversation" | "history">,
   threadId: string,
   clientId: string,
 ): Promise<void> => {
   conversation.fresh.delete(threadId);
   conversation.patchGeneration(clientId, { chat: optional(), threadId: nullable() });
-  await Promise.allSettled([
-    settings.draftDiscussions?.remove(threadId),
-    settings.chatSpeeds?.remove(threadId),
-    settings.images.videos.forget(threadId),
-    transport.request("thread/delete", { threadId }),
-  ]);
+  try {
+    await history.discardChat(threadId);
+  } catch (error) {
+    conversation.update({ error: `Could not discard the discussion. ${String(error)}` });
+  }
   conversation.historyChanged(threadId);
 };
 

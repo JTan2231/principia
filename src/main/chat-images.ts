@@ -1,13 +1,15 @@
 import type { AppRequests, ChatImage } from "#src/shared/rpc";
 import type { ProjectImage, TranscriptImageSource } from "#src/codex/transcript-images";
-import { containsFile, dataUrl, imageBytes, imageMime, maxBase64Length, readScopedImage, unpackImage } from "./image-content";
 import { createHash, randomUUID } from "node:crypto";
+import { dataUrl, imageBytes, imageMime, maxBase64Length, readScopedImage, unpackImage } from "./image-content";
 import { maxChatImages, maxImageDataLength, maxVideoBytes } from "#src/shared/image-limits";
-import { readFile, realpath } from "node:fs/promises";
 import { ChatVideos } from "./chat-videos";
 import { ImageCopies } from "./image-copies";
+import type { ImageCopy } from "./image-copies";
+import { containsFile } from "#src/filesystem/paths";
 import { hasText } from "#src/shared/text";
 import nodePath from "node:path";
+import { realpath } from "node:fs/promises";
 
 interface ImagePart { type: "image"; url: string; }
 
@@ -40,12 +42,12 @@ class ChatImages {
     }
     const { bytes, mime } = unpackImage(url);
     await imageMime(bytes, mime);
-    const file = await this.copies.save(bytes);
-    if (!hasText(file)) {
+    const copy = await this.copies.save(bytes);
+    if (!copy) {
       throw new Error("Could not keep the selected image. Attach it again.");
     }
     const image = { encodedLength: url.length, id: randomUUID(), name: nodePath.basename(name).trim() || "Image" };
-    this.entries.set(image.id, { image, load: async () => dataUrl(await readFile(file)) });
+    this.entries.set(image.id, { image, load: async () => dataUrl(await copy()) });
     return image;
   }
 
@@ -95,14 +97,14 @@ class ChatImages {
         }
       }
       const saved = await copy;
-      if (hasText(saved)) {
-        return dataUrl(await readFile(saved));
+      if (saved) {
+        return dataUrl(await saved());
       }
       throw new Error(unavailable);
     };
   }
 
-  private inlineCopy(source: TranscriptImageSource): Promise<string | undefined> | undefined {
+  private inlineCopy(source: TranscriptImageSource): Promise<ImageCopy | undefined> | undefined {
     try {
       if (source.url?.startsWith("data:") === true && source.url.length <= maxBase64Length + dataHeaderAllowance) {
         return this.copies.save(unpackImage(source.url).bytes);

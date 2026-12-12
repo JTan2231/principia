@@ -1,3 +1,4 @@
+import { ashtrayChatsDirectory, codexDirectory } from "../../src/profile/locations";
 import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
@@ -14,7 +15,7 @@ const directoryExists = async (path: string): Promise<boolean> => {
 };
 
 const hasProfileData = async (path: string): Promise<boolean> =>
-  await directoryExists(join(path, "codex")) || await directoryExists(join(path, "ashtray-chats"));
+  await directoryExists(codexDirectory(path)) || await directoryExists(ashtrayChatsDirectory(path));
 
 export const selectProfile = async (path?: string): Promise<string> => {
   if (path !== undefined) {

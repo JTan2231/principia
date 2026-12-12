@@ -1,5 +1,6 @@
-import type { ActivityMessage, TurnStatus } from "#src/shared/rpc";
+import type { ActivityMessage, AshtrayChat, TurnStatus } from "#src/shared/rpc";
 import type { AgentMessage } from "./ashtray";
+import type { DeepReadonly } from "#src/shared/readonly";
 import type { RevisionOutput } from "./revision-save";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
 import type { Turn } from "./generated/v2/Turn";
@@ -10,6 +11,7 @@ import { settleActivityMessage } from "./activity-message";
 interface RevisionAttempt {
   threadId: string;
   draftName: string;
+  readonly expected: DeepReadonly<AshtrayChat>;
   clientId: string;
   forkId?: string;
   turnRequested: boolean;
@@ -34,10 +36,11 @@ const settleRevisionActivity = (attempt: RevisionAttempt, status: TurnStatus): v
   }
 };
 
-const createAttempt = (threadId: string, draftName: string): RevisionAttempt => ({
+const createAttempt = (threadId: string, draftName: string, expected: DeepReadonly<AshtrayChat>): RevisionAttempt => ({
   activity: new Map(),
   clientId: crypto.randomUUID(),
   draftName,
+  expected,
   interruptSent: false,
   items: new Map(),
   projection: new TurnActivity(true),

@@ -58,13 +58,14 @@ A check-only job ends after the signed build.
 
 During the check stage, CI checks the types and builds the bundles for the
 search CLI, the active jobs CLI, and the Principia MCP server. CI runs these
-checks when the Git diff includes paths under `tools/search/` or
-`tools/active-jobs/`. Run `bun run check:search` to check all three entry points
-directly.
+checks for changes in `tools/search/`, `tools/active-jobs/` or `src/profile/`.
+Changes to `src/filesystem/read.ts`, `src/shared/active-jobs.ts` or
+`src/shared/telete-dashboard.ts` also select the checks.
+Run `bun run check:search` to check all three entry points directly.
 
 CI compares the checked commit with its merge base on `master`. For a commit
 in `master`, CI compares the commit with its first parent. The diff includes
-files that move into or out of either directory.
+files that move into or out of these locations.
 
 ### Installation batches
 

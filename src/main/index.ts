@@ -1,5 +1,5 @@
 import type { AppEvent, AppState, ProjectFolder } from "#src/shared/rpc";
-import { ChatImages, connectService, startupError } from "./desktop-startup";
+import { ChatImages, codexDirectory, connectService, startupError } from "./desktop-startup";
 import Electrobun, { BrowserWindow, Utils } from "electrobun/main";
 import { hasFramebookEditors, installFramebookMenu } from "./framebook-actions";
 import type { CodexService } from "#src/codex/service";
@@ -14,7 +14,7 @@ import nodePath from "node:path";
 import { projectInstructions } from "./project-instructions";
 
 const page = "views://main/index.html";
-const images = new ChatImages(nodePath.join(Utils.paths.userData, "codex"));
+const images = new ChatImages(codexDirectory(Utils.paths.userData));
 const defaults = newChatDefaults(Utils.paths.userData);
 const guidelines = ashtrayGuidelines(Utils.paths.userData);
 const instructions = projectInstructions(Utils.paths.userData);
@@ -87,7 +87,7 @@ const startup = {
   },
   owner,
   publish,
-  searchDirectory: nodePath.resolve(VIEWS_FOLDER, "../search"),
+  searchDirectory: nodePath.resolve(VIEWS_FOLDER, "../tools/search"),
   teleteBinDir: async (): Promise<string> => nodePath.dirname(await teleteBinary()),
 };
 
@@ -156,17 +156,16 @@ type AppQuit = ReturnType<typeof Electrobun.events.events.app.beforeQuit>;
 let checkingEditors = false;
 const closeServices = async (): Promise<void> => {
   closing = true;
-  const jobsClosed = closeActivity();
-  const reportsClosed = managedCi.close();
-  try {
-    await editor.close();
-    await session.service?.close();
-    await reportsClosed;
-  } finally {
-    await Promise.allSettled([jobsClosed, defaults.flush(), guidelines.flush(), instructions.flush(), images.close()]);
-    canQuit = true;
-    Utils.quit();
+  managedCi.stop();
+  const first = await Promise.allSettled([closeActivity(), editor.close(), managedCi.jobReports.close(), session.startup]);
+  // Chat deletion can still call Managed CI until the Codex session has drained.
+  const sessionClosed = await Promise.allSettled([session.service?.close()]);
+  const last = await Promise.allSettled([managedCi.close(), defaults.close(), guidelines.close(), instructions.close(), images.close()]);
+  for (const result of [...first, ...sessionClosed, ...last]) {
+    if (result.status === "rejected") { process.stderr.write(`Could not finish shutdown: ${String(result.reason)}\n`); }
   }
+  canQuit = true;
+  Utils.quit();
 };
 
 const shutdown = async (): Promise<void> => {

@@ -1,104 +1,23 @@
+import type { Configuration, Location, Project } from "./telete-discovery";
 import type { TeleteConfigDocument, TeleteConfigFile, TeleteConfigSaveResult } from "#src/shared/telete-configuration";
-import { commonDirectory, projectRepository, projectScopes } from "./telete-project";
+import { commonDirectory, projectRepository } from "./telete-project";
 import { configurationFile, readSnapshot } from "./configuration-file";
-import { isJsonObject, isMissingFile } from "./private-json";
-import { lstat, realpath } from "node:fs/promises";
+import { configurationLocation, editorConfigurations } from "./telete-discovery";
 import type { DeepReadonly } from "#src/shared/readonly";
 import { commitConfiguration } from "./configuration-commit";
 import { isDefined } from "#src/shared/optional";
-import nodePath from "node:path";
+import { isJsonObject } from "./private-json";
 import { normalizeConfig } from "./telete-config";
+import { withLock } from "#src/filesystem/lock";
 
-type Configuration = TeleteConfigFile & { endpoints: ("check" | "installation" | "deployment")[] };
-interface Project {
-  readonly repository: string;
-  readonly configurations: ReadonlyMap<string, Configuration>;
-}
-const saves = new Set<string>();
-
-const configurationRelativePath = (repository: string, path: unknown): string => {
-  if (typeof path !== "string" || !path || path.includes("\0") || nodePath.isAbsolute(path)) {
-    throw new Error("Set the Telete configuration to a repository-relative file path.");
-  }
-  const location = nodePath.relative(repository, nodePath.resolve(repository, path));
-  const [first] = location.split(nodePath.sep);
-  if (!location || first === ".." || nodePath.isAbsolute(location) || location.toLowerCase().split(nodePath.sep).includes(".git")) {
-    throw new Error("Select a Telete configuration file in the project worktree.");
-  }
-  return location;
-};
-
-const scopeEntry = (repository: string, id: string, value: unknown): Configuration => {
-  if (!isJsonObject(value)) {
-    throw new Error(`Set a Telete configuration path for workflow ${id}.`);
-  }
-  const path = configurationRelativePath(repository, value.config);
-  const result: Configuration = { endpoints: [], labels: [id], path };
-  if (typeof value.label === "string" && value.label.trim()) {
-    result.labels = [value.label];
-  }
-  if (!isDefined(value.prepare) && (value.endpoint === "check" || value.endpoint === "installation" || value.endpoint === "deployment")) {
-    result.endpoints.push(value.endpoint);
-  }
-  return result;
-};
-
-const rootConfiguration = async (repository: string): Promise<boolean> => {
-  try {
-    await lstat(nodePath.join(repository, "telete.json"));
-    return true;
-  } catch (error) {
-    if (!isMissingFile(error)) {
-      throw error;
-    }
-    return false;
-  }
-};
-
-const mergeEntry = (first: DeepReadonly<Configuration> | undefined, entry: DeepReadonly<Configuration>): Configuration => ({
-  endpoints: [...(first?.endpoints ?? []), ...entry.endpoints],
-  labels: [...(first?.labels ?? []), ...entry.labels],
-  path: entry.path,
-});
-const projectFiles = (
-  repository: string,
-  scopes: Readonly<Record<string, unknown>> | undefined,
-  root: boolean,
-): Map<string, Configuration> => {
-  const files = new Map<string, Configuration>();
-  if (!scopes || root) {
-    files.set("telete.json", { endpoints: [], labels: [], path: "telete.json" });
-  }
-  for (const [id, value] of Object.entries(scopes ?? {})) {
-    const entry = scopeEntry(repository, id, value);
-    files.set(entry.path, mergeEntry(files.get(entry.path), entry));
-  }
-  return files;
-};
-const configurationProject = async (cwd: string): Promise<Project> => {
+const checkoutRoot = async (cwd: string): Promise<string> => {
   const repository = await projectRepository(cwd);
   if (!isDefined(repository) || !repository) {
     throw new Error("Open a Git project to edit its Telete configuration.");
   }
-  const scopes = await projectScopes(repository);
-  const root = await rootConfiguration(repository);
-  return { configurations: projectFiles(repository, scopes, root), repository };
+  return repository;
 };
-interface Location {
-  readonly file: string;
-  readonly configuration: DeepReadonly<Configuration>;
-}
-const configurationLocation = async (project: DeepReadonly<Project>, path: string): Promise<Location> => {
-  const configuration = project.configurations.get(path);
-  if (!configuration) {
-    throw new Error("Select a Telete configuration file from this project.");
-  }
-  const file = nodePath.join(project.repository, configuration.path);
-  if ((await realpath(nodePath.dirname(file))) !== nodePath.dirname(file)) {
-    throw new Error("Select a Telete configuration in a regular project directory.");
-  }
-  return { configuration, file };
-};
+const configurationProject = async (cwd: string): Promise<Project> => editorConfigurations(await checkoutRoot(cwd));
 
 const configObject = (source: string): Record<string, unknown> => {
   try {
@@ -189,18 +108,14 @@ const saveTeleteConfig = async (
   document: Readonly<TeleteConfigDocument>,
   validate: Validator,
 ): Promise<TeleteConfigSaveResult> => {
-  const project = await configurationProject(cwd);
-  if (saves.has(project.repository)) {
-    throw new Error("Wait for the current Telete configuration save to finish.");
-  }
-  saves.add(project.repository);
-  try {
+  // All configurations in a physical checkout share its Git index and HEAD.
+  const repository = await checkoutRoot(cwd);
+  return withLock(repository, async () => {
+    const project = await editorConfigurations(repository);
     const location = await validateEdit(project, document, validate);
     await recheckEdit(cwd, document, location);
-    return await finishEdit(project.repository, location, document);
-  } finally {
-    saves.delete(project.repository);
-  }
+    return finishEdit(repository, location, document);
+  }, "Wait for the current Telete configuration save to finish.");
 };
 
 export { listTeleteConfigs, loadTeleteConfig, resolveTeleteConfig, saveTeleteConfig };

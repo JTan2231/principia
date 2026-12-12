@@ -1,13 +1,13 @@
 import type { ManagedCiOptions, ManagedCiScope } from "#src/shared/managed-ci";
 import { commandError, readObject, runCommand } from "./telete-runtime";
-import { isJsonObject, isMissingFile } from "./private-json";
-import { readFile, realpath, stat } from "node:fs/promises";
+import { projectScopes, readProjectFile, readProjectText, readRootConfig, repositoryFile, rootConfig } from "./telete-discovery";
 import { createHash } from "node:crypto";
 import { isDefined } from "#src/shared/optional";
+import { isJsonObject } from "./private-json";
 import nodePath from "node:path";
+import { realpath } from "node:fs/promises";
 
 const maxScopeLabelLength = 120;
-const maxScopes = 16;
 
 type ProjectScope = ManagedCiScope & {
   repository: string;
@@ -35,20 +35,6 @@ const commonDirectory = async (cwd: string): Promise<string> =>
 const endpoint = (value: unknown): value is ManagedCiScope["endpoint"] =>
   value === "check" || value === "installation" || value === "deployment";
 
-const repositoryFile = async (repository: string, value: unknown, field: string): Promise<string> => {
-  if (typeof value !== "string" || !value || nodePath.isAbsolute(value)) {
-    throw new Error(`Set ${field} to a repository-relative path.`);
-  }
-  const path = nodePath.resolve(repository, value);
-  const physical = await realpath(path);
-  const location = nodePath.relative(repository, physical);
-  const info = await stat(physical);
-  if (location === ".." || location.startsWith(`..${nodePath.sep}`) || nodePath.isAbsolute(location) || !info.isFile()) {
-    throw new Error(`Select a file inside the repository for ${field}.`);
-  }
-  return path;
-};
-
 const optionalFile = async (repository: string, value: unknown, field: string): Promise<string | undefined> => {
   if (!isDefined(value)) {
     // oxlint-disable-next-line no-undefined -- An omitted preparation path is valid.
@@ -68,9 +54,9 @@ interface FingerprintInput {
 
 const fingerprintScope = async ({ id, value, repository, config, prepare, preflight }: FingerprintInput): Promise<string> => {
   const files = await Promise.all([
-    readFile(config, "utf8"),
-    isDefined(prepare) && readFile(prepare),
-    isDefined(preflight) && readFile(preflight),
+    readProjectText(repository, config),
+    isDefined(prepare) && readProjectFile(repository, prepare),
+    isDefined(preflight) && readProjectFile(repository, preflight),
   ]);
   // oxlint-disable-next-line sort-keys -- Saved workflow fingerprints depend on this key order.
   const digest = createHash("sha256").update(JSON.stringify({ id, value, repository, config, prepare, preflight }));
@@ -132,74 +118,6 @@ interface Project {
   scopes: ProjectScope[];
 }
 
-const readDescriptor = async (path: string): Promise<string | undefined> => {
-  try {
-    return await readFile(path, "utf8");
-  } catch (error) {
-    if (!isMissingFile(error)) {
-      throw error;
-    }
-    // oxlint-disable-next-line no-undefined -- Absence selects the fallback descriptor, including for empty files.
-    return undefined;
-  }
-};
-
-const projectScopes = async (repository: string): Promise<Record<string, unknown> | undefined> => {
-  const descriptor = await readDescriptor(nodePath.join(repository, "principia-ci.json"));
-  if (!isDefined(descriptor)) {
-    return descriptor;
-  }
-  const { scopes } = readObject(descriptor);
-  if (!isJsonObject(scopes) || Object.keys(scopes).length === 0 || Object.keys(scopes).length > maxScopes) {
-    throw new Error("Declare one to sixteen workflow scopes in principia-ci.json.");
-  }
-  return scopes;
-};
-
-const rootQueueConfig = async (repository: string): Promise<string> => {
-  try {
-    return await repositoryFile(repository, "telete.json", "config");
-  } catch (error) {
-    if (!isMissingFile(error)) {
-      throw error;
-    }
-    return "";
-  }
-};
-
-const scopeQueueConfig = async (repository: string, scope: unknown): Promise<string> => {
-  if (!isJsonObject(scope)) {
-    throw new TypeError("Set a Telete configuration for the workflow scope.");
-  }
-  return repositoryFile(repository, scope.config, "config");
-};
-
-const checkQueueConfigErrors = (results: readonly Readonly<PromiseSettledResult<unknown>>[]): void => {
-  const failure = results.find((result) => result.status === "rejected");
-  if (failure) {
-    const error: unknown = failure.reason;
-    if (error instanceof Error) {
-      throw error;
-    }
-    throw new Error("Could not read the project's Telete configuration.");
-  }
-};
-
-const projectQueueConfigs = async (repository: string): Promise<string[]> => {
-  const [scopes, root] = await Promise.allSettled([projectScopes(repository), rootQueueConfig(repository)]);
-  const files = [root];
-  if (scopes.status === "fulfilled") {
-    const declared = Object.values(scopes.value ?? {});
-    files.unshift(...await Promise.allSettled(declared.map(async (scope: unknown) => scopeQueueConfig(repository, scope))));
-  }
-  const available = files.filter((file: Readonly<PromiseSettledResult<string>>) => file.status === "fulfilled");
-  const configs = available.map(({ value }) => value).filter(Boolean);
-  if (configs.length === 0) {
-    checkQueueConfigErrors([scopes, ...files]);
-  }
-  return [...new Set(configs)];
-};
-
 const defaultScope = async (repository: string, config: string): Promise<ProjectScope> => {
   let label = "Check";
   let selectedEndpoint: ManagedCiScope["endpoint"] = "check";
@@ -208,7 +126,7 @@ const defaultScope = async (repository: string, config: string): Promise<Project
     selectedEndpoint = "deployment";
   }
   // oxlint-disable-next-line sort-keys -- This object participates in previously approved scope fingerprints.
-  return projectScope(repository, "default", { label, config: "telete.json", endpoint: selectedEndpoint });
+  return projectScope(repository, "default", { label, config: rootConfig, endpoint: selectedEndpoint });
 };
 
 const projectRepository = async (cwd: string): Promise<string | undefined> => {
@@ -231,7 +149,7 @@ const project = async (cwd: string): Promise<Project | undefined> => {
         ),
       };
     }
-    const config = await readDescriptor(nodePath.join(repository, "telete.json"));
+    const config = await readRootConfig(repository);
     if (isDefined(config)) {
       return { repository, scopes: [await defaultScope(repository, config)] };
     }
@@ -276,9 +194,8 @@ export {
   git,
   gitValue,
   projectOptions,
-  projectQueueConfigs,
   projectRepository,
-  projectScopes,
   selectedScope,
   type ProjectScope,
 };
+export { projectQueueConfigs } from "./telete-discovery";

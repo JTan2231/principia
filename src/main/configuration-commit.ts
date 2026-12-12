@@ -1,7 +1,8 @@
-import { checkoutState, configurationFile, gitOptions, readSnapshot, writeConfiguration } from "./configuration-file";
+import type { ConfigurationFile, ConfigurationSnapshot } from "./configuration-file";
+import { checkoutState, configurationFile, gitOptions, readSnapshot } from "./configuration-file";
 import { commandError, runCommand } from "./telete-runtime";
+import { createFile, replaceFile } from "#src/filesystem/write";
 import { git, gitValue } from "./telete-project";
-import type { ConfigurationSnapshot } from "./configuration-file";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { TeleteConfigSaveResult } from "#src/shared/telete-configuration";
 import { rm } from "node:fs/promises";
@@ -22,6 +23,18 @@ const verifyStaging = (change: string): void => {
   if (hasStagedChanges(change)) {
     throw new Error("Resolve or unstage the existing Git changes to this configuration before saving.");
   }
+};
+
+const verifyOriginal = async (path: string, expected: ConfigurationFile): Promise<void> => {
+  const current = await configurationFile(path);
+  if (!current || current.mode !== expected.mode || !current.data.equals(expected.data)) {
+    throw new Error("The configuration file changed during the save.");
+  }
+};
+
+const writeConfiguration = async (path: string, { data, mode }: ConfigurationFile, expected: ConfigurationFile | null): Promise<void> => {
+  if (!expected) { return createFile(path, data, mode); }
+  return replaceFile(path, data, { mode, verify: async () => verifyOriginal(path, expected) });
 };
 
 class SaveState {
@@ -103,7 +116,8 @@ const commitStaged = async ({ repository, snapshot, data }: Readonly<SaveState>)
   if (
     pending.checkout.commit !== checkout.commit ||
     pending.checkout.branch !== checkout.branch ||
-    pending.original?.data.equals(data) !== true
+    pending.original?.mode !== (snapshot.original?.mode ?? privateFileMode) ||
+    !pending.original.data.equals(data)
   ) {
     throw new Error("The configuration or checkout changed during the save.");
   }

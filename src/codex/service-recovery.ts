@@ -171,7 +171,7 @@ class ServiceRecovery {
   }
 
   private async missingDiscussion(submission: Submission, threadId: string, generation: DeepReadonly<Generation>): Promise<void> {
-    const { conversation, transport, options: settings } = this.parts;
+    const { conversation, history, options: settings } = this.parts;
     const { clientId } = submission;
     const record = await settings.draftDiscussions?.read(threadId);
     if (record?.firstClientId !== clientId || record.posted || conversation.getGeneration(clientId) !== generation) {
@@ -179,7 +179,7 @@ class ServiceRecovery {
     }
     const error = `The first question was not delivered. Start a discussion from the saved ${ashtrayRecordLabel(record.type)}.`;
     if (conversation.transition(submission, "missing", { error })) {
-      await discardDiscussion({ conversation, settings, transport }, threadId, clientId);
+      await discardDiscussion({ conversation, history }, threadId, clientId);
     }
   }
 }

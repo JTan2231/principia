@@ -32,8 +32,9 @@ if [[ -n ${TELETE_CONTEXT:-} && ${1:-} != --prepare-installation ]]; then
     if [[ $base == "$commit" ]]; then
         base=$(git rev-parse --verify --quiet "$commit^" || git hash-object -t tree /dev/null)
     fi
-    if git diff --quiet --no-ext-diff --no-renames "$base" "$commit" -- tools/search/ tools/active-jobs/; then
-        printf '%s\n' 'Skip the tool checks. No changes under tools/search/ or tools/active-jobs/.'
+    if git diff --quiet --no-ext-diff --no-renames "$base" "$commit" -- tools/search/ tools/active-jobs/ \
+        src/filesystem/read.ts src/profile/ src/shared/active-jobs.ts src/shared/telete-dashboard.ts; then
+        printf '%s\n' 'Skip the tool checks. No changes to the tool sources or shared interfaces.'
     elif [[ $? == 1 ]]; then
         bun run check:search
     else
@@ -55,6 +56,7 @@ if [[ -n ${TELETE_CONTEXT:-} ]]; then
     ci_cache=$(cd -- "$ci_cache" && pwd -P)
     # Keep native packages across jobs and invalidate them when their inputs change.
     package_key=$(git rev-parse HEAD:scripts/prepare-codex.ts HEAD:src/main/pin.ts HEAD:src/main/private-json.ts \
+        HEAD:src/filesystem/directories.ts HEAD:src/filesystem/read.ts HEAD:src/filesystem/write.ts HEAD:tsconfig.json \
         HEAD:legal/codex HEAD:legal/ripgrep | git hash-object --stdin)
     package_root=$ci_cache/codex/$package_key
     PRINCIPIA_CODEX_BUILD_DIR="$package_root" bun run codex:prepare

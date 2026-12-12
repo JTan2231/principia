@@ -26,6 +26,8 @@ follow [Run from source](../ci/docs/build.md#run-from-source).
 
 ## Documentation
 
+- [File ownership index](filesystem/ownership.md)
+- [Filesystem operations](filesystem/README.md)
 - [Runtime and sign-in](docs/runtime.md)
 - [Framebook workspaces and exports](docs/framebook.md)
 - [Tabs, chats, projects, and permissions](docs/conversations.md)

@@ -130,7 +130,7 @@ class TeleteDashboard {
     this.subscribers.delete(id);
   }
 
-  public close(): void {
+  public async close(): Promise<void> {
     this.subscribers.clear();
     if (this.session) {
       clearTimeout(this.session.accountTimer);
@@ -139,6 +139,7 @@ class TeleteDashboard {
       this.session.controller.abort();
       delete this.session;
     }
+    await Promise.allSettled([this.prepared]);
   }
 
   public linksChanged(): void {

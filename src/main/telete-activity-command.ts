@@ -1,9 +1,11 @@
 import { commandError, runCommand, teleteEnvironment } from "./telete-runtime";
-import { mkdir, realpath } from "node:fs/promises";
 import type { ActivityRecord } from "./telete-activity-record";
 import type { DeepReadonly } from "#src/shared/readonly";
 import { activityRecord } from "./telete-activity-record";
 import nodePath from "node:path";
+import { privateDirectory } from "#src/filesystem/directories";
+import { realpath } from "node:fs/promises";
+import { withLock } from "#src/filesystem/lock";
 import { writePrivateJson } from "./private-json";
 
 interface ActivityAnchor {
@@ -12,8 +14,7 @@ interface ActivityAnchor {
 }
 
 const initActivityRepository = async (repo: string): Promise<string> => {
-  const mode = 0o700;
-  await mkdir(repo, { mode, recursive: true });
+  await privateDirectory(repo);
   const result = await runCommand("/usr/bin/git", ["init", "--quiet", "--template="], { cwd: repo });
   if (result.error) {
     throw commandError(result, "Could not prepare the Telete activity observer.");
@@ -25,9 +26,11 @@ const prepareActivityAnchor = async (dataDirectory: string): Promise<ActivityAnc
   const directory = nodePath.join(dataDirectory, "telete-activity");
   const repo = nodePath.join(directory, "repository");
   const config = nodePath.join(directory, "observer.json");
-  const commonDir = await initActivityRepository(repo);
-  await writePrivateJson(config, { repo, state: nodePath.join(directory, "unused-state") });
-  return { commonDir, config };
+  return withLock(config, async () => {
+    const commonDir = await initActivityRepository(repo);
+    await writePrivateJson(config, { repo, state: nodePath.join(directory, "unused-state") });
+    return { commonDir, config };
+  });
 };
 
 interface ReportInput {

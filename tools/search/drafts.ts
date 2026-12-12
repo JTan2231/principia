@@ -1,15 +1,13 @@
-import { createHash } from "node:crypto";
-import { open, opendir } from "node:fs/promises";
-import { homedir } from "node:os";
+import {
+  ashtrayChatsDirectory, ashtrayDirectory, digest, digestLength, discussionsPath, namePattern, profileFile, savedDigest, savedFile, threadDigest,
+} from "../../src/profile/locations";
+import { withRegularFile } from "../../src/filesystem/read";
+import { opendir } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { openCodexState } from "./codex";
+import { codexThreadIds } from "./codex";
 import type { SearchRecord } from "./search";
 
-const draftName = /^[a-z0-9][a-z0-9_-]{0,63}$/u;
-const profileFile = /^[a-f0-9]{64}\.json$/u;
-const savedFile = /^[a-z0-9][a-z0-9_-]{0,63}\.json$/u;
-const savedDigest = /^principia-[a-z0-9][a-z0-9_-]{0,36}-([a-f0-9]{16})$/u;
-const digestLength = 16;
+const draftName = new RegExp(namePattern, "u");
 
 type JsonObject = Readonly<Record<string, unknown>>;
 type Offer = (record: SearchRecord) => void;
@@ -42,23 +40,16 @@ const optionalFile = async <Value>(operation: Promise<Value>): Promise<Value | u
 
 const invalidFormat = (path: string): Error => new Error(`Invalid Ashtray record at ${path}.`);
 
-const readJson = async (path: string): Promise<JsonFile | undefined> => {
-  const file = await optionalFile(open(path, "r"));
-  if (!file) {
-    return;
-  }
-  try {
-    const [text, stat] = await Promise.all([file.readFile("utf8"), file.stat()]);
+const readJson = async (path: string): Promise<JsonFile | undefined> =>
+  optionalFile(withRegularFile(path, async (file, stat) => {
+    const text = await file.readFile("utf8");
     try {
       const value: unknown = JSON.parse(text);
       return { path, timestamp: stat.mtimeMs, value };
     } catch (cause) {
       throw new Error(`Invalid JSON at ${path}.`, { cause });
     }
-  } finally {
-    await file.close();
-  }
-};
+  }));
 
 async function* filenames(directory: string, pattern: RegExp): AsyncGenerator<string> {
   const entries = await optionalFile(opendir(directory));
@@ -71,21 +62,16 @@ async function* filenames(directory: string, pattern: RegExp): AsyncGenerator<st
   }
 }
 
-const digest = (threadId: string): string => createHash("sha256").update(threadId).digest("hex");
-
 const threadDigests = (profile: string): ThreadDigests => {
   const threads: ThreadDigests = new Map();
-  using state = openCodexState(profile);
-  if (state) {
-    for (const { id } of state.query<{ id: string }, []>("SELECT id FROM threads").iterate()) {
-      threads.set(digest(id).slice(0, digestLength), id);
-    }
+  for (const id of codexThreadIds(profile)) {
+    threads.set(threadDigest(id), id);
   }
   return threads;
 };
 
 const discussionDrafts = async (profile: string): Promise<ReadonlyMap<string, string>> => {
-  const discussions = await readJson(join(profile, "draft-discussions.json"));
+  const discussions = await readJson(discussionsPath(profile));
   const sourceThreads = new Map<string, string>();
   if (!discussions) {
     return sourceThreads;
@@ -149,7 +135,7 @@ const currentDrafts = async (
   threads: ThreadDigests,
   offer: Offer,
 ): Promise<ReadonlySet<string>> => {
-  const directory = join(profile, "ashtray-chats");
+  const directory = ashtrayChatsDirectory(profile);
   const names = new Set<string>();
   for await (const filename of filenames(directory, profileFile)) {
     const file = await readJson(join(directory, filename));
@@ -192,7 +178,7 @@ const searchDrafts = async (profile: string, offer: Offer): Promise<void> => {
   if (threads.size === 0 && discussed.size === 0) {
     return;
   }
-  const directory = join(homedir(), ".ashtray");
+  const directory = ashtrayDirectory();
   for await (const filename of filenames(directory, savedFile)) {
     const name = basename(filename, ".json");
     if (current.has(name)) {

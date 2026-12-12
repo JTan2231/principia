@@ -1,8 +1,8 @@
-import { isJsonObject, isMissingFile, serializeJsonWrites } from "./private-json";
+import { isJsonObject, isMissingFile, readPrivateJson, writePrivateJson } from "./private-json";
+import { FileSequence } from "#src/filesystem/sequence";
 import type { NewChatDefaults } from "#src/shared/rpc";
 import { isModelSpeed } from "#src/shared/model-speed";
 import nodePath from "node:path";
-import { readFile } from "node:fs/promises";
 
 const maxModelLength = 256;
 const maxEffortLength = 64;
@@ -35,21 +35,21 @@ const decodeDefaults = (value: unknown): NewChatDefaults => {
 };
 
 interface DefaultsStore {
-  flush: () => Promise<void>;
+  close: () => Promise<void>;
   read: () => Promise<NewChatDefaults>;
   write: (defaults: Readonly<NewChatDefaults>) => Promise<void>;
 }
 
 const newChatDefaults = (dataDirectory: string): DefaultsStore => {
   const path = nodePath.join(dataDirectory, "new-chat-defaults.json");
-  const writes = serializeJsonWrites(path);
+  const writes = new FileSequence();
 
   return {
-    flush: writes.flush,
+    close: writes.close,
     async read(): Promise<NewChatDefaults> {
       await writes.flush();
       try {
-        return decodeDefaults(JSON.parse(await readFile(path, "utf8")));
+        return decodeDefaults(await readPrivateJson(path));
       } catch (error) {
         if (error instanceof SyntaxError || isMissingFile(error)) {
           return {};
@@ -58,7 +58,7 @@ const newChatDefaults = (dataDirectory: string): DefaultsStore => {
       }
     },
     async write({ type, model, effort, permissions, speed }: Readonly<NewChatDefaults>): Promise<void> {
-      return writes.write({ effort, model, permissions, speed, type });
+      return writes.run(path, async () => writePrivateJson(path, { effort, model, permissions, speed, type }));
     },
   };
 };

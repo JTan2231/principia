@@ -1,10 +1,12 @@
-import { open, realpath } from "node:fs/promises";
 import type { PermissionMode } from "#src/shared/rpc";
+import type { RegularFile } from "#src/filesystem/read";
 // oxlint-disable-next-line import/no-nodejs-modules -- Read the local rollout as a line stream in the desktop process.
 import { createInterface } from "node:readline";
 import { isObject } from "./rpc-requests";
 import nodePath from "node:path";
 import { optional } from "./protocol-fields";
+import { realpath } from "node:fs/promises";
+import { withRegularFile } from "#src/filesystem/read";
 
 const maxRolloutBytes = 134_217_728;
 const lastByte = 1;
@@ -49,7 +51,7 @@ const findAccess = async (lines: Lines, turnId: string): Promise<PermissionMode 
   return optional();
 };
 
-type RolloutStream = ReturnType<Awaited<ReturnType<typeof open>>["createReadStream"]>;
+type RolloutStream = ReturnType<RegularFile["createReadStream"]>;
 
 const scanAccess = async (
   // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- The line reader consumes and closes the stream.
@@ -64,19 +66,12 @@ const scanAccess = async (
   }
 };
 
-const readAccess = async (path: string, turnId: string): Promise<PermissionMode | undefined> => {
-  const file = await open(path, "r");
-  try {
-    const info = await file.stat();
-    if (info.isFile() && info.size > 0) {
-      const input = file.createReadStream({ autoClose: false, end: Math.min(info.size, maxRolloutBytes) - lastByte });
-      return await scanAccess(input, turnId);
-    }
-  } finally {
-    await file.close();
-  }
-  return optional();
-};
+const readAccess = async (path: string, turnId: string): Promise<PermissionMode | undefined> =>
+  withRegularFile(path, async (file, info) => {
+    if (info.size === 0) { return optional(); }
+    const input = file.createReadStream({ autoClose: false, end: Math.min(info.size, maxRolloutBytes) - lastByte });
+    return scanAccess(input, turnId);
+  });
 
 const draftInvocationAccess = async (
   codexHome: string, { path, id }: Readonly<{ path: string | null; id: string }>, turnId: string,

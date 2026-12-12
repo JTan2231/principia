@@ -29,6 +29,7 @@ const validateSource = (source: unknown): void => {
 class TeleteEditor {
   private readonly host: EditorHost;
   private readonly runs: TeleteDryRuns;
+  private closing = false;
   private readonly saves = new Set<Promise<unknown>>();
 
   public constructor(host: EditorHost) {
@@ -55,6 +56,7 @@ class TeleteEditor {
     },
     saveTeleteConfig: async ({ projectId, path, source, version }): Reply<"saveTeleteConfig"> => {
       text(path, "configuration path", pathLimit);
+      if (this.closing) { throw new Error("Principia is closing."); }
       text(version, "configuration version", maxIdentifierLength);
       validateSource(source);
       const save = (async (): Reply<"saveTeleteConfig"> =>
@@ -77,6 +79,7 @@ class TeleteEditor {
   };
 
   public async close(): Promise<void> {
+    this.closing = true;
     await Promise.allSettled([this.runs.close(), ...this.saves]);
   }
 }

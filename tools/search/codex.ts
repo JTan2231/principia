@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { createHash } from "node:crypto";
+import { ashtrayChatPath, codexDirectory, discussionsPath } from "../../src/profile/locations";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { itemRecord, list, object, strings } from "./codex-items";
@@ -76,7 +76,16 @@ const openDatabase = (path: string): Database | undefined => {
   }
 };
 
-export const openCodexState = (profile: string): Database | undefined => openDatabase(join(profile, "codex", stateFile));
+const openCodexState = (profile: string): Database | undefined => openDatabase(join(codexDirectory(profile), stateFile));
+
+export function* codexThreadIds(profile: string): Generator<string> {
+  using state = openCodexState(profile);
+  if (state) {
+    for (const { id } of state.query<{ id: string }, []>("SELECT id FROM threads").iterate()) {
+      yield id;
+    }
+  }
+}
 
 const threadColumns = (database: Database, names: readonly string[]): string => {
   const columns = new Set(database.query<{ name: string }, []>("PRAGMA table_info(threads)").all().map(({ name }) => name));
@@ -119,7 +128,7 @@ const readJson = (path: string): unknown => {
 
 const discussions = (profile: string): ReadonlyMap<string, Discussion> => {
   const records = new Map<string, Discussion>();
-  for (const value of list(readJson(join(profile, "draft-discussions.json")))) {
+  for (const value of list(readJson(discussionsPath(profile)))) {
     const { firstClientId, firstTurnId, forked, posted, question, sourceThreadId, threadId } = object(value);
     if (posted === true && typeof threadId === "string" && typeof firstClientId === "string" &&
       typeof question === "string" && typeof sourceThreadId === "string") {
@@ -136,8 +145,7 @@ const discussions = (profile: string): ReadonlyMap<string, Discussion> => {
 };
 
 const savedChat = (profile: string, threadId: string): Fields => {
-  const digest = createHash("sha256").update(threadId).digest("hex");
-  return object(readJson(join(profile, "ashtray-chats", `${digest}.json`)));
+  return object(readJson(ashtrayChatPath(profile, threadId)));
 };
 
 // Title lookup is optional. A missing thread or a busy database must leave the live work visible.
@@ -233,7 +241,7 @@ export const searchCodex = async (profile: string, kinds: ReadonlySet<SearchKind
   if (!kinds.has("chat") && !kinds.has("activity")) {
     return;
   }
-  const codexHome = join(profile, "codex");
+  const codexHome = codexDirectory(profile);
   using state = openCodexState(profile);
   if (!state) {
     const mayHaveRollouts = optional(() => statSync(codexHome))?.isDirectory();

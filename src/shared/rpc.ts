@@ -10,6 +10,7 @@ import type { DraftReviewState } from "./draft-review";
 import type { ProjectInstructions } from "./project-instructions";
 import type { QuotaLimit } from "./quota";
 import type { RPCSchema } from "electrobun/view";
+import type { TurnActivityStatus } from "./active-jobs";
 
 type TurnStatus = "inProgress" | "completed" | "interrupted" | "failed";
 
@@ -115,7 +116,7 @@ type ActivityMessage = MessageContent & {
     commentary?: true;
     label: string;
     runningLabel: string;
-    status: "running" | "completed" | "failed" | "declined" | "interrupted";
+    status: TurnActivityStatus;
   };
 };
 

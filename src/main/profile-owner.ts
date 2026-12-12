@@ -1,7 +1,6 @@
 // oxlint-disable node/no-sync -- Establish the desktop profile identity before starting any child process.
 import { linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { attemptId } from "./saved-records";
-import { isMissingFile } from "./private-json";
+import { isMissingFile } from "#src/filesystem/directories";
 import nodePath from "node:path";
 import { teleteRuntime } from "./telete-runtime";
 
@@ -11,7 +10,7 @@ const profileOwner = (directory: string): string => {
   const path = nodePath.join(directory, "owner-id");
   try {
     const id = readFileSync(path, "utf8");
-    if (!attemptId.test(id)) { throw new Error("Invalid Principia profile identifier."); }
+    if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/u.test(id)) { throw new Error("Invalid Principia profile identifier."); }
     return id;
   } catch (error) {
     if (!isMissingFile(error)) { throw error; }

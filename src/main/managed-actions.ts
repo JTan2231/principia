@@ -70,12 +70,13 @@ const applyJobAction = async (jobs: JobActions, record: Attempt, { action, revis
   if (record.status.phase !== "observing") {
     throw new Error("This CI job is not available for that action.");
   }
+  const current = record.status.job?.id;
   await jobs.observe(record);
   const { job, unavailable } = record.status;
   if (action === "refresh") {
     return;
   }
-  if (!job || unavailable === true || !job.actions.includes(action)) {
+  if (!job || job.id !== current || unavailable === true || !job.actions.includes(action)) {
     throw new Error("Telete no longer offers that action.");
   }
   await runAction(jobs, record, actionArgs(job, action, revision));

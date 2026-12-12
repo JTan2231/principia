@@ -1,7 +1,7 @@
-import { lstat, realpath } from "node:fs/promises";
-import { exists } from "./files";
+import { exists, resolvedParent, sameIdentity } from "#src/filesystem/paths";
 import { homedir } from "node:os";
 import { isDefined } from "#src/shared/optional";
+import { lstat } from "node:fs/promises";
 import nodePath from "node:path";
 
 const homePrefix = "~/";
@@ -22,17 +22,12 @@ const requireNative = (path: string): void => {
   }
 };
 
-// Resolve the nearest existing ancestor before creating an output directory.
-// This also detects destinations inside packages reached through a symlink.
-const resolvedParent = async (path: string): Promise<string> => {
-  let current = nodePath.dirname(path);
-  const tail: string[] = [];
-  // oxlint-disable-next-line eslint/no-await-in-loop -- Walk toward the root until an existing ancestor is found.
-  while (!(await exists(current))) {
-    tail.unshift(nodePath.basename(current));
-    current = nodePath.dirname(current);
-  }
-  return nodePath.join(await realpath(current), ...tail);
+// Save As can reach the open package through another spelling or a symlinked parent.
+const samePackage = async (first: string, second: string): Promise<boolean> => {
+  if (first === second) { return true; }
+  if (!(await exists(second)) || !(await exists(first))) { return false; }
+  const [current, target] = await Promise.all([lstat(first, { bigint: true }), lstat(second, { bigint: true })]);
+  return sameIdentity(current, target);
 };
 
 const checkOutput = async (path: string, workspacePath?: string): Promise<void> => {
@@ -57,4 +52,4 @@ const checkPNGOutput = async (path: string, workspacePath?: string): Promise<voi
   }
 };
 
-export { absolute, checkOutput, checkPNGOutput, requireNative, suffix };
+export { absolute, checkOutput, checkPNGOutput, requireNative, samePackage, suffix };
