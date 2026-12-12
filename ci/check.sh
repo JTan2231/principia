@@ -32,8 +32,8 @@ if [[ -n ${TELETE_CONTEXT:-} && ${1:-} != --prepare-installation ]]; then
     if [[ $base == "$commit" ]]; then
         base=$(git rev-parse --verify --quiet "$commit^" || git hash-object -t tree /dev/null)
     fi
-    if git diff --quiet --no-ext-diff --no-renames "$base" "$commit" -- tools/search/; then
-        printf '%s\n' 'Skip the search checks. No changes under tools/search/.'
+    if git diff --quiet --no-ext-diff --no-renames "$base" "$commit" -- tools/search/ tools/active-jobs/; then
+        printf '%s\n' 'Skip the tool checks. No changes under tools/search/ or tools/active-jobs/.'
     elif [[ $? == 1 ]]; then
         bun run check:search
     else

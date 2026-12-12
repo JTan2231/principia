@@ -50,8 +50,8 @@ from the profile's Codex databases and legacy history from saved `.jsonl` or
 `.jsonl.zst` rollouts. Search applies saved turn reversions.
 Activity search covers records that Codex saved in that history, including
 activity from delegated threads. It includes the parent thread ID when Codex
-recorded the link. Use the desktop's Active jobs monitor for live process
-activity.
+recorded the link. Use [Active jobs](../../active-jobs/docs/active-jobs.md)
+to read live work from Codex or the command line.
 
 Draft search uses the profile's current saved drafts. It also reads earlier
 files from `~/.ashtray` when a saved discussion or a thread ID links them to

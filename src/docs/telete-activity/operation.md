@@ -12,6 +12,9 @@
    managed submission, use [CI status](../managed-ci/operation.md#apply-a-job-action)
    to act on the job.
 
+To read the same work from a chat or the command line, use the
+[Active jobs tool](../../../tools/active-jobs/docs/active-jobs.md).
+
 ## Ownership
 
 Principia gives each desktop profile an identifier. The bundled Telete

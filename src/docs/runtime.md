@@ -44,8 +44,14 @@ credential store.
 
 The profile configuration registers the `principia` MCP server. Codex
 starts the server over standard input and output with the app's bundled Bun
-runtime. See [Search with Codex](../../tools/search/docs/search.md#search-with-codex)
-for the tool's arguments and results.
+runtime. Chats and delegated agents can
+[search saved records](../../tools/search/docs/search.md#search-with-codex)
+and [read active jobs](../../tools/active-jobs/docs/active-jobs.md#ask-codex).
+
+Each desktop instance serves Active jobs on a private Unix socket. It
+publishes the socket address in the profile's `active-jobs` directory.
+The desktop removes its own address and socket on quit. The CLI and MCP
+tool ignore addresses for sockets that have closed.
 
 See [Chats, projects, and permissions](conversations.md) for project folders,
 saved chat state, and the permissions available for a turn.

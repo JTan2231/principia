@@ -69,6 +69,7 @@ class TeleteDashboard {
   private session?: ActivitySession;
   private prepared?: Promise<readonly [Awaited<ReturnType<typeof prepareActivityAnchor>>, string]>;
   private originsRequest = 0;
+  // The first ownership read sets this to an empty string on success.
   private originsError?: string;
   private readonly sampler = new OwnedProcesses();
   private processes: TeleteDashboardSnapshot["processes"] = { agents: [] };
@@ -79,6 +80,10 @@ class TeleteDashboard {
 
   public open(id: string): TeleteDashboardSnapshot {
     this.subscribers.add(id);
+    return this.snapshot();
+  }
+
+  public snapshot(): TeleteDashboardSnapshot {
     return {
       codex: this.options.codex(),
       processes: this.processes,
@@ -218,7 +223,7 @@ class TeleteDashboard {
     if (phase === "complete") {
       if (errors.length > 0 || this.queueErrors.size > 0) {
         phase = "partial";
-      } else if (this.seeds.pending || this.session?.readingSeeds === true) {
+      } else if (!isDefined(this.originsError) || this.seeds.pending || this.session?.readingSeeds === true) {
         phase = "observing";
       }
     }
