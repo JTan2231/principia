@@ -1,10 +1,10 @@
 import React from "react";
 
 const pixelsPerLine = 16;
-const pixelsPerRowStep = 48;
+const pixelsPerStep = 48;
 const wheelPauseMilliseconds = 150;
 
-type MatrixWheelEvent = Readonly<Pick<WheelEvent,
+type DraftWheelEvent = Readonly<Pick<WheelEvent,
   "altKey" | "cancelable" | "composedPath" | "ctrlKey" | "defaultPrevented" | "deltaMode" | "deltaX" | "deltaY" |
   "metaKey" | "preventDefault" | "shiftKey" | "timeStamp">> & {
   readonly currentTarget: Readonly<EventTarget> | null;
@@ -25,7 +25,7 @@ const canScrollVertically = (target: Readonly<EventTarget>, delta: number): bool
   return overflowY === "auto" || overflowY === "scroll";
 };
 
-const canScrollInsideTable = (event: MatrixWheelEvent, delta: number): boolean => {
+const canScrollInside = (event: DraftWheelEvent, delta: number): boolean => {
   for (const element of event.composedPath()) {
     if (element === event.currentTarget) { break; }
     if (canScrollVertically(element, delta)) { return true; }
@@ -38,41 +38,42 @@ const accumulateDelta = (pending: number, delta: number, elapsed: number): numbe
   return pending + delta;
 };
 
-const useDraftMatrixWheel = (rowOffset: number, lastOffset: number, select: (offset: number) => void):
-  React.RefObject<HTMLTableElement | null> => {
-  const tableRef = React.useRef<HTMLTableElement>(null);
-  // Track the requested row between wheel events that arrive before a render.
-  const offset = React.useRef(rowOffset);
-  React.useLayoutEffect(() => { offset.current = rowOffset; }, [rowOffset]);
+const useDraftWheel = <ElementType extends HTMLElement>(position: number, lastOffset: number, select: (offset: number) => void):
+  React.RefObject<ElementType | null> => {
+  const panelRef = React.useRef<ElementType>(null);
+  // Track the requested position between wheel events that arrive before a render.
+  const offset = React.useRef(position);
+  // Leaving an empty layer can change the range without changing the index.
+  React.useLayoutEffect(() => { offset.current = Math.min(position, lastOffset); }, [position, lastOffset]);
 
   React.useLayoutEffect(() => {
-    const table = tableRef.current;
+    const panel = panelRef.current;
     let pendingDelta = 0;
     let lastWheelAt = 0;
-    const moveToRow = (next: number): void => {
+    const moveTo = (next: number): void => {
       pendingDelta = 0;
       offset.current = next;
       select(next);
     };
-    const onWheel = (event: MatrixWheelEvent): void => {
+    const onWheel = (event: DraftWheelEvent): void => {
       const { deltaMode, deltaX, deltaY, timeStamp } = event;
       const next = Math.min(offset.current, lastOffset) + Math.sign(deltaY);
-      if (!table || !event.cancelable || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
-          Math.abs(deltaY) <= Math.abs(deltaX) || next < 0 || next > lastOffset || canScrollInsideTable(event, deltaY)) {
+      if (!panel || !event.cancelable || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+          Math.abs(deltaY) <= Math.abs(deltaX) || next < 0 || next > lastOffset || canScrollInside(event, deltaY)) {
         pendingDelta = 0;
         return;
       }
 
       event.preventDefault();
-      pendingDelta = accumulateDelta(pendingDelta, wheelPixels(deltaY, deltaMode, table.clientHeight), timeStamp - lastWheelAt);
+      pendingDelta = accumulateDelta(pendingDelta, wheelPixels(deltaY, deltaMode, panel.clientHeight), timeStamp - lastWheelAt);
       lastWheelAt = timeStamp;
-      if (Math.abs(pendingDelta) >= pixelsPerRowStep) { moveToRow(next); }
+      if (Math.abs(pendingDelta) >= pixelsPerStep) { moveTo(next); }
     };
 
-    if (lastOffset > 0) { table?.addEventListener("wheel", onWheel, { passive: false }); }
-    return (): void => { table?.removeEventListener("wheel", onWheel); };
+    if (lastOffset > 0) { panel?.addEventListener("wheel", onWheel, { passive: false }); }
+    return (): void => { panel?.removeEventListener("wheel", onWheel); };
   }, [lastOffset, select]);
-  return tableRef;
+  return panelRef;
 };
 
-export { useDraftMatrixWheel };
+export { useDraftWheel };

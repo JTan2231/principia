@@ -5,7 +5,8 @@ import { DraftMatrixAxis } from "./draft-matrix-axis";
 import type { DraftReview } from "./ashtray-review";
 import React from "react";
 import { labels } from "./labels";
-import { useDraftMatrixWheel } from "./use-draft-matrix-wheel";
+import { useConnectionComment } from "./use-connection-comment";
+import { useDraftWheel } from "./use-draft-wheel";
 
 type AshtrayChange = AshtrayDraft["changes"][number];
 
@@ -45,14 +46,8 @@ const DraftMatrix = ({ systems, changes, layer, showReferences, openLink, review
   }, [changes]);
   const rows = useMatrixAxis(rowSystems.length);
   const columns = useMatrixAxis(columnSystems.length);
-  const tableRef = useDraftMatrixWheel(rows.offset, rows.lastOffset, rows.select);
-  const [openConnection, setOpenConnection] = React.useState<number | false>(false);
-  const toggle = React.useCallback((connectionId: number) => {
-    setOpenConnection(previous => {
-      if (previous === connectionId) { return false; }
-      return connectionId;
-    });
-  }, []);
+  const tableRef = useDraftWheel<HTMLTableElement>(rows.offset, rows.lastOffset, rows.select);
+  const { openConnection, toggle } = useConnectionComment();
   const renderCell = React.useCallback((entries?: readonly AshtrayChange[]) => (
     <CellChanges entries={entries} showReferences={showReferences} openLink={openLink}
       review={review} openConnection={openConnection} toggle={toggle} />
