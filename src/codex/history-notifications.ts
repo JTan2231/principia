@@ -48,8 +48,20 @@ class HistoryNotifications {
     if (!HISTORY_NOTIFICATIONS.has(method)) {
       return false;
     }
-    this.updateHistory(method, notificationThread(params));
+    const threadId = notificationThread(params);
+    this.cancelNaming(method, threadId, params.threadName);
+    this.updateHistory(method, threadId);
     return true;
+  }
+
+  private cancelNaming(method: string, threadId: string | undefined, name: unknown): void {
+    if (hasText(threadId) && method !== "thread/unarchived") {
+      if (method === "thread/name/updated" && typeof name === "string") {
+        this.options.cancelNaming(threadId, name);
+      } else {
+        this.options.cancelNaming(threadId);
+      }
+    }
   }
 
   private updateHistory(method: string, threadId: string | undefined): void {

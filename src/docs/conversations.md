@@ -62,6 +62,25 @@ another chat while Codex responds. Select **Stop response** in the chat that
 you want to stop. See [Turn delivery](#turn-delivery) for the effect of Stop
 at each stage.
 
+## Automatic chat names
+
+When Codex accepts the first message in a new **Chat**, Principia makes
+one extra model request for a title. This request uses your ChatGPT plan.
+The response to your message can continue while Principia names the chat.
+
+Principia sends up to 2,000 characters of your first message, including
+pasted text. It sends only the text. The title can contain up to 36
+characters on one line. Principia asks for fewer than five words when
+possible, in the language of your message.
+
+The tab and **Chat history** show the message preview until Codex saves
+the title. If naming fails, Principia keeps the preview. You can still
+search the preview after the title changes.
+
+For an image-only message, Principia uses the first image filename as
+the initial preview. Existing chats, branches, and Ashtray chats keep
+their usual names.
+
 ## Copy a message or a code block
 
 Select **Copy message** on a user message, Codex reply, or Codex update
@@ -223,7 +242,7 @@ To find text in saved messages, drafts, or agent activity, ask Codex to
 [search saved records](../../tools/search/docs/search.md#search-with-codex).
 
 Select **Rename chat** in the header's **Chat actions** menu to change the
-name of the open chat.
+name of the open chat. Your name takes priority over an automatic title.
 
 1. Select **Delete chat** beside a saved chat in **Chat history**. For the open
    chat, you can also select **Delete chat** in **Chat actions**.

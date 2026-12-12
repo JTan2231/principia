@@ -112,8 +112,9 @@ class TurnEvents {
       this.handleDelegatedTurn(threadId, turn, turn.status !== "inProgress");
       return;
     }
-    const settings = submission.pendingSettings;
-    delete submission.pendingSettings;
+    const settings = submission.pendingStart;
+    delete submission.pendingStart;
+    if (typeof settings?.nameInput === "string") { this.options.nameChat(threadId, settings.nameInput); }
     await Promise.all([
       settings?.startingSettings && this.options.rememberStartingSettings(threadId, settings.startingSettings),
       settings?.speed && this.options.rememberSpeed(threadId, settings.speed),

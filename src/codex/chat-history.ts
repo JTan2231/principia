@@ -6,6 +6,7 @@ import { chatThread, listChatThreads } from "./chat-list";
 import { displayTurn, matchesClient, summarize } from "./transcript";
 import { nullable, optional } from "./protocol-fields";
 import type { AshtrayApprovals } from "./ashtray-approvals";
+import type { AutomaticChatNames } from "./automatic-chat-names";
 import type { ChatDeletionScope } from "./chat-deletion";
 import type { CodexProjects } from "./projects";
 import type { CodexTransport } from "./transport";
@@ -26,6 +27,7 @@ interface Options {
   readonly ashtrayApprovals: Readonly<Pick<AshtrayApprovals, "current" | "forget">>;
   readonly conversation: ConversationState;
   readonly transport: CodexTransport;
+  readonly names: Readonly<Pick<AutomaticChatNames, "beforeChange">>;
   readonly settings: Pick<CodexServiceOptions, "ashtray" | "chatPermissions" | "chatSpeeds" | "chatStartingSettings" | "cwd" | "draftDiscussions" | "images" | "managedCi" | "readProjectInstructions">;
   readonly projects: Pick<CodexProjects, "requireFolder">;
   readonly draftSaves: ReadonlyMap<string, Promise<AshtrayChat>>;
@@ -176,7 +178,12 @@ class ChatHistory extends TurnHistory {
 
   public async renameChat({ threadId, name }: Params<"renameChat">): Promise<void> {
     const title = chatTitle(name);
+    await this.options.names.beforeChange(threadId);
     await this.options.transport.request("thread/name/set", { name: title, threadId });
+    this.publishName(threadId, title);
+  }
+
+  public publishName(threadId: string, title: string): void {
     const fresh = this.options.conversation.fresh.get(threadId);
     if (fresh) {
       fresh.chat = { ...fresh.chat, name: title };
@@ -229,6 +236,7 @@ class ChatHistory extends TurnHistory {
   }
 
   public async revertChat({ threadId, beforeTurnId }: Params<"revertChat">): Promise<void> {
+    await this.options.names.beforeChange(threadId);
     await this.checkEditable(threadId, "Ashtray drafting chats do not support removing turns.");
     const { thread } = await this.options.transport.request("thread/read", { threadId });
     if (thread.historyMode !== "paginated") {
@@ -249,6 +257,7 @@ class ChatHistory extends TurnHistory {
   }
 
   public async deleteChat(threadId: string, descendants: readonly string[] = []): Promise<string[]> {
+    await this.options.names.beforeChange(threadId);
     await this.options.transport.request("thread/delete", { threadId });
     const deletedIds = [threadId, ...descendants];
     await Promise.all(deletedIds.map(async (id) => this.clearDeletedChat(id)));

@@ -54,7 +54,7 @@ interface FreshChat {
 interface Submission {
   clientId: string;
   delivery: DeliveryState;
-  pendingSettings?: { readonly speed?: ModelSpeed; readonly startingSettings?: ChatStartingSettings };
+  pendingStart?: { readonly speed?: ModelSpeed; readonly startingSettings?: ChatStartingSettings; readonly nameInput?: string };
   previousTurnId?: string | null;
   transcript: LiveTranscript;
   delegatedTurns: Map<string, string>;

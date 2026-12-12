@@ -26,6 +26,7 @@ class CodexSession extends ServiceComponents {
   }
   private disconnect(error: Readonly<Error>): void {
     this.recovery.cancel();
+    this.names.cancelAll();
     this.conversation.fresh.clear();
     this.history.projectThreads.clear();
     this.ashtrayApprovals.clear();
@@ -103,7 +104,7 @@ class CodexSession extends ServiceComponents {
 
   private async shutdown(): Promise<void> {
     this.recovery.cancel();
-    await this.stopPendingTurns();
+    await Promise.all([this.names.close(), this.stopPendingTurns()]);
     await Promise.all([...this.conversation.drafts.pending.values(), ...this.revisions.pendingSaves()]);
     await this.transport.close();
     await Promise.all([this.options.chatSpeeds?.flush(), this.options.chatPermissions?.flush(), this.options.chatStartingSettings?.flush()]);
