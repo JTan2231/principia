@@ -1,12 +1,14 @@
-import { isMissingFile, serializeWrites, writePrivateFile } from "./private-json";
+import { FileSequence } from "#src/filesystem/sequence";
 import type { ProjectInstructions } from "#src/shared/project-instructions";
-import { createHash } from "node:crypto";
+import { digest } from "#src/profile/locations";
+import { isMissingFile } from "#src/filesystem/directories";
 import nodePath from "node:path";
 import { projectInstructionsMaxBytes } from "#src/shared/project-instructions";
-import { readFile } from "node:fs/promises";
+import { readRegular } from "#src/filesystem/read";
+import { writePrivateFile } from "#src/filesystem/write";
 
 interface ProjectInstructionsStore {
-  readonly flush: () => Promise<void>;
+  readonly close: () => Promise<void>;
   readonly read: (projectId: string) => Promise<ProjectInstructions | null>;
   readonly write: (projectId: string, instructions: ProjectInstructions) => Promise<void>;
 }
@@ -31,18 +33,16 @@ const readInstructions = (contents: string): ProjectInstructions => {
 
 const projectInstructions = (dataDirectory: string): ProjectInstructionsStore => {
   const pathFor = (projectId: string): string => {
-    const key = createHash("sha256").update(projectId).digest("hex");
+    const key = digest(projectId);
     return nodePath.join(dataDirectory, "project-instructions", key, "AGENTS.md");
   };
-  const writes = new Map<string, ReturnType<typeof serializeWrites<string>>>();
+  const writes = new FileSequence();
   return {
-    async flush(): Promise<void> {
-      await Promise.all([...writes.values()].map(async (writer) => writer.flush()));
-    },
+    close: writes.close,
     async read(projectId: string): Promise<ProjectInstructions | null> {
-      await writes.get(projectId)?.flush();
+      await writes.flush(pathFor(projectId));
       try {
-        const contents = new TextDecoder("utf-8", { fatal: true }).decode(await readFile(pathFor(projectId)));
+        const contents = new TextDecoder("utf-8", { fatal: true }).decode(await readRegular(pathFor(projectId)));
         const instructions = readInstructions(contents);
         if (!validMarkdown(instructions.markdown)) {
           throw new Error("The saved project AGENTS.md exceeds 32 KiB.");
@@ -60,14 +60,8 @@ const projectInstructions = (dataDirectory: string): ProjectInstructionsStore =>
       if (!validMarkdown(markdown)) {
         throw new Error("Enter up to 32 KiB of UTF-8 Markdown for AGENTS.md.");
       }
-      let writer = writes.get(projectId);
-      if (!writer) {
-        const path = pathFor(projectId);
-        writer = serializeWrites(async (contents) => writePrivateFile(path, contents));
-        writes.set(projectId, writer);
-      }
-      // Store the mode with the Markdown so a save publishes them together.
-      await writer.write(instructionMode[mode] + markdown);
+      const path = pathFor(projectId);
+      return writes.run(path, async () => writePrivateFile(path, instructionMode[mode] + markdown));
     },
   };
 };

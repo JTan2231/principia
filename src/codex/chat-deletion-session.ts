@@ -29,7 +29,8 @@ const deleteScope = async (
     try {
       // oxlint-disable-next-line eslint/no-await-in-loop -- Codex requires each dependent fork to be removed before its source.
       const deleted = await history.deleteChat(id, scope.subtreeIds.get(id));
-      deletedIds.push(...deleted);
+      deletedIds.push(...deleted.deletedIds);
+      if (typeof deleted.error === "string") { return { deletedIds, error: deleted.error }; }
     } catch (error) {
       return { deletedIds, error: deletionError(error) };
     }

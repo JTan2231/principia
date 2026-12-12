@@ -1,4 +1,4 @@
-import type { ActivityMessage } from "./rpc";
+type TurnActivityStatus = "running" | "completed" | "failed" | "declined" | "interrupted";
 
 interface ActiveTurn {
   readonly threadId: string;
@@ -10,7 +10,7 @@ interface ActiveTurn {
   readonly parentLabel?: string;
   readonly activity?: {
     readonly label: string;
-    readonly status?: ActivityMessage["activity"]["status"];
+    readonly status?: TurnActivityStatus;
     readonly text: string;
   };
   readonly message?: string;
@@ -40,4 +40,4 @@ interface ProcessObservation {
   readonly observedAt?: number;
 }
 
-export type { ActiveTurn, AgentProcess, CodexJobs, ProcessObservation };
+export type { ActiveTurn, AgentProcess, CodexJobs, ProcessObservation, TurnActivityStatus };

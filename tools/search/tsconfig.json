@@ -12,5 +12,5 @@
     "types": ["bun"],
     "lib": ["ESNext"]
   },
-  "include": ["*.ts", "../active-jobs/*.ts"]
+  "include": ["*.ts", "../active-jobs/*.ts", "../../src/profile/*.ts"]
 }

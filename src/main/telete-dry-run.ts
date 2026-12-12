@@ -1,26 +1,26 @@
 import type { TeleteDryRun, TeleteDryRunStage } from "#src/shared/telete-configuration";
 import { commandError, readObject, runCommand, teleteEnvironment } from "./telete-runtime";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { removeTemporaryDirectory, temporaryDirectory } from "#src/filesystem/directories";
 import type { DeepReadonly } from "#src/shared/readonly";
 import { commitPattern } from "./telete-project";
 import { createInterface } from "node:readline";
 import { isJsonObject } from "./private-json";
 import nodePath from "node:path";
 import { spawn } from "node:child_process";
-import { tmpdir } from "node:os";
+import { writePrivateFile } from "#src/filesystem/write";
 
 const withConfig = async <Result>(
   path: string,
   source: string,
   run: (args: readonly string[], directory: string) => Promise<Result>,
 ): Promise<Result> => {
-  const directory = await mkdtemp(nodePath.join(tmpdir(), "principia-telete-"));
+  const directory = await temporaryDirectory("principia-telete-");
   const config = nodePath.join(directory, "config.json");
   try {
-    await writeFile(config, source, { flag: "wx", mode: 0o600 });
+    await writePrivateFile(config, source);
     return await run(["--config", config, "--config-base", nodePath.dirname(path), "--json"], directory);
   } finally {
-    await rm(directory, { force: true, recursive: true });
+    await removeTemporaryDirectory(directory);
   }
 };
 

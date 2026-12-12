@@ -54,8 +54,7 @@ const desktopTelete = ({ dataDirectory, bundledDirectory, codex, project, projec
   });
   const server = serveActiveJobs(dataDirectory, () => activity.snapshot());
   const closeActivity = async (): Promise<void> => {
-    activity.close();
-    const stop = await server;
+    const [stop] = await Promise.all([server, activity.close()]);
     await stop?.();
   };
   return { activity, closeActivity, editor, managedCi, owner, teleteBinary: binary };

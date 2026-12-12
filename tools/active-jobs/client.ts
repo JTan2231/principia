@@ -1,13 +1,12 @@
-import { lstat, readFile, readdir } from "node:fs/promises";
+import { activeJobsDirectory, endpointName, socketPath } from "../../src/profile/locations";
+import { withRegularFile } from "../../src/filesystem/read";
+import { lstat, readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { ActiveJobsSnapshot, TeleteJob } from "../../src/shared/telete-dashboard";
 import { chatTitles } from "../search/codex";
 import { object } from "../search/codex-items";
 
 const timeoutMs = 3000;
-const endpointName = /^[a-f0-9-]{36}\.json$/u;
-const socketPath = /^\/tmp\/principia-jobs-[a-zA-Z0-9_-]+\/jobs\.sock$/u;
-
 const unavailable = () => new Error("Open Principia with the selected profile and try again. No active desktop is available.");
 
 const endpoints = async (directory: string): Promise<string[]> => {
@@ -22,7 +21,8 @@ const endpoints = async (directory: string): Promise<string[]> => {
 
 const readInstance = async (directory: string, name: string, signal: AbortSignal): Promise<ActiveJobsSnapshot | undefined> => {
   try {
-    const { unix } = object(JSON.parse(await readFile(join(directory, name), { encoding: "utf8", signal })));
+    const address = await withRegularFile(join(directory, name), async file => file.readFile({ encoding: "utf8", signal }));
+    const { unix } = object(JSON.parse(address));
     if (typeof unix !== "string" || !socketPath.test(unix)) {
       throw new Error("Invalid active jobs socket address. Restart Principia.");
     }
@@ -73,7 +73,7 @@ const withTitles = (profile: string, snapshot: ActiveJobsSnapshot): ActiveJobsSn
 };
 
 export const activeJobs = async (profile: string): Promise<ActiveJobsSnapshot> => {
-  const directory = join(profile, "active-jobs");
+  const directory = activeJobsDirectory(profile);
   const names = await endpoints(directory);
   const signal = AbortSignal.timeout(timeoutMs);
   const replies = await Promise.all(names.map(name => readInstance(directory, name, signal)));

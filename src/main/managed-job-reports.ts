@@ -1,12 +1,13 @@
 import type { AppRequests, JobReportProgress } from "#src/shared/rpc";
 import type { JobReport, JobReportState, ManagedCiJob, ManagedCiSummary } from "#src/shared/managed-ci";
-import { isJsonObject, isMissingFile, writePrivateJson } from "./private-json";
+import { isJsonObject, isMissingFile } from "./private-json";
+import type { Attempt } from "./managed-attempt";
 import type { CodexService } from "#src/codex/service";
 import type { DeepReadonly } from "#src/shared/readonly";
+import type { ManagedStore } from "./managed-store";
 import { jobReportPosition } from "#src/shared/managed-ci";
 import { message } from "./managed-attempt";
 import { parseJobReport } from "#src/codex/job-report-output";
-import { readFile } from "node:fs/promises";
 
 type StartReport = AppRequests["startJobReport"]["params"];
 type RespondToReport = AppRequests["respondToJobReportApproval"]["params"];
@@ -24,11 +25,13 @@ interface ReportRequest {
 }
 
 interface ReportHost {
+  readonly available: (input: Readonly<StartReport>) => boolean;
   readonly codex: () => ReportCodex;
-  readonly path: (id: string) => string;
+  readonly isActive: (threadId: string) => Promise<boolean>;
+  readonly store: Readonly<Pick<ManagedStore, "locked" | "readReport" | "saveReport">>;
   readonly publish: (state: DeepReadonly<JobReportState>) => void;
   readonly ready: () => Promise<void>;
-  readonly evidenceFor: (input: Readonly<StartReport>) => () => Promise<ReportEvidence>;
+  readonly evidenceFor: (record: DeepReadonly<Attempt>) => Promise<ReportEvidence>;
 }
 
 const savedReport = (value: unknown): JobReport => {
@@ -63,7 +66,7 @@ class ManagedJobReports {
 
   public async load({ threadId, clientId }: DeepReadonly<ManagedCiSummary>): Promise<void> {
     try {
-      const value: unknown = JSON.parse(await readFile(this.host.path(clientId), "utf8"));
+      const value = await this.host.store.readReport(clientId);
       this.states.set(clientId, { clientId, report: savedReport(value), running: false, threadId });
     } catch (error) {
       if (!isMissingFile(error)) {
@@ -82,16 +85,17 @@ class ManagedJobReports {
     if (this.closing || this.active.has(input.clientId)) {
       throw new Error("A report is already in progress or Principia is closing.");
     }
-    this.launch(input, this.host.evidenceFor(input));
+    if (!this.host.available(input)) { throw new Error("This CI job changed or is no longer available."); }
+    this.launch(input);
   }
 
-  private launch(input: Readonly<StartReport>, readEvidence: () => Promise<ReportEvidence>): void {
+  private launch(input: Readonly<StartReport>): void {
     const { clientId } = input;
     const requestId = crypto.randomUUID();
     const controller = new AbortController();
     const previous = this.states.get(clientId)?.report;
     const state = { ...input, report: previous, requestId, running: true };
-    const done = this.generate(state, readEvidence, controller.signal);
+    const done = this.generate(state, controller.signal);
     this.active.set(clientId, { controller, done });
     this.publish(state);
   }
@@ -130,9 +134,34 @@ class ManagedJobReports {
     }
   }
 
+  // Release the attempt while Codex generates the report. Recheck the job before publication.
+  private async withJob<Value>(
+    { clientId, threadId, jobId }: Readonly<StartReport>,
+    signal: Readonly<AbortSignal>,
+    run: (record: DeepReadonly<Attempt>) => Promise<Value>,
+  ): Promise<Value> {
+    return this.host.store.locked(clientId, async (record?: DeepReadonly<Attempt>) => {
+      if (record?.status.threadId !== threadId || record.status.phase !== "observing" ||
+        record.status.job?.id !== jobId || !await this.host.isActive(threadId)) {
+        throw new Error("This CI job changed or is no longer available.");
+      }
+      signal.throwIfAborted();
+      return run(record);
+    });
+  }
+
+  private async saveReport(id: string, report: DeepReadonly<JobReport>): Promise<void> {
+    const previous = await this.host.store.readReport(id).catch((error: unknown) => {
+      if (!isMissingFile(error) && !(error instanceof SyntaxError)) { throw error; }
+    });
+    if (isJsonObject(previous) && typeof previous.observedAt === "number" && previous.observedAt > report.observedAt) {
+      throw new Error("A newer CI report is already available.");
+    }
+    await this.host.store.saveReport(id, report);
+  }
+
   private async investigate(
     state: DeepReadonly<StartReport & { requestId: string }>,
-    readEvidence: () => Promise<ReportEvidence>,
     signal: Readonly<AbortSignal>,
   ): Promise<JobReport> {
     const codex = this.host.codex();
@@ -141,7 +170,7 @@ class ManagedJobReports {
     if (!permissions) {
       throw new Error("The original drafting access mode is unavailable.");
     }
-    const { evidence, job, observedAt } = await readEvidence();
+    const { evidence, job, observedAt } = await this.withJob(state, signal, this.host.evidenceFor);
     signal.throwIfAborted();
     const content = await codex.generateJobReport(state, evidence, permissions, (update: DeepReadonly<JobReportProgress>) => {
       this.progress(state.clientId, state.requestId, update);
@@ -158,15 +187,14 @@ class ManagedJobReports {
 
   private async generate(
     state: DeepReadonly<StartReport & { requestId: string; report?: JobReport }>,
-    readEvidence: () => Promise<ReportEvidence>,
     signal: Readonly<AbortSignal>,
   ): Promise<void> {
     const { clientId, threadId, jobId, requestId } = state;
     const idle = { clientId, jobId, requestId, running: false, threadId };
     try {
-      const report = await this.investigate(state, readEvidence, signal);
+      const report = await this.investigate(state, signal);
+      await this.withJob(state, signal, async () => this.saveReport(clientId, report));
       signal.throwIfAborted();
-      await writePrivateJson(this.host.path(clientId), report);
       this.publish({ ...idle, jobId: report.job.id, report });
     } catch (error) {
       if (!signal.aborted) {

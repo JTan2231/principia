@@ -1,11 +1,9 @@
 import type { AshtrayChange, AshtrayChangeKind, AshtrayDraft } from "#src/shared/ashtray";
+import { namePattern, recordName, threadDigest } from "#src/profile/locations";
 import type { JsonValue } from "./generated/serde_json/JsonValue";
-import { createHash } from "node:crypto";
 
 const FIRST_ENTRY_ID = 1;
 const kinds: AshtrayChangeKind[] = ["addition", "modification", "removal"];
-const RECORD_NAME_PREFIX_LENGTH = 37;
-const THREAD_DIGEST_LENGTH = 16;
 const CELL_PAIR_LENGTH = 2;
 const JSON_INDENT = 2;
 // Ashtray serializes these fields in declaration order. Saved draft retries compare the same bytes.
@@ -22,7 +20,6 @@ const draftFields = [
   "text",
   "references",
 ];
-const namePattern = "^[a-z0-9][a-z0-9_-]{0,63}$";
 const nameSchema = { pattern: namePattern, type: "string" };
 const nameRegex = new RegExp(namePattern, "u");
 const lineControl = /[\p{Cc}\u2028\u2029]/u;
@@ -74,11 +71,6 @@ const parseJson = (text: string, kind: "draft" | "observation"): unknown => {
     throw new AshtrayOutputError(`Codex did not return Ashtray ${kind} JSON.`);
   }
 };
-const threadDigest = (threadId: string): string =>
-  createHash("sha256").update(threadId).digest("hex").slice(0, THREAD_DIGEST_LENGTH);
-
-const recordName = (name: string, key: string): string =>
-  `principia-${name.slice(0, RECORD_NAME_PREFIX_LENGTH)}-${threadDigest(key)}`;
 
 const draftNameUsesThread = (name: string, threadId: string): boolean => name.endsWith(`-${threadDigest(threadId)}`);
 
@@ -130,5 +122,5 @@ const parseDraft = (text: string, threadId: string): AshtrayDraft => {
 
 export {
   AshtrayOutputError, CELL_PAIR_LENGTH, FIRST_ENTRY_ID, JSON_INDENT, ashtrayOutputSchema, draftFields, draftNameUsesThread,
-  isName, isNameList, isObject, lineControl, nameSchema, parseDraft, parseJson, recordName,
+  isName, isNameList, isObject, lineControl, nameSchema, parseDraft, parseJson,
 };

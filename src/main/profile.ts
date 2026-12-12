@@ -1,8 +1,10 @@
-import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
+import { chmod } from "node:fs/promises";
+import { codexDirectory } from "#src/profile/locations";
 import nodePath from "node:path";
+import { privateDirectory } from "#src/filesystem/directories";
+import { writePrivateFile } from "#src/filesystem/write";
 
 const privateDirectoryMode = 0o700;
-const privateFileMode = 0o600;
 
 const tomlString = (value: string): string => JSON.stringify(value).replaceAll("\u007F", String.raw`\u007F`);
 
@@ -41,18 +43,16 @@ cwd = ${tomlString(searchDirectory)}
 
 const prepareProfile = async (dataDirectory: string, searchDirectory: string): Promise<{ codexHome: string; cwd: string }> => {
   const profile = nodePath.resolve(dataDirectory);
-  const codexHome = nodePath.join(profile, "codex");
+  const codexHome = codexDirectory(profile);
   const cwd = nodePath.join(profile, "workspace");
   await Promise.all(
     [codexHome, cwd].map(async (path) => {
-      await mkdir(path, { mode: privateDirectoryMode, recursive: true });
+      await privateDirectory(path);
       await chmod(path, privateDirectoryMode);
     }),
   );
 
-  const temporary = nodePath.join(codexHome, `config.${process.pid}.tmp`);
-  await writeFile(temporary, config(profile, searchDirectory), { mode: privateFileMode });
-  await rename(temporary, nodePath.join(codexHome, "config.toml"));
+  await writePrivateFile(nodePath.join(codexHome, "config.toml"), config(profile, searchDirectory));
   return { codexHome, cwd };
 };
 

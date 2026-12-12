@@ -33,7 +33,7 @@ class AshtrayRevisions extends RevisionRegistry {
 
   public async start(request: RevisionRequest): Promise<void> {
     const source = await this.forks.read(request);
-    const attempt = createAttempt(request.threadId, request.draftName);
+    const attempt = createAttempt(request.threadId, request.draftName, source.expected);
     if (!this.transition(attempt, { type: "start" })) {
       throw new Error("Wait for the current revision to finish.");
     }
@@ -241,13 +241,13 @@ class AshtrayRevisions extends RevisionRegistry {
   private saveOutput(attempt: RevisionAttempt): void {
     const output = finalDraftText(attempt.items.values());
     attempt.items.clear();
-    const { forkId, turnId, threadId, draftName } = attempt;
+    const { expected, forkId, turnId, threadId } = attempt;
     if (!hasText(output) || !hasText(output.trim()) || !hasText(forkId) || !hasText(turnId)) {
       this.transition(attempt, { error: "Codex did not return an Ashtray draft.", type: "generationFailed" });
       return;
     }
     if (this.transition(attempt, { type: "outputReady" })) {
-      attempt.output = { draftName, forkId, output, threadId, turnId };
+      attempt.output = { expected, forkId, output, threadId, turnId };
       attempt.save = this.writeRevision(attempt);
       void this.releaseFork(forkId);
     }

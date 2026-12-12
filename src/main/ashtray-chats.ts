@@ -1,38 +1,56 @@
-import { isMissingFile, writePrivateJson } from "./private-json";
-import { readFile, rm } from "node:fs/promises";
+import { isDeleted, withLiveChat } from "./chat-lifetime";
+import { isMissingFile, readPrivateJson, writePrivateJson } from "./private-json";
 import type { AshtrayChat } from "#src/shared/rpc";
 import type { AshtrayStorage } from "#src/codex/ashtray";
-import type { DeepReadonly } from "#src/shared/readonly";
-import { createHash } from "node:crypto";
-import nodePath from "node:path";
-import { savedChat } from "./saved-records";
+import { FileSequence } from "#src/filesystem/sequence";
+import { ashtrayChatPath } from "#src/profile/locations";
+import { rm } from "node:fs/promises";
+import { savedChat } from "./saved-ashtray-chat";
 
-const ashtrayChats = (dataDirectory: string): AshtrayStorage => {
-  const directory = nodePath.join(dataDirectory, "ashtray-chats");
+const readChat = async (path: string): Promise<AshtrayChat | null> => {
+  try {
+    const value = await readPrivateJson(path);
+    if (!savedChat(value)) {
+      throw new Error("The saved Ashtray chat has an invalid format.");
+    }
+    return value;
+  } catch (error) {
+    if (isMissingFile(error)) {
+      // oxlint-disable-next-line unicorn/no-null -- Ashtray storage returns null for an absent chat.
+      return null;
+    }
+    throw error;
+  }
+};
 
-  const pathFor = (threadId: string): string => nodePath.join(directory, `${createHash("sha256").update(threadId).digest("hex")}.json`);
-
+const ashtrayChats = (profile: string): AshtrayStorage => {
+  const writes = new FileSequence();
   return {
-    async read(threadId: string): Promise<AshtrayChat | null> {
-      try {
-        const value: unknown = JSON.parse(await readFile(pathFor(threadId), "utf8"));
-        if (!savedChat(value)) {
-          throw new Error("The saved Ashtray chat has an invalid format.");
-        }
-        return value;
-      } catch (error) {
-        if (isMissingFile(error)) {
-          // oxlint-disable-next-line unicorn/no-null -- Ashtray storage returns null for an absent chat.
-          return null;
-        }
-        throw error;
-      }
+    close: writes.close,
+    async read(threadId): Promise<AshtrayChat | null> {
+      const path = ashtrayChatPath(profile, threadId);
+      await writes.flush(path);
+      return readChat(path);
     },
-    async remove(threadId: string): Promise<void> {
-      await rm(pathFor(threadId), { force: true });
+    async remove(threadId): Promise<void> {
+      const path = ashtrayChatPath(profile, threadId);
+      await writes.run(path, async () => rm(path, { force: true }));
     },
-    async write(threadId: string, value: DeepReadonly<AshtrayChat>): Promise<void> {
-      return writePrivateJson(pathFor(threadId), value);
+    async replace(threadId, expected, value): Promise<boolean> {
+      const path = ashtrayChatPath(profile, threadId);
+      return writes.run(path, async () => {
+        try {
+          return await withLiveChat(profile, threadId, async () => {
+            // Compare the draft, approval and implementation attempts in the same snapshot.
+            if (JSON.stringify(await readChat(path)) !== JSON.stringify(expected)) { return false; }
+            await writePrivateJson(path, value);
+            return true;
+          });
+        } catch (error) {
+          if (await isDeleted(profile, threadId)) { return false; }
+          throw error;
+        }
+      });
     },
   };
 };

@@ -31,6 +31,7 @@ interface Request {
 
 type ApprovedDraft = DeepReadonly<AshtrayChat & { clientId: string; draft: NonNullable<AshtrayChat["draft"]> }>;
 interface MessageSettings {
+  readonly previousDraft?: DeepReadonly<AshtrayChat>;
   readonly type: ChatType;
   readonly model?: string;
   readonly speed?: ModelSpeed;
@@ -81,6 +82,7 @@ class TurnRequests {
     return {
       discussionContinuation: await this.discussionContinuation(saved.cwd, discussion),
       model: optional(input.model ?? saved.model),
+      previousDraft: optional(previous),
       projectId: optional(saved.projectId),
       speed: await this.savedSpeed(input, threadId, saved.model),
       type: savedType,
@@ -154,7 +156,7 @@ class TurnRequests {
       discussionContinuation,
       imageInputs,
       input: { ...input, permissions, projectId, speed },
-      ...(ashtray && { ashtray: { draft: nullable(), ...(observation && { type }) } }),
+      ...(ashtray && { ashtray: settings.previousDraft ?? { draft: nullable(), ...(observation && { type }) } }),
     };
   }
 

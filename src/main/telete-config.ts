@@ -1,11 +1,13 @@
 import { commandError, readObject, runCommand } from "./telete-runtime";
-import { isJsonObject, writePrivateJson } from "./private-json";
 import type { ManagedCiScope } from "#src/shared/managed-ci";
 import type { ProjectScope } from "./telete-project";
 import { commonDirectory } from "./telete-project";
 import { isDefined } from "#src/shared/optional";
+import { isJsonObject } from "./private-json";
 import nodePath from "node:path";
-import { readFile } from "node:fs/promises";
+import { readProjectText } from "./telete-discovery";
+import { readRegular } from "#src/filesystem/read";
+import { realpath } from "node:fs/promises";
 
 const maxSkipReasonLength = 2048;
 const prepareTimeout = 60_000;
@@ -37,13 +39,27 @@ const normalizeConfig = async (
   return { ...config, repo, state: nodePath.resolve(nodePath.dirname(path), config.state) };
 };
 
-const readConfig = async (path: string, common: string): Promise<Record<string, unknown>> =>
-  normalizeConfig(readObject(await readFile(path, "utf8")), path, common);
+const readConfig = async (repository: string, path: string, common: string): Promise<Record<string, unknown>> =>
+  normalizeConfig(readObject(await readProjectText(repository, path)), path, common);
 
-const writeObserverConfig = async (original: string, target: string, primary: string): Promise<void> => {
-  const raw = readObject(await readFile(original, "utf8"));
-  raw.repo = primary;
-  await writePrivateJson(target, raw);
+// The approved preparation hook can select a file outside the worktree.
+const readPreparedConfig = async (path: string, common: string): Promise<Record<string, unknown>> => {
+  const contents = await readRegular(await realpath(path));
+  return normalizeConfig(readObject(contents.toString("utf8")), path, common);
+};
+
+const observerConfig = async (
+  path: string, config: Readonly<Record<string, unknown>>,
+  { common, primary, observer }: Readonly<{ common: string; primary: string; observer: boolean }>,
+): Promise<Record<string, unknown> | undefined> => {
+  try {
+    await normalizeConfig(config, path, common);
+    // oxlint-disable-next-line no-undefined -- A valid submission configuration needs no replacement.
+    return undefined;
+  } catch (error) {
+    if (!observer || await commonDirectory(primary) !== common) { throw error; }
+    return { ...config, repo: primary };
+  }
 };
 
 const preparationEnv = (value: unknown): Record<string, string> | undefined => {
@@ -85,14 +101,14 @@ const preparedReply = async (
     return { config: await normalizeConfig(reply.config, scope.config, common), env };
   }
   if (typeof reply.config === "string" && reply.config) {
-    return { config: await readConfig(nodePath.resolve(scope.repository, reply.config), common), env };
+    return { config: await readPreparedConfig(nodePath.resolve(scope.repository, reply.config), common), env };
   }
   throw new Error("Return a Telete config or a skip reason from the CI preparation command.");
 };
 
 const resolvePreparation = async (scope: Readonly<ProjectScope>, revision: Revision): Promise<PreparedConfig | { skip: string }> => {
   if (!isDefined(scope.prepare) || !scope.prepare) {
-    return { config: await readConfig(scope.config, revision.common) };
+    return { config: await readConfig(scope.repository, scope.config, revision.common) };
   }
   const result = await runCommand(scope.prepare, [scope.id, revision.commit, revision.worktree, scope.config, revision.base], {
     cwd: scope.repository,
@@ -112,4 +128,4 @@ const prepareConfig = async (scope: Readonly<ProjectScope>, revision: Revision):
   return prepared;
 };
 
-export { normalizeConfig, prepareConfig, readConfig, writeObserverConfig };
+export { normalizeConfig, observerConfig, prepareConfig, readConfig };

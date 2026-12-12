@@ -93,6 +93,7 @@ class ServiceComponents {
       ashtray: this.options.ashtray,
       chatSpeeds: this.options.chatSpeeds,
       checkCwd: async (source): Promise<string> => this.checkRevisionCwd(source),
+      discardChat: async (id) => this.history.discardChat(id),
       findTurn: async (threadId, clientId): Promise<Turn | undefined> =>
         this.history.findClientTurn(threadId, clientId),
       images: this.options.images,

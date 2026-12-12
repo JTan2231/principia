@@ -12,7 +12,8 @@ const LAST_ITEM = -1;
 type AgentMessage = Extract<ThreadItem, { type: "agentMessage" }>;
 interface AshtrayStorage {
   readonly read: (threadId: string) => Promise<AshtrayChat | null>;
-  readonly write: (threadId: string, value: DeepReadonly<AshtrayChat>) => Promise<void>;
+  readonly replace: (threadId: string, expected: DeepReadonly<AshtrayChat | null>, value: DeepReadonly<AshtrayChat>) => Promise<boolean>;
+  readonly close: () => Promise<void>;
   readonly remove?: (threadId: string) => Promise<void>;
   readonly saveDraft?: (threadId: string, text: string) => Promise<AshtrayDraft>;
 }
@@ -128,17 +129,17 @@ const saveError = (error: unknown): string => {
   }
   return "Codex could not complete the operation.";
 };
-const persistFailure = async (
+const publishResult = async (
   storage: AshtrayStorage,
   threadId: string,
-  failed: DeepReadonly<AshtrayChat>,
-): Promise<void> => {
-  try {
-    await storage.write(threadId, failed);
-  } catch {
-    // Return the failure to the caller even if storage is unavailable.
+  { expected, result }: DeepReadonly<{ expected: AshtrayChat; result: AshtrayChat }>,
+): Promise<AshtrayChat> => {
+  if (await storage.replace(threadId, expected, result)) {
+    return result;
   }
+  return await storage.read(threadId) ?? { draft: nullable(), error: "Could not find the Ashtray source chat." };
 };
+
 const saveDraft = async (storage: AshtrayStorage, threadId: string, output: string): Promise<AshtrayDraft> => {
   if (storage.saveDraft) {
     return storage.saveDraft(threadId, output);
@@ -159,7 +160,6 @@ const storeOutput = async (
   } else {
     completed.draft = await saveDraft(storage, threadId, output);
   }
-  await storage.write(threadId, completed);
   return completed;
 };
 const completeAshtrayDraft = async (
@@ -187,15 +187,16 @@ const completeAshtrayDraft = async (
     ) {
       return current ?? { ...result, error: "Could not find the Ashtray source chat." };
     }
-    return await storeOutput(storage, threadId, { output, result, turnId });
+    const completed = await storeOutput(storage, threadId, { output, result, turnId });
+    return await publishResult(storage, threadId, { expected: attempt, result: completed });
   } catch (error) {
     const failed = {
       ...result,
       canRetrySave: !(error instanceof AshtrayOutputError),
       error: saveError(error),
     };
-    await persistFailure(storage, threadId, failed);
-    return failed;
+    // A concurrent save can finish while the CLI reports an error.
+    return publishResult(storage, threadId, { expected: attempt, result: failed }).catch(() => failed);
   }
 };
 

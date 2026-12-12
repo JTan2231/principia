@@ -1,16 +1,14 @@
 import type { Frame, Workspace } from "#framebook/core/model";
 import type { SaveOptions, SaveResult } from "./native";
-import { absolute, checkOutput, checkPNGOutput, requireNative, suffix } from "./paths";
-import { mkdir, rename, rm, writeFile } from "node:fs/promises";
-import { readImageFrame, verifyAssets } from "./assets";
+import { absolute, checkOutput, requireNative, samePackage, suffix } from "./paths";
 import { readNative, writeNative } from "./native";
+import { mkdir } from "node:fs/promises";
 import nodePath from "node:path";
 import { randomUUID } from "node:crypto";
+import { readImageFrame } from "./assets";
 import { readLegacy } from "./legacy";
-import { renderPNG } from "./png";
 import { withWorkspaceLock } from "./lock";
 
-const firstPosition = 1;
 const singleCapture = 1;
 
 const importFrame = async (input: string): Promise<Frame> => {
@@ -56,16 +54,26 @@ const openWorkspace = async (path: string): Promise<Workspace> => {
   return workspace;
 };
 
+interface WorkspaceSave extends SaveOptions {
+  readonly opened?: { readonly path: string; readonly revision: string };
+}
+
 const saveWorkspaceWithRevision = async (
   input: string,
   workspace: readonly Frame[],
-  options: Readonly<SaveOptions> = {},
+  options: Readonly<WorkspaceSave> = {},
 ): Promise<SaveResult> => {
   const path = absolute(input);
   requireNative(path);
   await checkOutput(path);
   await mkdir(nodePath.dirname(path), { recursive: true });
-  return withWorkspaceLock(path, async () => writeNative(path, workspace, options));
+  return withWorkspaceLock(path, async () => {
+    const { opened } = options;
+    if (opened && await samePackage(opened.path, path)) {
+      return writeNative(path, workspace, { expectedRevision: opened.revision });
+    }
+    return writeNative(path, workspace, options);
+  });
 };
 
 const saveWorkspace = async (
@@ -93,42 +101,5 @@ const editWorkspace = async <Value>(
   });
 };
 
-const writePNG = async (path: string, frame: Frame): Promise<void> => {
-  await mkdir(nodePath.dirname(path), { recursive: true });
-  const stage = nodePath.join(nodePath.dirname(path), `.framebook-export-${randomUUID()}`);
-  try {
-    await writeFile(stage, await renderPNG(frame), { flag: "wx" });
-    await rename(stage, path);
-  } finally {
-    await rm(stage, { force: true });
-  }
-};
-
-const exportFrame = async (frame: Frame, output: string, workspacePath?: string): Promise<string> => {
-  const path = absolute(output);
-  await checkPNGOutput(path, workspacePath);
-  await verifyAssets(frame);
-  await writePNG(path, frame);
-  return path;
-};
-
-const exportPrompt = (frames: readonly Frame[], paths: readonly string[]): string => {
-  if (frames.length !== paths.length) { throw new Error("Each exported frame needs a path."); }
-  const sections = [
-    `Here are ${frames.length} keyframes of a sequence the user is intended to experience:`,
-  ];
-  for (const [index, frame] of frames.entries()) {
-    const comments = frame.comments.split(/\r\n|\r|\n/u).map(line => line.trim()).filter(Boolean);
-    const lines = [
-      `${index + firstPosition}. ${absolute(paths[index])}`,
-      ...comments.map((comment, position) => `   ${position + firstPosition}. ${comment}`),
-    ];
-    sections.push(lines.join("\n"));
-  }
-  return sections.join("\n\n");
-};
-
-export {
-  editWorkspace, exportFrame, exportPrompt, importFrame, openWorkspace, openWorkspaceWithRevision,
-  saveWorkspace, saveWorkspaceWithRevision,
-};
+export { editWorkspace, importFrame, openWorkspace, openWorkspaceWithRevision, saveWorkspace, saveWorkspaceWithRevision };
+export { exportFrame, exportPrompt, workspaceExports } from "./exports";

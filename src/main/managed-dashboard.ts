@@ -78,7 +78,7 @@ const projectSeeds = async (path: string): Promise<ActivitySeeds> => {
         common,
         path: config,
         read: async () => {
-          await readConfig(config, common);
+          await readConfig(repository, config, common);
           return { candidates: [{ common, config, repository }], errors: [] };
         },
       }))));

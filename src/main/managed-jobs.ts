@@ -3,16 +3,16 @@ import { cleanHead, cleanupWorktree } from "./managed-worktree";
 import { commonDirectory, git, selectedScope } from "./telete-project";
 import { jobByReference, jobStatus, queueCommand, snapshot, succeeded } from "./telete-status";
 import { message, updateStatus } from "./managed-attempt";
-import { prepareConfig, readConfig, writeObserverConfig } from "./telete-config";
 import type { Attempt } from "./managed-attempt";
 import type { DeepReadonly } from "#src/shared/readonly";
+import type { ManagedStore } from "./managed-store";
 import type { TeleteQueue } from "./telete-status";
 import type { TeleteReportEvidence } from "./telete-report";
 import { isDefined } from "#src/shared/optional";
 import { linkedRetry } from "./telete-retry";
+import { prepareConfig } from "./telete-config";
 import { reportEvidence } from "./telete-report";
 import { runCommand } from "./telete-runtime";
-import { writePrivateJson } from "./private-json";
 
 const beginPreparation = (record: Attempt): void => {
   updateStatus(record, { actions: [], phase: "preparing" });
@@ -75,10 +75,9 @@ const finishCleanup = async (record: Attempt, job: DeepReadonly<ManagedCiJob>): 
 
 interface JobHost {
   readonly owner: string;
-  readonly configPath: (id: string) => string;
-  readonly observerPath: (id: string) => string;
+  readonly store: Readonly<Pick<ManagedStore, "saveConfig" | "queueConfig">>;
   readonly save: (record: Attempt) => Promise<void>;
-  readonly isActive: (threadId: string) => boolean;
+  readonly isActive: (threadId: string) => Promise<boolean>;
   readonly binary: () => Promise<string>;
 }
 
@@ -89,24 +88,9 @@ class ManagedJobs {
     this.host = host;
   }
 
-  public async queueConfig(record: DeepReadonly<Attempt>, observer: boolean): Promise<string> {
-    const original = this.host.configPath(record.status.clientId);
-    try {
-      await readConfig(original, record.common);
-      return original;
-    } catch (error) {
-      if (!observer || (await commonDirectory(record.primary)) !== record.common) {
-        throw error;
-      }
-      const config = this.host.observerPath(record.status.clientId);
-      await writeObserverConfig(original, config, record.primary);
-      return config;
-    }
-  }
-
   public async queue(record: DeepReadonly<Attempt>, observer = false): Promise<TeleteQueue> {
     const binary = await this.host.binary();
-    const config = await this.queueConfig(record, observer);
+    const config = await this.host.store.queueConfig(record, observer);
     return { binary, config, env: { ...record.env, PRINCIPIA_OWNER_PROFILE: this.host.owner, PRINCIPIA_OWNER_THREAD: record.status.threadId } };
   }
 
@@ -126,7 +110,7 @@ class ManagedJobs {
     if ("skip" in prepared) {
       updateStatus(record, { error: prepared.skip, phase: "skipped" });
     } else {
-      await writePrivateJson(this.host.configPath(record.status.clientId), prepared.config);
+      await this.host.store.saveConfig(record.status.clientId, prepared.config);
       Object.assign(record, { env: prepared.env, preparationFailed: false, prepared: true });
       updateStatus(record, { phase: "readyToSubmit" });
     }
@@ -157,13 +141,13 @@ class ManagedJobs {
       await this.host.save(record);
       return;
     }
-    if (record.status.phase === "readyToSubmit" && this.host.isActive(record.status.threadId)) {
+    if (record.status.phase === "readyToSubmit" && await this.host.isActive(record.status.threadId)) {
       await this.submitOrReconcile(record, "submit");
     }
   }
 
-  private requireActive(threadId: string): void {
-    if (!this.host.isActive(threadId)) {
+  private async requireActive(threadId: string): Promise<void> {
+    if (!await this.host.isActive(threadId)) {
       throw new Error("The CI attempt is no longer active.");
     }
   }
@@ -182,9 +166,9 @@ class ManagedJobs {
       throw new Error("The implementation worktree no longer matches the recorded submission.");
     }
     const queue = await this.queue(record);
-    this.requireActive(threadId);
+    await this.requireActive(threadId);
     await this.persistAwaitingReceipt(record);
-    this.requireActive(threadId);
+    await this.requireActive(threadId);
     const { value, error } = await queueCommand(
       queue,
       ["submit", commit, "--source-worktree", worktree, "--client-reference", clientId],

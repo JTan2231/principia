@@ -1,12 +1,11 @@
 import { commandError, runCommand } from "./telete-runtime";
 import { commitPattern, commonDirectory, git, gitValue, selectedScope } from "./telete-project";
-import { isMissingFile, writePrivateJson } from "./private-json";
 import type { Attempt } from "./managed-attempt";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { ManagedCiScope } from "#src/shared/managed-ci";
 import type { ProjectScope } from "./telete-project";
-import type { TeleteQueue } from "./telete-status";
 import { isDefined } from "#src/shared/optional";
+import { isMissingFile } from "#src/filesystem/directories";
 import nodePath from "node:path";
 import { queueCommand } from "./telete-status";
 import { readConfig } from "./telete-config";
@@ -113,7 +112,7 @@ const createAttempt = async ({
 }: Implementation): Promise<{ record: Attempt; config: Record<string, unknown> }> => {
   const scope = await selectedScope(cwd, selected);
   const common = await commonDirectory(scope.repository);
-  const config = await readConfig(scope.config, common);
+  const config = await readConfig(scope.repository, scope.config, common);
   const primary = await primaryWorktree(scope.repository);
   const worktree = nodePath.join(scope.worktreeParent, `principia-${clientId}`);
   return {
@@ -154,13 +153,13 @@ const preflight = async (scope: Readonly<ProjectScope>): Promise<void> => {
 
 const createWorktree = async (
   record: DeepReadonly<Attempt>,
-  queue: Readonly<TeleteQueue>,
-  config: Readonly<Record<string, unknown>>,
+  binary: string,
+  saveConfig: () => Promise<string>,
 ): Promise<string> => {
   await preflight(record.scope);
-  await writePrivateJson(queue.config, config);
+  const config = await saveConfig();
   const { worktree } = record.status;
-  const { value } = await queueCommand(queue, ["worktree", worktree], true);
+  const { value } = await queueCommand({ binary, config }, ["worktree", worktree], true);
   if (typeof value.commit !== "string" || !commitPattern.test(value.commit) || (await commonDirectory(worktree)) !== record.common) {
     throw new Error("Telete could not create the implementation checkout.");
   }

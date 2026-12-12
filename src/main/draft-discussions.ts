@@ -1,8 +1,10 @@
 import type { DiscussionRecord, DraftDiscussionStorage } from "#src/codex/draft-discussion";
-import { isJsonObject, isMissingFile, writePrivateJson } from "./private-json";
+import { isJsonObject, isMissingFile, readPrivateJson, writePrivateJson } from "./private-json";
+import { FileSequence } from "#src/filesystem/sequence";
+import { discussionsPath } from "#src/profile/locations";
 import { isDefined } from "#src/shared/optional";
-import nodePath from "node:path";
-import { readFile } from "node:fs/promises";
+import { isDeleted } from "./chat-lifetime";
+import { withLock } from "#src/filesystem/lock";
 
 const validRecord = (value: unknown): value is DiscussionRecord =>
   isJsonObject(value) &&
@@ -12,7 +14,7 @@ const validRecord = (value: unknown): value is DiscussionRecord =>
   typeof value.firstClientId === "string" &&
   typeof value.question === "string" &&
   typeof value.posted === "boolean" &&
-    (!isDefined(value.type) || value.type === "ashtray-observation") &&
+  (!isDefined(value.type) || value.type === "ashtray-observation") &&
   (!isDefined(value.forked) || typeof value.forked === "boolean") &&
   (!isDefined(value.firstTurnId) || typeof value.firstTurnId === "string") &&
   typeof value.createdAt === "number" &&
@@ -22,7 +24,7 @@ const validRecord = (value: unknown): value is DiscussionRecord =>
 
 const readRecords = async (path: string): Promise<readonly DiscussionRecord[]> => {
   try {
-    const value: unknown = JSON.parse(await readFile(path, "utf8"));
+    const value = await readPrivateJson(path);
     if (!Array.isArray(value) || !value.every((entry: unknown) => validRecord(entry))) {
       throw new Error("The saved Ashtray discussions have an invalid format.");
     }
@@ -32,14 +34,6 @@ const readRecords = async (path: string): Promise<readonly DiscussionRecord[]> =
       return [];
     }
     throw error;
-  }
-};
-
-const settleWrite = async (write: Readonly<PromiseLike<void>>): Promise<void> => {
-  try {
-    await write;
-  } catch {
-    // The caller receives the failure. The next write can continue.
   }
 };
 
@@ -68,41 +62,29 @@ const postedRecords = (
   });
 };
 
-const loadRecords = async (path: string, onFailure: () => void): Promise<readonly DiscussionRecord[]> => {
-  try {
-    return await readRecords(path);
-  } catch (error) {
-    onFailure();
-    throw error;
-  }
-};
-
-const draftDiscussions = (dataDirectory: string): DraftDiscussionStorage => {
-  const path = nodePath.join(dataDirectory, "draft-discussions.json");
-  const cache: { records?: Promise<readonly DiscussionRecord[]> } = {};
-  let pending = Promise.resolve();
+const draftDiscussions = (profile: string): DraftDiscussionStorage => {
+  const path = discussionsPath(profile);
+  const writes = new FileSequence();
   const records = async (): Promise<readonly DiscussionRecord[]> => {
-    cache.records ??= loadRecords(path, () => { delete cache.records; });
-    return cache.records;
+    await writes.flush(path);
+    return readRecords(path);
   };
-  const writeAfter = async (
-    previousWrite: Readonly<PromiseLike<void>>,
+  const change = async (
     update: (previous: readonly DiscussionRecord[]) => readonly DiscussionRecord[],
-  ): Promise<void> => {
-    await previousWrite;
-    const previous = await records();
+    added?: DiscussionRecord,
+  ): Promise<void> => writes.run(path, async () => withLock(path, async () => {
+    if (added && (await isDeleted(profile, added.threadId) || await isDeleted(profile, added.sourceThreadId))) {
+      throw new Error("The discussion or its source chat was deleted.");
+    }
+    const previous = await readRecords(path);
     const updated = update(previous);
     if (updated !== previous) {
       await writePrivateJson(path, updated);
-      cache.records = Promise.resolve(updated);
     }
-  };
-  const change = async (update: (previous: readonly DiscussionRecord[]) => readonly DiscussionRecord[]): Promise<void> => {
-    const write = writeAfter(pending, update);
-    pending = settleWrite(write);
-    return write;
-  };
+  }));
+
   return {
+    close: writes.close,
     async list(sourceThreadId): Promise<readonly DiscussionRecord[]> {
       const saved = await records();
       return saved.filter((record) => record.sourceThreadId === sourceThreadId);
@@ -118,7 +100,7 @@ const draftDiscussions = (dataDirectory: string): DraftDiscussionStorage => {
       await change((previous) => withoutRecord(previous, threadId));
     },
     async write(record): Promise<void> {
-      await change((previous) => [...withoutRecord(previous, record.threadId), record]);
+      await change((previous) => [...withoutRecord(previous, record.threadId), record], record);
     },
   };
 };

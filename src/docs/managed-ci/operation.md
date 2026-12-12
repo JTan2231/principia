@@ -109,8 +109,17 @@ Principia stores approved configurations, job links, and observed results
 in its private profile. Telete stores the live queue and job evidence in the
 state directory that the workflow selects.
 
-When you delete a chat, Principia removes its managed CI records. Telete
-can continue jobs after you delete their chat.
+Principia locks each attempt across desktop instances. It reads the
+saved phase before it recovers the attempt or starts an action. The
+initial lock covers worktree creation through the Codex turn start.
+Principia releases the lock while Codex writes a job report. It checks
+the attempt and job again before it saves the report.
+
+When you delete a chat, Principia keeps the deletion marker and job
+ownership receipts for Active jobs. It removes the attempt, its private
+configurations and its report. If cleanup stops, Principia resumes it
+when it next opens the profile. Telete can continue jobs after you delete
+their chat.
 
 Principia verifies the packaged Telete executable and copies it to a
 versioned path in its profile. Detached Telete workers can continue queued

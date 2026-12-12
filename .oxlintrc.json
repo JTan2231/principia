@@ -107,7 +107,7 @@
     },
     {
       // Promise-returning application and packaging functions must use async.
-      "files": ["apps/framebook/frontend/**", "apps/framebook/io/**", "src/main/**", "src/codex/*.ts", "src/view/**", "scripts/*.ts"],
+      "files": ["apps/framebook/frontend/**", "apps/framebook/io/**", "src/filesystem/**", "src/profile/**", "src/main/**", "src/codex/*.ts", "src/view/**", "scripts/*.ts"],
       "rules": {
         "oxc/no-async-await": "off",
         // The TypeScript require-await rule recognizes returned promises in forwarding methods.
@@ -144,13 +144,13 @@
         "apps/framebook/frontend/App.tsx",
         "src/codex/chat-history.ts", "src/codex/generated/v2/ThreadItem.ts", "src/codex/rpc-methods.ts",
         "src/codex/service-components.ts", "src/codex/service-session.ts", "src/codex/turn-events.ts", "src/codex/turn-submission.ts",
-        "src/shared/rpc.ts", "src/main/index.ts", "src/main/managed-ci.ts", "src/main/managed-jobs.ts", "src/main/managed-worktree.ts"
+        "src/shared/rpc.ts", "src/main/index.ts", "src/main/chat-images.ts", "src/main/managed-ci.ts", "src/main/managed-jobs.ts", "src/main/managed-worktree.ts"
       ],
       "rules": { "import/max-dependencies": ["error", { "ignoreTypeImports": true }] }
     },
     {
       // The host and packaging scripts use Bun's Node-compatible system APIs.
-      "files": ["apps/framebook/io/**", "src/main/**", "src/codex/*.ts", "scripts/*.ts"],
+      "files": ["apps/framebook/io/**", "src/filesystem/**", "src/profile/**", "src/main/**", "src/codex/*.ts", "scripts/*.ts"],
       "rules": {
         "import/no-nodejs-modules": ["error", { "allow": ["node:child_process", "node:crypto", "node:fs", "node:fs/promises", "node:os", "node:path"] }]
       }

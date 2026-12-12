@@ -2,32 +2,36 @@ import { AshtrayOutputError, saveDraft } from "./ashtray";
 import type { AshtrayChat } from "#src/shared/rpc";
 import type { AshtrayDraft } from "#src/shared/ashtray";
 import type { AshtrayStorage } from "./ashtray";
+import type { DeepReadonly } from "#src/shared/readonly";
 import { nullable } from "./protocol-fields";
 
 interface RevisionOutput {
+  readonly expected: DeepReadonly<AshtrayChat>;
   readonly threadId: string;
-  readonly draftName: string;
   readonly forkId: string;
   readonly turnId: string;
   readonly output: string;
 }
+const conflict = "The source draft changed. Review the current draft before revising.";
+
 const persistRevision = async (
   storage: AshtrayStorage | undefined,
   attempt: RevisionOutput,
 ): Promise<{ draft: AshtrayDraft; updated: AshtrayChat }> => {
-  const { threadId, draftName, forkId, output, turnId } = attempt;
+  const { expected, threadId, forkId, output, turnId } = attempt;
 
   if (!storage) {
     throw new AshtrayOutputError("No revised Ashtray draft is available to save.");
   }
-  const current = await storage.read(threadId);
-  if (!current || current.draft?.name !== draftName) {
-    throw new AshtrayOutputError("The source draft changed. Review the current draft before revising.");
+  if (JSON.stringify(await storage.read(threadId)) !== JSON.stringify(expected)) {
+    throw new AshtrayOutputError(conflict);
   }
   // The fork ID gives the revision a distinct save path and keeps retries idempotent.
   const draft = await saveDraft(storage, forkId, output);
-  const updated = { ...current, approvedDraftName: nullable(), draft, draftSource: { threadId: forkId, turnId } };
-  await storage.write(threadId, updated);
+  const updated = { ...expected, approvedDraftName: nullable(), draft, draftSource: { threadId: forkId, turnId } };
+  if (!await storage.replace(threadId, expected, updated)) {
+    throw new AshtrayOutputError(conflict);
+  }
   return { draft, updated };
 };
 export { type RevisionOutput, persistRevision };

@@ -5,7 +5,7 @@ import type { DeepReadonly } from "#src/shared/readonly";
 import type { RpcHost } from "./rpc-host";
 import { ashtrayChats } from "./ashtray-chats";
 import { draftDiscussions } from "./draft-discussions";
-import { isMissingFile } from "./private-json";
+import { isMissingFile } from "#src/filesystem/directories";
 import { prepareProfile } from "./profile";
 import { verifyCodexPackage } from "./pin";
 
@@ -66,5 +66,6 @@ const connectService = async (startup: Startup): Promise<CodexService | undefine
   return undefined;
 };
 
+export { codexDirectory } from "#src/profile/locations";
 export { ChatImages } from "./chat-images";
 export { connectService, startupError };

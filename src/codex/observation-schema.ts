@@ -1,8 +1,9 @@
 import type { AshtrayObservation, AshtrayObservationConnection } from "#src/shared/ashtray";
 import {
-  AshtrayOutputError, CELL_PAIR_LENGTH, FIRST_ENTRY_ID, isName, isNameList, isObject, lineControl, nameSchema, parseJson, recordName,
+  AshtrayOutputError, CELL_PAIR_LENGTH, FIRST_ENTRY_ID, isName, isNameList, isObject, lineControl, nameSchema, parseJson,
 } from "./ashtray-schema";
 import type { JsonValue } from "./generated/serde_json/JsonValue";
+import { recordName } from "#src/profile/locations";
 
 const ashtrayObservationOutputSchema = {
   additionalProperties: false,

@@ -13,9 +13,14 @@ dedicated message port connects the editor to the renderer. The main
 process keeps the authorized path and revision for each editor.
 
 On quit, Principia first checks the open Framebook editors for unsaved
-changes. After confirmation, the main process requests that active turns
-stop. It waits for pending Ashtray saves, closes the Codex connection, and
-saves pending preferences.
+changes. After confirmation, the main process stops polling and closes
+the editor, Active jobs server and job reports. It requests that active
+turns stop. It waits for pending Ashtray saves and chat deletions before
+it closes the Codex connection. It then finishes managed CI operations
+and settings writes and removes session image copies.
+
+See the [file ownership index](../filesystem/ownership.md) for the owner,
+readers and cleanup procedure for each location.
 
 See [Managed CI operation](managed-ci/operation.md) for the bundled Telete
 executable and the lifetime of CI jobs.

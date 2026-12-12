@@ -1,5 +1,6 @@
-import { open, realpath } from "node:fs/promises";
-import type { FileHandle } from "node:fs/promises";
+import { codexDirectory } from "../../src/profile/locations";
+import { withRegularFile, type RegularFile } from "../../src/filesystem/read";
+import { realpath } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { Readable, compose } from "node:stream";
 import { createZstdDecompress } from "node:zlib";
@@ -38,7 +39,7 @@ const profileRollout = async (profile: string, recordedPath: string): Promise<st
   if (index < 0 || !/\.jsonl(?:\.zst)?$/u.test(recordedPath)) {
     throw new Error(`Invalid Codex rollout path in the selected profile: ${recordedPath}`);
   }
-  const home = await realpath(join(profile, "codex"));
+  const home = await realpath(codexDirectory(profile));
   const path = join(home, ...parts.slice(index));
   const alternate = path.endsWith(compressedSuffix) ? path.slice(0, -compressedSuffix.length) : path + compressedSuffix;
   for (const candidate of [path, alternate]) {
@@ -57,7 +58,7 @@ const profileRollout = async (profile: string, recordedPath: string): Promise<st
   throw new Error(`Missing Codex rollout at ${path}.`);
 };
 
-async function* fileChunks(file: FileHandle, size: number): AsyncGenerator<Uint8Array> {
+async function* fileChunks(file: RegularFile, size: number): AsyncGenerator<Uint8Array> {
   let offset = 0;
   while (offset < size) {
     const buffer = new Uint8Array(blockSize);
@@ -70,7 +71,7 @@ async function* fileChunks(file: FileHandle, size: number): AsyncGenerator<Uint8
   }
 }
 
-async function* rolloutLines(file: FileHandle, size: number, path: string): AsyncGenerator<readonly [string, boolean]> {
+async function* rolloutLines(file: RegularFile, size: number, path: string): AsyncGenerator<readonly [string, boolean]> {
   const decoder = new TextDecoder();
   const input = fileChunks(file, size);
   const chunks = path.endsWith(compressedSuffix) ? compose(Readable.from(input), createZstdDecompress()) : input;
@@ -134,7 +135,7 @@ const parseLine = (line: string, complete: boolean, path: string, number: number
   }
 };
 
-async function* events(file: FileHandle, size: number, path: string): AsyncGenerator<RolloutEvent> {
+async function* events(file: RegularFile, size: number, path: string): AsyncGenerator<RolloutEvent> {
   let number = 0;
   for await (const [line, complete] of rolloutLines(file, size, path)) {
     number += 1;
@@ -163,7 +164,7 @@ const recordedItemId = (item: Fields, event: Fields): string | undefined =>
 
 const identity = (type: string, id: string): string => `${type}/${id}`;
 
-const survivingTurns = async (file: FileHandle, size: number, path: string, thread: SearchThread): Promise<readonly TurnRange[]> => {
+const survivingTurns = async (file: RegularFile, size: number, path: string, thread: SearchThread): Promise<readonly TurnRange[]> => {
   const turns: TurnRange[] = [];
   let turn: TurnRange | undefined;
   for await (const { line, payload } of events(file, size, path)) {
@@ -223,7 +224,7 @@ const survivingTurns = async (file: FileHandle, size: number, path: string, thre
 };
 
 const readSurvivingTurns = async (
-  file: FileHandle,
+  file: RegularFile,
   size: number,
   path: string,
   thread: SearchThread,
@@ -275,19 +276,11 @@ export const searchLegacy = async (
   offer: (record: SearchRecord) => void,
 ): Promise<void> => {
   const path = await profileRollout(profile, rolloutPath);
-  const file = await open(path, "r");
-  try {
-    const info = await file.stat();
-    if (!info.isFile()) {
-      throw new Error(`Expected a Codex rollout file at ${path}.`);
+  await withRegularFile(path, async (file, { size }) => {
+    if (size === 0) { return; }
+    const turns = await survivingTurns(file, size, path, thread);
+    if (turns.length > 0) {
+      await readSurvivingTurns(file, size, path, thread, timestamp, turns, offer);
     }
-    if (info.size > 0) {
-      const turns = await survivingTurns(file, info.size, path, thread);
-      if (turns.length > 0) {
-        await readSurvivingTurns(file, info.size, path, thread, timestamp, turns, offer);
-      }
-    }
-  } finally {
-    await file.close();
-  }
+  }, `Expected a Codex rollout file at ${path}.`);
 };

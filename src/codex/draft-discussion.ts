@@ -40,6 +40,7 @@ interface DiscussionRecord extends DraftDiscussion, DiscussionQuestion {
 }
 
 interface DraftDiscussionStorage {
+  readonly close: () => Promise<void>;
   readonly list: (sourceThreadId: string) => Promise<readonly DiscussionRecord[]>;
   readonly markPosted: (threadId: string, turnId: string) => Promise<void>;
   readonly read: (threadId: string) => Promise<DiscussionRecord | undefined>;

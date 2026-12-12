@@ -14,6 +14,7 @@ class CodexSession extends ServiceComponents {
   private readonly recovery: ServiceRecovery;
   private readonly mutating = new Set<string | symbol>();
   private readonly deleting = new Set<string>();
+  private readonly pendingDeletions = new Set<Promise<ChatDeletionResult>>();
   private readonly startingDiscussions = new Set<{ readonly threadId: string }>();
   private attempted = false;
   private closeAttempt?: Promise<void>;
@@ -105,9 +106,18 @@ class CodexSession extends ServiceComponents {
   private async shutdown(): Promise<void> {
     this.recovery.cancel();
     await Promise.all([this.names.close(), this.stopPendingTurns()]);
-    await Promise.all([...this.conversation.drafts.pending.values(), ...this.revisions.pendingSaves()]);
-    await this.transport.close();
-    await Promise.all([this.options.chatSpeeds?.flush(), this.options.chatPermissions?.flush(), this.options.chatStartingSettings?.flush()]);
+    await Promise.allSettled([
+      ...this.conversation.drafts.pending.values(), ...this.revisions.pendingSaves(), ...this.pendingDeletions,
+    ]);
+    await this.history.finishDiscards();
+    try {
+      await this.transport.close();
+    } finally {
+      await Promise.all([
+        this.options.ashtray?.close(), this.options.draftDiscussions?.close(),
+        this.options.chatSpeeds?.close(), this.options.chatPermissions?.close(), this.options.chatStartingSettings?.close(),
+      ]);
+    }
   }
 
   private async connectAttempt(): Promise<AppState> {
@@ -175,7 +185,13 @@ class CodexSession extends ServiceComponents {
   }
 
   public async deleteChat(params: Params<"deleteChat">): Promise<ChatDeletionResult> {
-    return deleteConfirmedChats(this, params);
+    const pending = deleteConfirmedChats(this, params);
+    this.pendingDeletions.add(pending);
+    try {
+      return await pending;
+    } finally {
+      this.pendingDeletions.delete(pending);
+    }
   }
 
   public async deleteChats<Result>(threadIds: readonly string[], action: () => Promise<Result>): Promise<Result> {

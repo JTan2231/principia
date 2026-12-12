@@ -1,12 +1,9 @@
 import type { OpenDocument, SaveResult } from "#framebook/shared/editor-host";
 import { destination, source } from "./framebook-dialogs";
-import { directory, exists } from "#framebook/io/files";
-import { exportFrame, exportPrompt, importFrame, openWorkspaceWithRevision, saveWorkspaceWithRevision } from "#framebook/io/index";
+import { exportFrame, exportPrompt, importFrame, openWorkspaceWithRevision, saveWorkspaceWithRevision, workspaceExports } from "#framebook/io/index";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { Frame } from "#framebook/core/model";
-import type { SaveOptions } from "#framebook/io/native";
 import { Utils } from "electrobun/main";
-import { lstat } from "node:fs/promises";
 import nodePath from "node:path";
 import { validateFrame } from "#framebook/core/model";
 
@@ -26,14 +23,6 @@ interface Workspace {
   readonly path: string;
   readonly revision: string;
 }
-
-// Save As can reach the open package through another spelling or a symlinked parent directory.
-const samePackage = async (first: string, second: string): Promise<boolean> => {
-  if (first === second) { return true; }
-  if (!(await exists(second)) || !(await exists(first))) { return false; }
-  const [current, target] = await Promise.all([lstat(first, { bigint: true }), lstat(second, { bigint: true })]);
-  return current.dev === target.dev && current.ino === target.ino;
-};
 
 // Each editor owns its latest revision. The package lock and replacement are shared with standalone Framebook.
 class FramebookFiles {
@@ -74,17 +63,12 @@ class FramebookFiles {
     return this.active.path;
   }
 
-  private async saveOptions(path: string): Promise<SaveOptions> {
-    if (this.active && await samePackage(this.active.path, path)) { return { expectedRevision: this.active.revision }; }
-    return { createOnly: this.imported };
-  }
-
   public async save(input: DeepReadonly<Frame[]>, requested: string | null): Promise<SaveResult | null> {
     const frames = checkedFrames(input);
     const path = await this.savePath(requested);
     // oxlint-disable-next-line unicorn/no-null -- EditorHost uses null for cancellation.
     if (!path) { return null; }
-    const { paths, revision } = await saveWorkspaceWithRevision(path, frames, await this.saveOptions(path));
+    const { paths, revision } = await saveWorkspaceWithRevision(path, frames, { createOnly: this.imported, opened: this.active });
     this.active = { path, revision };
     this.imported = false;
     return { path, prompt: exportPrompt(frames, paths) };
@@ -104,9 +88,7 @@ class FramebookFiles {
     if (!this.active || this.active.path !== path) {
       throw new Error("Open the workspace in this tab to reveal its exports.");
     }
-    const folder = nodePath.join(this.active.path, "exports");
-    await directory(this.active.path);
-    await directory(folder);
+    const folder = await workspaceExports(this.active.path);
     if (!Utils.openPath(folder)) { throw new Error("Could not open the exports folder."); }
   }
 }

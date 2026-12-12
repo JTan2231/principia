@@ -21,6 +21,7 @@ interface Context {
   readonly cwd: string;
   readonly mode: TurnMode;
   readonly attempt: AshtrayChat | undefined;
+  readonly previousDraft?: AshtrayChat;
   readonly permissions: PermissionMode;
   readonly ciScope: ManagedCiScope | undefined;
   readonly discussion: DiscussionSeed | undefined;

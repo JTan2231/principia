@@ -12,7 +12,7 @@ import type { ProjectInstructions } from "#src/shared/project-instructions";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
 
 interface ChatPreference<Value> {
-  readonly flush: () => Promise<void>;
+  readonly close: () => Promise<void>;
   readonly read: (threadId: string) => Promise<Value | undefined>;
   readonly write: (threadId: string, value: Value) => Promise<void>;
   readonly remove: (threadId: string) => Promise<void>;
@@ -35,9 +35,10 @@ interface CodexServiceOptions {
   readonly readAshtrayGuidelines?: (projectId: string) => Promise<string | null>;
   readonly readProjectInstructions?: (projectId: string) => Promise<ProjectInstructions | null>;
   readonly managedCi?: {
-    readonly begin: (
+    readonly begin: <Value>(
       request: DeepReadonly<{ threadId: string; clientId: string; cwd: string; scope: ManagedCiScope }>,
-    ) => Promise<{ worktree: string }>;
+      dispatch: (worktree: string) => Promise<Value>,
+    ) => Promise<Value>;
     readonly list: () => Promise<ManagedCiSummary[]>;
     readonly finish: (threadId: string, clientId: string, completed: boolean) => void;
     readonly pendingImplementations: () => Promise<{ threadId: string; clientId: string }[]>;

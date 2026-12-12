@@ -1,11 +1,13 @@
-import { access, chmod, copyFile, lstat, mkdir, readFile, rename, rm } from "node:fs/promises";
+import { access, chmod, copyFile, lstat, readFile, rename, rm } from "node:fs/promises";
 import { isJsonObject, isMissingFile } from "./private-json";
 import { constants } from "node:fs";
 import { execFile } from "node:child_process";
 import { homedir } from "node:os";
 import nodePath from "node:path";
+import { privateDirectory } from "#src/filesystem/directories";
 import { promisify } from "node:util";
 import { sha256File } from "./pin";
+import { withLock } from "#src/filesystem/lock";
 
 const textStart = 0;
 const maxOutputBytes = 4_194_304;
@@ -95,7 +97,7 @@ const installRuntime = async ({
   readonly directory: string;
   readonly sha256: string;
 }): Promise<void> => {
-  await mkdir(directory, { mode: privateExecutableMode, recursive: true });
+  await privateDirectory(directory);
   const staging = nodePath.join(directory, `.telete-${crypto.randomUUID()}`);
   try {
     await copyFile(bundled, staging, constants.COPYFILE_EXCL);
@@ -131,20 +133,22 @@ const runtimePaths = async (
 
 const teleteRuntime = async (dataDirectory: string, bundledDirectory: string): Promise<string> => {
   const { binary, bundled, directory, sha256 } = await runtimePaths(dataDirectory, bundledDirectory);
-  const installed = await lstat(binary).catch((error: unknown) => {
-    if (!isMissingFile(error)) {
-      throw error;
+  return withLock(binary, async () => {
+    const installed = await lstat(binary).catch((error: unknown) => {
+      if (!isMissingFile(error)) {
+        throw error;
+      }
+    });
+    if (installed) {
+      if (!installed.isFile() || (await sha256File(binary)) !== sha256) {
+        throw new Error("The private Telete executable changed.");
+      }
+      await access(binary, constants.X_OK);
+      return binary;
     }
-  });
-  if (installed) {
-    if (!installed.isFile() || (await sha256File(binary)) !== sha256) {
-      throw new Error("The private Telete executable changed.");
-    }
-    await access(binary, constants.X_OK);
+    await installRuntime({ binary, bundled, directory, sha256 });
     return binary;
-  }
-  await installRuntime({ binary, bundled, directory, sha256 });
-  return binary;
+  });
 };
 
 export { commandError, readObject, runCommand, teleteEnvironment, teleteRuntime, type CommandResult };

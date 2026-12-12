@@ -1,10 +1,12 @@
 import type { ActiveJobsSnapshot, ActiveQueue, ActivityJob, TeleteDashboardSnapshot, TeleteJob } from "#src/shared/telete-dashboard";
-import { mkdtemp, rm } from "node:fs/promises";
+import { activeJobsDirectory, socketName, socketPrefix } from "#src/profile/locations";
+import { createFile, privateMode } from "#src/filesystem/write";
+import { privateDirectory, removeTemporaryDirectory, temporaryDirectory } from "#src/filesystem/directories";
 import type { DeepReadonly } from "#src/shared/readonly";
 import { hasText } from "#src/shared/text";
 import { isDefined } from "#src/shared/optional";
 import nodePath from "node:path";
-import { writePrivateJson } from "./private-json";
+import { rm } from "node:fs/promises";
 
 // Publish only the resolved chat link. An origin can still refer to a deleted chat.
 const job = ({ id, phase, reason, stage, threadId, updatedAt }: DeepReadonly<ActivityJob>): TeleteJob =>
@@ -47,26 +49,31 @@ const listen = (unix: string, instance: string, snapshot: Snapshot): Bun.Server<
 });
 
 const address = async (profile: string): Promise<{ directory: string; instance: string; file: string; unix: string }> => {
+  await privateDirectory(activeJobsDirectory(profile));
   // Keep the socket path short enough for macOS even for a deeply nested profile.
-  const directory = await mkdtemp("/tmp/principia-jobs-");
+  const directory = await temporaryDirectory(socketPrefix);
   const instance = crypto.randomUUID();
-  const file = nodePath.join(profile, "active-jobs", `${instance}.json`);
-  return { directory, file, instance, unix: nodePath.join(directory, "jobs.sock") };
+  const file = nodePath.join(activeJobsDirectory(profile), `${instance}.json`);
+  return { directory, file, instance, unix: nodePath.join(directory, socketName) };
 };
 
 const publish = async (profile: string, snapshot: Snapshot): Promise<Close> => {
   const { directory, file, instance, unix } = await address(profile);
-  const endpoint: { server?: Bun.Server<unknown> } = {};
+  const endpoint: { published?: boolean; server?: Bun.Server<unknown> } = {};
   const close = async (): Promise<void> => {
-    await Promise.allSettled([
-      endpoint.server?.stop(true),
-      rm(file, { force: true }),
-      rm(directory, { force: true, recursive: true }),
-    ]);
+    try {
+      await endpoint.server?.stop(true);
+    } finally {
+      await Promise.all([
+        endpoint.published === true && rm(file, { force: true }),
+        removeTemporaryDirectory(directory),
+      ]);
+    }
   };
   try {
     endpoint.server = listen(unix, instance, snapshot);
-    await writePrivateJson(file, { unix });
+    await createFile(file, JSON.stringify({ unix }), privateMode);
+    endpoint.published = true;
     return close;
   } catch (error) {
     await close();

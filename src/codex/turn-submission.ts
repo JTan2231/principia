@@ -81,6 +81,7 @@ class TurnSubmission {
       instructions,
       mode,
       permissions,
+      ...(hasText(input.threadId) && { previousDraft: ashtray }),
     };
   }
 
@@ -95,13 +96,15 @@ class TurnSubmission {
     const context = await this.context(request);
     this.checkDuplicate(context.clientId);
     const submission = this.trackSubmission(context);
-    const managed: { worktree?: string } = {};
+    let managed = false;
     try {
       const prepared = await this.prepare(context);
-      managed.worktree = await this.beginManagedImplementation(prepared.threadId, context);
-      return await this.delivery.start(context, { dispatch: { ...prepared, ...managed }, submission });
+      return await this.dispatchImplementation(prepared.threadId, context, async (worktree) => {
+        managed = hasText(worktree);
+        return this.delivery.start(context, { dispatch: { ...prepared, worktree }, submission });
+      });
     } catch (error) {
-      this.failSubmission(submission, error, Boolean(managed.worktree));
+      this.failSubmission(submission, error, managed);
       throw error;
     }
   }
@@ -123,19 +126,27 @@ class TurnSubmission {
     return { ...thread, imageInputs: context.imageInputs, outputSchema };
   }
 
+  private async startDraft(
+    threadId: string, attempt: DeepReadonly<AshtrayChat>, previous?: DeepReadonly<AshtrayChat>,
+  ): Promise<Dispatch["outputSchema"]> {
+    if (!await this.ashtrayStorage().replace(threadId, nullable(previous), attempt)) {
+      throw new Error("The Ashtray chat changed. Reopen the chat before sending another message.");
+    }
+    if (attempt.type === "ashtray-observation") {
+      return ashtrayObservationOutputSchema;
+    }
+    return ashtrayOutputSchema;
+  }
+
   private async prepareDispatch(
     threadId: string,
-    { attempt, folder, mode, input }: DeepReadonly<Context>,
+    { attempt, folder, mode, input, previousDraft }: DeepReadonly<Context>,
   ): Promise<Dispatch["outputSchema"]> {
     if (folder) {
       await checkProjectPath(folder.path);
     }
     if (mode === "drafting" && attempt) {
-      await this.ashtrayStorage().write(threadId, attempt);
-      if (attempt.type === "ashtray-observation") {
-        return ashtrayObservationOutputSchema;
-      }
-      return ashtrayOutputSchema;
+      return this.startDraft(threadId, attempt, previousDraft);
     }
     if (mode === "chat" && input.permissions) {
       await this.options.settings.chatPermissions?.write(threadId, input.permissions);
@@ -214,7 +225,9 @@ class TurnSubmission {
       ...attempt, approvedDraftName: attempt.draft.name,
       implementationClientIds: [...(attempt.implementationClientIds ?? []), clientId], permissions,
     };
-    await this.ashtrayStorage().write(threadId, stored);
+    if (!await this.ashtrayStorage().replace(threadId, attempt, stored)) {
+      throw new Error("The draft changed. Review the current draft before approving.");
+    }
     this.options.retainRevisionActivity(threadId);
     this.publishApproved(threadId, clientId, stored);
   }
@@ -229,19 +242,19 @@ class TurnSubmission {
     this.options.conversation.historyChanged(threadId);
   }
 
-  private async beginManagedImplementation(
+  private async dispatchImplementation(
     threadId: string,
     { clientId, folder, ciScope: scope }: DeepReadonly<Context>,
-  ): Promise<string | undefined> {
+    dispatch: (worktree?: string) => Promise<SubmissionReply>,
+  ): Promise<SubmissionReply> {
     if (!scope) {
-      return optional();
+      return dispatch();
     }
     const { managedCi } = this.options.settings;
     if (!managedCi || !folder) {
       throw new Error("Managed CI needs a project folder.");
     }
-    const { worktree } = await managedCi.begin({ clientId, cwd: folder.path, scope, threadId });
-    return worktree;
+    return managedCi.begin({ clientId, cwd: folder.path, scope, threadId }, dispatch);
   }
 
   private failSubmission(submission: Submission, error: unknown, managed: boolean): void {

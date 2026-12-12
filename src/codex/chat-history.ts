@@ -1,5 +1,5 @@
 /* oxlint-disable eslint/max-lines -- Keep chat history mutations and the related Codex thread lifecycle together. */
-import type { AppBridge, AshtrayChat, ChatPage, ChatStartingSettings, ChatSummary, ChatType, Generation, ModelSpeed, Page, ProjectFolder } from "#src/shared/rpc";
+import type { AppBridge, AshtrayChat, ChatDeletionResult, ChatPage, ChatStartingSettings, ChatSummary, ChatType, Generation, ModelSpeed, Page, ProjectFolder } from "#src/shared/rpc";
 import type { CodexServiceOptions, FreshChat, Params, ProjectInstructions } from "./service-types";
 import { ashtrayRecordLabel, discussionInstructions, discussionPreview, finalDraftText } from "./ashtray";
 import { chatThread, listChatThreads } from "./chat-list";
@@ -56,7 +56,26 @@ const chatTitle = (name: string): string => {
   return title;
 };
 
+type ChatStores = Pick<CodexServiceOptions, "ashtray" | "chatPermissions" | "chatSpeeds" | "chatStartingSettings" | "draftDiscussions" | "managedCi">;
+
+const removeChatRecords = async (settings: ChatStores, threadId: string): Promise<void> => {
+  // Managed CI records the deletion before the other stores drain writes and remove their records.
+  const marker = await Promise.allSettled([settings.managedCi?.remove(threadId)]);
+  const cleanup = await Promise.allSettled([
+    settings.ashtray?.remove?.(threadId),
+    settings.chatPermissions?.remove(threadId),
+    settings.chatSpeeds?.remove(threadId),
+    settings.chatStartingSettings?.remove(threadId),
+    settings.draftDiscussions?.remove(threadId),
+  ]);
+  const failure = [...marker, ...cleanup].find((result: Readonly<PromiseSettledResult<unknown>>) => result.status === "rejected");
+  if (failure) {
+    throw new Error(`Could not remove all local records for chat ${threadId}. ${String(failure.reason)}`, { cause: failure.reason });
+  }
+};
+
 class ChatHistory extends TurnHistory {
+  private readonly discarding = new Set<Promise<ChatDeletionResult>>();
   private readonly options: Options;
   public readonly projectThreads: ProjectThreads;
   public readonly awaitingFirstTurn = new Set<string>();
@@ -229,7 +248,7 @@ class ChatHistory extends TurnHistory {
     try {
       await this.options.settings.chatStartingSettings?.write(id, settings);
     } catch (error) {
-      await this.deleteChat(id);
+      await this.discardChat(id);
       throw error;
     }
     return { settings, threadId: id };
@@ -256,30 +275,43 @@ class ChatHistory extends TurnHistory {
     return chatDeletionScope(this.options.transport, threadId, draftDiscussions?.read);
   }
 
-  public async deleteChat(threadId: string, descendants: readonly string[] = []): Promise<string[]> {
+  public async discardChat(threadId: string): Promise<void> {
+    const pending = this.deleteChat(threadId);
+    this.discarding.add(pending);
+    try {
+      const { error } = await pending;
+      if (hasText(error)) { this.options.conversation.update({ error }); }
+    } finally {
+      this.discarding.delete(pending);
+    }
+  }
+
+  public async finishDiscards(): Promise<void> {
+    await Promise.allSettled(this.discarding);
+  }
+
+  public async deleteChat(threadId: string, descendants: readonly string[] = []): Promise<ChatDeletionResult> {
     await this.options.names.beforeChange(threadId);
     await this.options.transport.request("thread/delete", { threadId });
     const deletedIds = [threadId, ...descendants];
-    await Promise.all(deletedIds.map(async (id) => this.clearDeletedChat(id)));
-    return deletedIds;
+    const cleanup = await Promise.allSettled(deletedIds.map(async (id) => this.clearDeletedChat(id)));
+    const failure = cleanup.find((result: Readonly<PromiseSettledResult<void>>) => result.status === "rejected");
+    if (failure) { return { deletedIds, error: String(failure.reason) }; }
+    return { deletedIds };
   }
 
   private async clearDeletedChat(threadId: string): Promise<void> {
     this.options.clearRevision(threadId);
-    await Promise.allSettled([
-      this.options.settings.ashtray?.remove?.(threadId),
-      this.options.settings.chatPermissions?.remove(threadId),
-      this.options.settings.chatSpeeds?.remove(threadId),
-      this.options.settings.chatStartingSettings?.remove(threadId),
-      this.options.settings.draftDiscussions?.remove(threadId),
-      this.options.settings.managedCi?.remove(threadId),
-    ]);
-    this.awaitingFirstTurn.delete(threadId);
-    this.options.conversation.fresh.delete(threadId);
-    this.projectThreads.forget(threadId);
-    this.options.ashtrayApprovals.forget(threadId);
-    this.options.conversation.removeGeneration(threadId);
-    this.options.conversation.historyChanged(threadId);
+    try {
+      await removeChatRecords(this.options.settings, threadId);
+    } finally {
+      this.awaitingFirstTurn.delete(threadId);
+      this.options.conversation.fresh.delete(threadId);
+      this.projectThreads.forget(threadId);
+      this.options.ashtrayApprovals.forget(threadId);
+      this.options.conversation.removeGeneration(threadId);
+      this.options.conversation.historyChanged(threadId);
+    }
   }
 
   private async withChatMetadata(
