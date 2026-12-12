@@ -8,8 +8,14 @@ Electrobun RPC. The main process validates requests and owns native operations
 such as the folder chooser. It opens valid HTTP and HTTPS links from chat
 content in the default browser.
 
-On quit, the main process requests that active turns stop, waits for pending
-Ashtray saves, closes the Codex connection, and saves pending preferences.
+Each [Framebook tab](framebook.md) runs in a separate local document. A
+dedicated message port connects the editor to the renderer. The main
+process keeps the authorized path and revision for each editor.
+
+On quit, Principia first checks the open Framebook editors for unsaved
+changes. After confirmation, the main process requests that active turns
+stop. It waits for pending Ashtray saves, closes the Codex connection, and
+saves pending preferences.
 
 See [Managed CI operation](managed-ci/operation.md) for the bundled Telete
 executable and the lifetime of CI jobs.

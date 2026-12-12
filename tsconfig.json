@@ -11,6 +11,7 @@
     "moduleResolution": "Bundler",
     "paths": {
       "#src/*": ["./src/*"],
+      "#framebook/*": ["./vendor/framebook/*"],
       "electrobun": ["./.hutch/devkit/api/sdks/main/index.ts"],
       "electrobun/main": ["./.hutch/devkit/api/sdks/main/index.ts"],
       "electrobun/main/paths": ["./.hutch/devkit/api/sdks/main/entries/paths.ts"],

@@ -29,9 +29,8 @@ guidelines edits.
 
 ## Create a draft
 
-1. Select **New tab**. Choose the
-   [project folder](conversations.md#project-folders).
-2. Select **Ashtray draft** with the **Chat type** toggle in the chat header.
+1. Select **New tab**, then **Draft**.
+2. Select the [project folder](conversations.md#project-folders).
 3. Describe the proposed changes. Select **Send message**.
 
 Review permissions before you send a draft request. The [chat permission
@@ -226,10 +225,8 @@ Deletion removes their local chat history. Saved proposal files stay in Ashtray.
 
 ## Create an observation
 
-1. Select **New tab**. Choose the
-   [project folder](conversations.md#project-folders).
-2. Select **Ashtray observation** with the **Chat type** toggle in the chat
-   header.
+1. Select **New tab**, then **Observation**.
+2. Select the [project folder](conversations.md#project-folders).
 3. Describe the connections to record. For example, enter “Record how
    checkout and inventory exchange stock information.” Select **Send message**.
 

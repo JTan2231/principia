@@ -4,6 +4,14 @@ import React from "react";
 import { hasText } from "#src/shared/text";
 import { labels } from "./labels";
 
+const modelLabel = "Model";
+
+const fallbackLabel = (loading: boolean, selectedId?: string): string => {
+  if (loading) { return "Loading models…"; }
+  if (hasText(selectedId)) { return "Chat model"; }
+  return "Codex default";
+};
+
 const ModelPicker = ({ settings, selectedId, disabled }: {
   readonly settings: ChatWorkspace["settings"];
   readonly selectedId?: string;
@@ -25,16 +33,14 @@ const ModelPicker = ({ settings, selectedId, disabled }: {
   if (modelCatalog === "failed") {
     return <button type="button" className="text-button" disabled={disabled} onClick={retryModels}>{labels.retryLoadingModels}</button>;
   }
-  let fallbackLabel = "Codex default";
-  if (hasText(selectedId)) { fallbackLabel = "Chat model"; }
-  if (modelCatalog === "loading") { fallbackLabel = "Loading models…"; }
-  return <select className="settings-picker" aria-label="Model" value={modelValue}
+  const picker = <select className="settings-picker" id="dialog-value" value={modelValue}
     disabled={disabled || models.length === 0} onChange={handleModel}>
     {!models.some(model => model.model === unlistedModel) && <option value={unlistedModel}>
-      {unlistedModel || fallbackLabel}
+      {unlistedModel || fallbackLabel(modelCatalog === "loading", selectedId)}
     </option>}
     {models.map(model => <option key={model.model} value={model.model}>{model.displayName}</option>)}
   </select>;
+  return <label>{modelLabel}{picker}</label>;
 };
 
 export { ModelPicker };

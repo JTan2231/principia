@@ -1,6 +1,7 @@
 import type { AppEvent, AppState, ProjectFolder } from "#src/shared/rpc";
 import { ChatImages, connectService, startupError } from "./desktop-startup";
-import Electrobun, { ApplicationMenu, BrowserWindow, Utils } from "electrobun/main";
+import Electrobun, { BrowserWindow, Utils } from "electrobun/main";
+import { hasFramebookEditors, installFramebookMenu } from "./framebook-actions";
 import type { CodexService } from "#src/codex/service";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { TeleteDashboard } from "./telete-dashboard";
@@ -137,57 +138,57 @@ const rpc = desktopRpc({
 });
 connection.rpc = rpc;
 
-ApplicationMenu.setApplicationMenu([
-  { label: "Principia", submenu: [{ accelerator: "q", role: "quit" }] },
-  {
-    label: "Edit",
-    submenu: [
-      { role: "undo" },
-      { role: "redo" },
-      { type: "separator" },
-      { role: "cut" },
-      { role: "copy" },
-      { role: "paste" },
-      { role: "selectAll" },
-    ],
-  },
-  { label: "Window", submenu: [{ accelerator: "w", role: "close" }] },
-]);
+installFramebookMenu((id, command) => { rpc.send.framebookCommand({ command, id }); });
 
 // oxlint-disable-next-line no-new -- Electrobun registers this window and manages its lifetime.
 new BrowserWindow({
   allowedProtocols: { appData: false, views: true },
   frame: { height: 800, width: 1120 },
-  navigationRules: JSON.stringify(["^*", page]),
+  navigationRules: JSON.stringify(["^*", page, "views://framebook/index.html"]),
   rpc,
   title: "Principia",
   url: page,
 });
 
-// oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Electrobun reads the quit decision from event.response.
-Electrobun.events.on("before-quit", (event: ReturnType<typeof Electrobun.events.events.app.beforeQuit>) => {
-  if (canQuit) {
-    return;
-  }
-  event.response = { allow: false };
-  if (closing) {
-    return;
-  }
+type WindowClose = ReturnType<typeof Electrobun.events.events.window.willClose>;
+type AppQuit = ReturnType<typeof Electrobun.events.events.app.beforeQuit>;
+let checkingEditors = false;
+const closeServices = async (): Promise<void> => {
   closing = true;
   activity.close();
   const reportsClosed = managedCi.close();
-  void (async (): Promise<void> => {
-    try {
-      await editor.close();
-      await session.service?.close();
-      await reportsClosed;
-    } finally {
-      await Promise.allSettled([defaults.flush(), guidelines.flush(), instructions.flush(), images.close()]);
-      canQuit = true;
-      Utils.quit();
-    }
-  })();
-});
+  try {
+    await editor.close();
+    await session.service?.close();
+    await reportsClosed;
+  } finally {
+    await Promise.allSettled([defaults.flush(), guidelines.flush(), instructions.flush(), images.close()]);
+    canQuit = true;
+    Utils.quit();
+  }
+};
+
+const shutdown = async (): Promise<void> => {
+  checkingEditors = true;
+  try {
+    if (hasFramebookEditors() && !await rpc.request.confirmFramebookClose()) { return; }
+  } catch {
+    // Keep the window open if the renderer cannot confirm all the saves.
+    return;
+  } finally {
+    checkingEditors = false;
+  }
+  await closeServices();
+};
+
+// oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Electrobun reads the quit decision from event.response.
+const requestClose = (event: AppQuit | WindowClose): void => {
+  if (canQuit) { return; }
+  event.response = { allow: false };
+  if (!closing && !checkingEditors) { void shutdown(); }
+};
+Electrobun.events.on("will-close", requestClose);
+Electrobun.events.on("before-quit", requestClose);
 
 managedCi.start();
 activity.start();

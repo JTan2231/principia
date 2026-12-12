@@ -1,5 +1,6 @@
 import type { AshtrayConnectionComment, AshtrayDraft, AshtrayObservation, DraftTabStatus, RevisionState } from "./ashtray";
 import type { ChatStartingSettings, ModelOption, ModelSpeed } from "./model-speed";
+import type { EditorAction, FramebookRequests } from "./framebook";
 import type { JobReportState, ManagedCiAction, ManagedCiOptions, ManagedCiScope, ManagedCiSummary } from "./managed-ci";
 import type { TeleteConfigDocument, TeleteConfigFile, TeleteConfigSaveResult, TeleteDryRun } from "./telete-configuration";
 import type { TeleteDashboardSnapshot, TeleteDashboardUpdate } from "./telete-dashboard";
@@ -172,7 +173,7 @@ type AppEvent =
 
 interface Request<Params, Response> { params: Params; response: Response; }
 
-interface AppRequests {
+interface AppRequests extends FramebookRequests {
   getState: Request<undefined, AppState>;
   getNewChatDefaults: Request<undefined, NewChatDefaults>;
   setNewChatDefaults: Request<NewChatDefaults, void>;
@@ -259,7 +260,10 @@ type AppBridge = {
 
 interface DesktopRPC {
   bun: RPCSchema<{ requests: Pick<AppRequests, keyof AppRequests>; }>;
-  webview: RPCSchema<{ messages: { appEvent: AppEvent; }; }>;
+  webview: RPCSchema<{
+    messages: { appEvent: AppEvent; framebookCommand: EditorAction; };
+    requests: { confirmFramebookClose: Request<undefined, boolean>; };
+  }>;
 }
 
 export type { DraftTabStatus } from "./ashtray";

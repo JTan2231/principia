@@ -1,4 +1,5 @@
 import type { ChatSummary, NewChatDefaults } from "./snapshots";
+import type { ChatType } from "#src/shared/rpc";
 import type { LateActivity } from "./conversation";
 
 interface SelectedChat {
@@ -8,12 +9,18 @@ interface SelectedChat {
   readonly projectId?: string | null;
 }
 
+type TabType = ChatType | "framebook";
+
 interface ComposerView {
+  readonly initialType?: ChatType;
   readonly kind: "composer";
   readonly options?: NewChatDefaults;
   readonly projectId?: string | null;
   readonly recoveredOptions?: NewChatDefaults;
 }
+
+const composerType = (view: ComposerView): ChatType =>
+  view.recoveredOptions?.type ?? view.options?.type ?? view.initialType ?? "chat";
 
 interface FirstSend {
   readonly kind: "first-send";
@@ -22,7 +29,13 @@ interface FirstSend {
   readonly pending: boolean;
 }
 
-type NavigationView = ComposerView | FirstSend | { readonly kind: "chat"; readonly chat: SelectedChat } | { readonly kind: "telete" };
+type NavigationView =
+  | { readonly kind: "chooser"; readonly projectId?: string | null }
+  | { readonly kind: "framebook"; readonly title: string }
+  | ComposerView
+  | FirstSend
+  | { readonly kind: "chat"; readonly chat: SelectedChat }
+  | { readonly kind: "telete" };
 
 interface WorkspaceTab {
   readonly id: string;
@@ -40,8 +53,10 @@ const createTab = (view: NavigationView): WorkspaceTab => ({
   id: `tab-${globalThis.crypto.getRandomValues(new Uint32Array(idWords)).join("-")}`, view,
 });
 
-const initialTabs = (): WorkspaceTabs => {
-  const active = createTab({ kind: "composer" });
+const initialTabs = (discussion: boolean): WorkspaceTabs => {
+  let view: NavigationView = { kind: "chooser" };
+  if (discussion) { view = { kind: "composer" }; }
+  const active = createTab(view);
   return { active, tabs: [active] };
 };
 
@@ -54,14 +69,14 @@ const replaceView = (workspace: WorkspaceTabs, tab: WorkspaceTab, view: Navigati
   return { active: substitute(workspace.active), tabs: workspace.tabs.map(substitute) };
 };
 
-const removeTab = (workspace: WorkspaceTabs, id: string): WorkspaceTabs => {
+const removeTab = (workspace: WorkspaceTabs, id: string, discussion: boolean): WorkspaceTabs => {
   const index = workspace.tabs.findIndex(tab => tab.id === id);
   if (index === last) { return workspace; }
   const tabs = workspace.tabs.filter(tab => tab.id !== id);
   if (workspace.active.id !== id) { return { active: workspace.active, tabs }; }
   const active = tabs.at(index) ?? tabs.at(last);
   if (active) { return { active, tabs }; }
-  return initialTabs();
+  return initialTabs(discussion);
 };
 
 const findChatTab = (workspace: WorkspaceTabs, threadId: string): WorkspaceTab | undefined =>
@@ -81,6 +96,6 @@ const finishSubmission = (workspace: WorkspaceTabs, tab: WorkspaceTab, chat: Sel
 };
 
 export {
-  type ComposerView, type FirstSend, type NavigationView, type SelectedChat, type WorkspaceTab, type WorkspaceTabs,
-  createTab, findChatTab, findSubmission, finishSubmission, initialTabs, removeTab, replaceView,
+  type ComposerView, type FirstSend, type NavigationView, type SelectedChat, type TabType, type WorkspaceTab, type WorkspaceTabs,
+  composerType, createTab, findChatTab, findSubmission, finishSubmission, initialTabs, removeTab, replaceView,
 };

@@ -11,7 +11,7 @@ const WorkspaceHeader = ({
   const { connection, conversation, feeds } = workspace;
   const { canCompose, isNewChat, showComposer } = conversation;
   const shouldSignIn = !canCompose && connection.ready && !connection.signedIn;
-  const showSettings = showComposer && !shouldSignIn && (Boolean(feeds.projectId) || isNewChat || canCompose);
+  const showSettings = showComposer && !shouldSignIn && (Boolean(feeds.projectId) || isNewChat);
   return <header className="workspace-header">
     <HeaderMain workspace={workspace} openConfirmation={openConfirmation} />
     {(isNewChat || showSettings) && <div className="chat-settings">

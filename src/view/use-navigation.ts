@@ -1,15 +1,18 @@
 import type { ActivityMessage, AppState, ChatSummary, NewChatDefaults } from "./snapshots";
 import type { ComposerView, FirstSend, SelectedChat, WorkspaceTab } from "./workspace-tabs";
-import { findChatTab, findSubmission, finishSubmission, replaceView } from "./workspace-tabs";
+import { composerType, findChatTab, findSubmission, finishSubmission, replaceView } from "./workspace-tabs";
 import { generationFor, upsertLateActivity } from "./conversation";
+import type { ChatType } from "#src/shared/rpc";
 import type { TabNavigation } from "./use-tab-navigation";
 import { hasText } from "#src/shared/text";
+import { optionalAttribute } from "./optional-attribute";
 import { useCallback } from "react";
 import { useTabNavigation } from "./use-tab-navigation";
 
 interface Selection {
   readonly composerOptions?: NewChatDefaults;
   readonly composerProjectId?: string;
+  readonly composerType?: ChatType;
   readonly draftKey: string;
   readonly recoveredOptions?: NewChatDefaults;
   readonly selected?: SelectedChat;
@@ -39,8 +42,12 @@ const useComposerActions = ({ current, setTabs }: Store): ComposerActions => {
   }, [current, setTabs]);
 
   const setComposerProject = useCallback((projectId?: string | null, tabId?: string) => {
-    updateComposer(tabId ?? current.current.active.id, { projectId });
-  }, [current, updateComposer]);
+    const workspace = current.current;
+    const tab = workspace.tabs.find(item => item.id === (tabId ?? workspace.active.id));
+    if (tab?.view.kind === "composer" || tab?.view.kind === "chooser") {
+      setTabs(replaceView(workspace, tab, { ...tab.view, projectId }));
+    }
+  }, [current, setTabs]);
 
   const setComposerOptions = useCallback((key: string, options: NewChatDefaults) => {
     updateComposer(key, { options });
@@ -103,11 +110,11 @@ const useSubmissionActions = ({ current, setTabs }: Store): SubmissionActions =>
 
 const navigationSelection = ({ id, view }: WorkspaceTab): Selection => {
   if (view.kind === "chat") { return { draftKey: view.chat.id, selected: view.chat }; }
-  if (view.kind === "telete") { return { draftKey: id }; }
+  if (view.kind === "telete" || view.kind === "framebook") { return { draftKey: id }; }
   if (view.kind === "first-send") { return { ...navigationSelection({ id, view: view.composer }), submission: view }; }
-  const selection = { composerOptions: view.options, draftKey: id, recoveredOptions: view.recoveredOptions };
-  if (hasText(view.projectId)) { return { ...selection, composerProjectId: view.projectId }; }
-  return selection;
+  const selection = { composerProjectId: optionalAttribute(hasText(view.projectId), view.projectId ?? ""), draftKey: id };
+  if (view.kind === "chooser") { return selection; }
+  return { ...selection, composerOptions: view.options, composerType: composerType(view), recoveredOptions: view.recoveredOptions };
 };
 
 interface TabActivity {

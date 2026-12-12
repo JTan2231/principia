@@ -22,7 +22,7 @@ interface SettingsInput {
   readonly composerKey?: string;
   readonly composerOptions?: NewChatDefaults;
   readonly setComposerOptions: (key: string, options: NewChatDefaults) => void;
-  readonly composerProjectId?: string;
+  readonly composerType?: ChatType;
   readonly discussion?: boolean;
   readonly selectedId?: string;
   readonly activeChat?: ChatSummary;
@@ -62,32 +62,27 @@ const permissionSettings = (settings: SettingsInput & { readonly newChatType: Ch
 const useSettingsActions = (input: SettingsInput, current: ReturnType<typeof useChatOptions>, defaults: ReturnType<typeof useNewChatDefaults>): {
   readonly updateChatSettings: (changes: NewChatDefaults) => void; readonly choosePermissions: (value: string) => void;
 } => {
-  const { composerKey, composerOptions, setComposerOptions, selectedId, recoveredOptions, updateRecoveredOptions } = input;
+  const { composerKey, composerOptions, composerType, setComposerOptions, selectedId, recoveredOptions, updateRecoveredOptions } = input;
   const { setOptions, options } = current;
   const { saveDefaults, newChatDefaults } = defaults;
   useEffect(() => {
     if (hasText(composerKey) && !recoveredOptions && !composerOptions && newChatDefaults) {
-      setComposerOptions(composerKey, newChatDefaults);
+      setComposerOptions(composerKey, { ...newChatDefaults, type: composerType });
     }
-  }, [composerKey, composerOptions, newChatDefaults, recoveredOptions, setComposerOptions]);
+  }, [composerKey, composerOptions, composerType, newChatDefaults, recoveredOptions, setComposerOptions]);
   const updateChatSettings = useCallback((changes: NewChatDefaults) => {
     if (hasText(selectedId)) { setOptions(selectedId, { ...options, ...changes }); }
     else if (recoveredOptions) { updateRecoveredOptions(changes); }
     else if (newChatDefaults && hasText(composerKey)) {
-      const next = { ...(composerOptions ?? newChatDefaults), ...changes };
+      const next = { ...(composerOptions ?? newChatDefaults), type: composerType, ...changes };
       setComposerOptions(composerKey, next);
       saveDefaults(next);
     }
-  }, [composerKey, composerOptions, setComposerOptions, newChatDefaults, options, recoveredOptions, saveDefaults, selectedId, setOptions, updateRecoveredOptions]);
+  }, [composerKey, composerOptions, composerType, setComposerOptions, newChatDefaults, options, recoveredOptions, saveDefaults, selectedId, setOptions, updateRecoveredOptions]);
   const choosePermissions = useCallback((value: string) => {
     if (isPermissionMode(value)) { updateChatSettings({ permissions: value }); }
   }, [updateChatSettings]);
   return { choosePermissions, updateChatSettings };
-};
-
-const chatTypeFor = (canChooseChatType: boolean, options?: NewChatDefaults): ChatType => {
-  if (!canChooseChatType) { return "chat"; }
-  return options?.type ?? "chat";
 };
 
 const useChatSettings = (input: SettingsInput): ChatSettingsResult => {
@@ -96,8 +91,8 @@ const useChatSettings = (input: SettingsInput): ChatSettingsResult => {
   const catalog = useModelCatalog(bridge, ready, signedIn);
   const chat = useChatOptions({ account, currentModel: activeChat?.model, currentSpeed: activeChat?.speed, selectedId });
   const newOptions = recoveredOptions ?? input.composerOptions ?? defaults.newChatDefaults;
-  const canChooseChatType = hasText(input.composerProjectId) && input.discussion !== true;
-  const newChatType = chatTypeFor(canChooseChatType, newOptions);
+  const canChooseChatType = input.discussion !== true;
+  const newChatType = input.composerType ?? "chat";
   const model = resolveModelSettings({ activeChat, catalog: catalog.modelCatalog, newOptions, options: chat.options, selectedId });
   const actions = useSettingsActions(input, chat, defaults);
   return {

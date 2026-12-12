@@ -53,6 +53,35 @@ toolchain and Cargo lock file. It signs the executable and records its
 SHA-256 digest in the package manifest. The package includes the Telete
 manual and [license records](../../legal/README.md#distribution).
 
+## Update Framebook
+
+The repository includes the Framebook source at the
+[pinned commit](../../vendor/framebook/COMMIT). The build and installed
+app use this copy. You only need a Framebook checkout to update the pin.
+
+1. Select the new commit in the Framebook checkout.
+2. Run these commands from the Principia repository root. Use the full
+   commit ID in place of `COMMIT_ID`.
+
+   ```sh
+   source_dir="$HOME/ts/framebook"
+   revision=$(git -C "$source_dir" rev-parse --verify 'COMMIT_ID^{commit}')
+   git -C "$source_dir" archive "$revision" src/core src/frontend src/io src/shared |
+     tar -xf - -C vendor/framebook --strip-components 1
+   printf '%s\n' "$revision" > vendor/framebook/COMMIT
+   git -C "$source_dir" ls-tree -r --name-only "$revision" src/core src/frontend src/io src/shared
+   ```
+
+3. Compare the list with the four directories in `vendor/framebook`.
+   Remove obsolete files. Keep the upstream source unchanged.
+4. Update the Principia host for changes to `shared/editorHost.ts` and
+   the file operations. Check the editor title indicator and menu commands.
+5. Match the canvas dependency in `package.json` to the pinned source.
+   Update `bun.lock`, the [license records](../../legal/README.md), and
+   the native module paths if necessary.
+6. Run [Check and build](#check-and-build). Commit the snapshot and pin
+   with the integration changes.
+
 ## Check and build
 
 Complete the setup in [Run from source](#run-from-source) through
@@ -66,8 +95,9 @@ bun run build
 ```
 
 The build verifies the Codex package and the signed Telete executable
-before packaging. It verifies the copies inside the bundle. It applies and
-verifies a local ad hoc signature for the app.
+before packaging. It verifies the bundled copies and the Framebook assets.
+It verifies the architecture of the canvas module and signs that module.
+It then applies and verifies a local ad hoc signature for the app.
 The signed app is `build/dev-macos-arm64/Principia-dev.app`.
 
 ## Install a signed build

@@ -25,6 +25,7 @@ const labels = {
   close: "Close",
   codex: "Codex",
   committedRevision: "Committed revision",
+  composerProjectPrompt: "Select a project or add a folder before you send the message.",
   config: "Config",
   confirm: "Confirm ",
   connectionCommentsLimit: "Connection comments can contain up to 65,536 characters in total.",

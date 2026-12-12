@@ -7,14 +7,18 @@ export = {
     version: "0.1.0",
   },
   build: {
-    bun: { entrypoint: "src/main/index.ts" },
+    bun: { entrypoint: "src/main/index.ts", external: ["@napi-rs/canvas"] },
     copy: {
       ".local/codex": "codex",
       ".local/telete": "telete",
       legal: "legal",
+      "node_modules/@napi-rs/canvas": "node_modules/@napi-rs/canvas",
+      "node_modules/@napi-rs/canvas-darwin-arm64": "node_modules/@napi-rs/canvas-darwin-arm64",
+      "src/view/framebook.html": "views/framebook/index.html",
       "src/view/index.html": "views/main/index.html",
       "src/view/styles.css": "views/main/styles.css",
       "tools/search": "search",
+      "vendor/framebook/frontend/styles.css": "views/framebook/styles.css",
     },
     mac: {
       bundleMode: "expanded",
@@ -23,7 +27,10 @@ export = {
       icons: "assets/Principia.iconset",
     },
     mainProcess: "bun",
-    views: { main: { entrypoint: "src/view/desktop.tsx" } },
+    views: {
+      framebook: { entrypoint: "src/view/framebook-editor.ts" },
+      main: { entrypoint: "src/view/desktop.tsx" },
+    },
   },
   runtime: {
     exitOnLastWindowClosed: true,

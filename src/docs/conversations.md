@@ -6,12 +6,18 @@ a Codex thread in the interface.
 
 ## Use workspace tabs
 
-A tab shows a chat, an Ashtray record, or the Active jobs monitor. The sidebar
-lists the open tabs for this window. Enter part of a title in the tab search
-field to find an open page. Select the title to switch to that page.
+Select **New tab** or open Principia. Select one of the four buttons.
 
-Select **New tab** to open another composer. If the current chat has a
-project, the new composer starts with that project selected.
+| Tab type | Action |
+| --- | --- |
+| [Framebook](framebook.md) | Arrange screens and annotate frames. |
+| **Chat** | Ask Codex a question or request work. |
+| [Draft](ashtray.md#create-a-draft) | Propose changes for a project. |
+| [Observation](ashtray.md#create-an-observation) | Map existing connections in a project. |
+
+The sidebar lists the open tabs for this window. Enter a type or part of a
+title in the search field. Select a result to switch tabs. **Chat history**
+and **Active jobs** open their pages directly.
 
 Each composer keeps its text, attachments, settings, and project while you
 switch tabs. The first message opens the new thread in the same tab.
@@ -24,21 +30,24 @@ tab. Point to the chat tab to read **Working**. A screen reader includes
 Select the close button beside a tab title to close the page. A running
 turn continues. Open the saved chat again from [Chat history](#manage-history).
 When you close the active tab, Principia selects the next tab in the list,
-or the preceding tab if you closed the last entry. An empty window opens a
-fresh chat composer.
+or the preceding tab if you closed the last entry. When you close the last tab,
+Principia shows the four buttons again.
 
 ## Start a chat
 
-1. Select **New tab**. Keep the selection in the **Project** menu, choose
-   another project, or select **Profile workspace** for a chat without a project.
-2. Set **Model**, **Reasoning effort**, **Speed**, and [**Permissions**](#permissions).
-3. Enter a message. Select **Send message**.
+1. Select **New tab**, then **Chat**.
+2. Keep the current [project](#project-folders), select another project, or
+   select **Profile workspace** for a chat without a project.
+3. Select the **Model settings** gear. Set **Model**, **Reasoning effort**,
+   **Speed**, and [**Permissions**](#permissions). Close the dialog.
+4. Enter a message. Select **Send message**.
 
 Press **Enter** to send the message from the text field. Press **Shift+Enter**
 to start a new line.
 
-Principia saves these settings as defaults for new chats. It uses the saved
-**Chat type** selection when you start a chat in a project folder.
+Changes in **Model settings** take effect when you select a value.
+Principia saves the settings of a new composer as defaults. The tab button
+you select determines the initial **Chat type**.
 
 **Speed** starts at **Normal**. You can also select **Fast** or **Ultra**
 when your model and workspace support them. If you change models, Principia
@@ -123,14 +132,19 @@ Principia keeps your selected width for the current app session.
 
 ## Project folders
 
-1. Select **New tab**.
-2. Choose a folder from **Project** at the start of the header settings row.
-   To add a project, select **Add folder** and choose an existing local folder.
-3. Select **Chat**, **Ashtray draft**, or **Ashtray observation** with the
-   **Chat type** toggle in the chat header.
+1. Select **New tab**. Principia selects the current chat’s project if it has one.
+2. Select the **Project** value to advance to the next option. Select the
+   down arrow to open the list and choose a specific folder. To add a
+   project, select **Add folder** and choose an existing local folder.
+3. Select **Chat**, **Draft**, or **Observation**. Use **Chat type** to
+   change the selection before you send the first message.
 
-You can change the project before you send the first message. The composer
-keeps the message text and attachments.
+Both buttons return to the first option after the last one. Use the arrow
+keys in an open list. Press **Escape** to close the list.
+
+Drafts and observations require a project. If you select **Profile
+workspace**, the composer keeps the type and waits for a project. You can
+change the project or type and keep your text and attachments.
 
 Follow the Ashtray guide to [create a draft](ashtray.md#create-a-draft) or
 [create an observation](ashtray.md#create-an-observation).
@@ -176,7 +190,8 @@ If Codex cannot reload a chat, send the message again.
 
 ## Permissions
 
-Use **Permissions** in the chat header to set the access for the next turn.
+Select **Model settings** in the chat header. Use **Permissions** to set
+the access for the next turn.
 Principia saves the selected mode with the chat when you send the message.
 
 | Mode | Access |

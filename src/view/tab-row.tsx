@@ -8,7 +8,7 @@ import { optionalAttribute } from "./optional-attribute";
 
 interface TabLabel {
   readonly title: string;
-  readonly icon: "message" | "matrix" | "monitor";
+  readonly icon: IconName;
 }
 
 interface TabIndicator {

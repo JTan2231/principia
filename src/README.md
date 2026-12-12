@@ -1,7 +1,7 @@
 # Desktop application
 
 Principia runs on Apple silicon Macs. The desktop application owns the chat
-interface and its connection to the bundled Codex App Server.
+interface, the connection to Codex App Server, and the local Framebook editor.
 
 The renderer sends requests to the main process through native Electrobun
 RPC. The main process communicates with Codex App Server over standard input
@@ -15,16 +15,19 @@ and output. It uses the bundled Telete executable for managed CI.
 | Managed CI approval records and last observed job results | Principia stores these records in its application data directory. |
 | Live CI jobs and queue state | Telete stores these records in the repository's configured state directory. |
 | ChatGPT session credentials | Codex uses macOS Keychain. |
+| Framebook workspaces and PNG exports | Framebook saves files at the locations you select. |
 | Saved proposals and observation matrices | Ashtray stores these files in `~/.ashtray`. |
 
-Open Principia and [sign in](docs/runtime.md#sign-in). Select **New tab**.
-Enter a message and select **Send message**. To open Principia from a checkout,
+Select **Framebook** to edit local screens. To start a chat,
+[sign in](docs/runtime.md#sign-in) and select **Chat**. Enter a message
+and select **Send message**. To open Principia from a checkout,
 follow [Run from source](../ci/docs/build.md#run-from-source).
 
 ## Documentation
 
 - [Runtime and sign-in](docs/runtime.md)
-- [Chats, projects, and permissions](docs/conversations.md)
+- [Framebook workspaces and exports](docs/framebook.md)
+- [Tabs, chats, projects, and permissions](docs/conversations.md)
 - [Ashtray drafts and observations](docs/ashtray.md)
 - [Managed CI](docs/managed-ci/README.md)
 - [Active jobs](docs/telete-activity/README.md)
