@@ -59,8 +59,14 @@ const resumeProjectThread = async (
 
 /* oxlint-enable eslint/no-await-in-loop */
 
+const ashtrayConfig = (write = false): Record<string, string | number> => {
+  let access = "read";
+  if (write) { access = "write"; }
+  return { "mcp_servers.ashtray.env.PRINCIPIA_ASHTRAY_ACCESS": access, thread_unload_delay_secs: 0 };
+};
+
 class ProjectThreads {
-  private readonly applied = new Map<string, ProjectInstructions["mode"] | "default">();
+  private readonly applied = new Map<string, { mode: ProjectInstructions["mode"] | "default"; ashtrayWrite: boolean }>();
   private readonly transport: Transport;
   private readonly read: CodexServiceOptions["readProjectInstructions"];
 
@@ -76,8 +82,8 @@ class ProjectThreads {
     return nullable();
   }
 
-  public remember(threadId: string, instructions: Readonly<ProjectInstructions> | null): void {
-    this.applied.set(threadId, instructions?.mode ?? "default");
+  public remember(threadId: string, instructions: Readonly<ProjectInstructions> | null, ashtrayWrite = false): void {
+    this.applied.set(threadId, { ashtrayWrite, mode: instructions?.mode ?? "default" });
   }
 
   public forget(threadId: string): void {
@@ -88,25 +94,23 @@ class ProjectThreads {
     this.applied.clear();
   }
 
-  public requiresReload(threadId: string, instructions: Readonly<ProjectInstructions> | null): boolean {
+  public requiresReload(threadId: string, instructions: Readonly<ProjectInstructions> | null, ashtrayWrite = false): boolean {
     const applied = this.applied.get(threadId);
-    if (instructions) {
-      return applied !== instructions.mode;
-    }
-    return applied === "override" || applied === "checkout";
+    if (!applied) { return Boolean(instructions); }
+    return applied.ashtrayWrite !== ashtrayWrite || applied.mode !== (instructions?.mode ?? "default");
   }
 
   public async create({
-    cwd, developerInstructions, effort, folder, fork, instructions, model, speed,
+    ashtrayWrite, cwd, developerInstructions, effort, folder, fork, instructions, model, speed,
   }: Readonly<{
-    cwd: string; developerInstructions?: string; folder?: Readonly<ProjectFolder>; fork?: Readonly<{ threadId: string; lastTurnId: string }>;
+    ashtrayWrite?: boolean; cwd: string; developerInstructions?: string; folder?: Readonly<ProjectFolder>; fork?: Readonly<{ threadId: string; lastTurnId: string }>;
     instructions: Readonly<ProjectInstructions> | null; effort?: string | null; model?: string; speed?: ModelSpeed;
   }>): Promise<Created> {
     const project = projectInstructionOverrides(Boolean(folder), instructions, developerInstructions);
     const params = {
       ...project,
-      ...(hasText(effort) && { config: { ...project.config, model_reasoning_effort: effort } }),
       approvalPolicy: "never" as const,
+      config: { ...project.config, ...ashtrayConfig(ashtrayWrite), ...(hasText(effort) && { model_reasoning_effort: effort }) },
       cwd,
       ephemeral: false,
       model,
@@ -122,13 +126,14 @@ class ProjectThreads {
     const result = await create();
     const { thread } = result;
     verifyThreadFolder({ cwd: result.cwd, projectId: thread.projectId }, folder, "Codex could not assign the new chat to the project.");
-    this.remember(thread.id, instructions);
+    this.remember(thread.id, instructions, ashtrayWrite);
     return result;
   }
 
   public async resume(threadId: string, {
-    cwd, fresh, instructions, linked, speed, workflow,
+    ashtrayWrite, cwd, fresh, instructions, linked, speed, workflow,
   }: Readonly<{
+    ashtrayWrite?: boolean;
     cwd?: string;
     fresh?: Readonly<{ model: string | null; reasoningEffort: string | null }>;
     instructions: Readonly<ProjectInstructions> | null;
@@ -145,15 +150,16 @@ class ProjectThreads {
       ...(speed && { serviceTier: tierFromSpeed(speed) }),
       threadId,
       ...project,
+      config: { ...project.config, ...ashtrayConfig(ashtrayWrite) },
     };
-    if (!this.requiresReload(threadId, instructions)) {
+    if (!this.requiresReload(threadId, instructions, ashtrayWrite)) {
       return this.transport.request("thread/resume", params);
     }
     await resetProjectThread(this.transport, threadId, Boolean(fresh));
     return resumeProjectThread(this.transport, {
       ...params,
       ...(fresh && { model: optional(fresh.model) }),
-      ...(hasText(fresh?.reasoningEffort) && { config: { ...project.config, model_reasoning_effort: fresh.reasoningEffort } }),
+      ...(hasText(fresh?.reasoningEffort) && { config: { ...params.config, model_reasoning_effort: fresh.reasoningEffort } }),
     });
   }
 }

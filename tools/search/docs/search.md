@@ -1,6 +1,8 @@
 # Search options and data coverage
 
-Search matches literal text without regard to case.
+Search matches literal text without regard to case. Use
+[Ashtray search](../../../apps/ashtray/docs/commands.md#search-the-store)
+to search all saved drafts and observations by name or entry text.
 
 ## CLI
 

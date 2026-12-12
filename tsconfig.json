@@ -10,6 +10,7 @@
     "module": "Preserve",
     "moduleResolution": "Bundler",
     "paths": {
+      "#ashtray/*": ["./apps/ashtray/*"],
       "#src/*": ["./src/*"],
       "#framebook/*": ["./apps/framebook/*"],
       "electrobun": ["./.hutch/devkit/api/sdks/main/index.ts"],

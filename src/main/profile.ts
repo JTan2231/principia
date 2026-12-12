@@ -6,7 +6,7 @@ const privateFileMode = 0o600;
 
 const tomlString = (value: string): string => JSON.stringify(value).replaceAll("\u007F", String.raw`\u007F`);
 
-const config = (profile: string, searchDirectory: string): string => `approval_policy = "never"
+const config = (profile: string, appDirectory: string): string => `approval_policy = "never"
 sandbox_mode = "read-only"
 cli_auth_credentials_store = "keyring"
 forced_login_method = "chatgpt"
@@ -35,11 +35,17 @@ enabled = true
 
 [mcp_servers.principia]
 command = ${tomlString(process.execPath)}
-args = ["--no-env-file", ${tomlString(nodePath.join(searchDirectory, "mcp.ts"))}, ${tomlString(profile)}]
-cwd = ${tomlString(searchDirectory)}
+args = ["--no-env-file", ${tomlString(nodePath.join(appDirectory, "search", "mcp.ts"))}, ${tomlString(profile)}]
+cwd = ${tomlString(nodePath.join(appDirectory, "search"))}
+
+[mcp_servers.ashtray]
+command = ${tomlString(process.execPath)}
+args = ["--no-env-file", ${tomlString(nodePath.join(appDirectory, "ashtray", "mcp", "index.ts"))}, "--managed"]
+cwd = ${tomlString(nodePath.join(appDirectory, "ashtray"))}
+env = { PRINCIPIA_ASHTRAY_ACCESS = "read" }
 `;
 
-const prepareProfile = async (dataDirectory: string, searchDirectory: string): Promise<{ codexHome: string; cwd: string }> => {
+const prepareProfile = async (dataDirectory: string, appDirectory: string): Promise<{ codexHome: string; cwd: string }> => {
   const profile = nodePath.resolve(dataDirectory);
   const codexHome = nodePath.join(profile, "codex");
   const cwd = nodePath.join(profile, "workspace");
@@ -51,7 +57,7 @@ const prepareProfile = async (dataDirectory: string, searchDirectory: string): P
   );
 
   const temporary = nodePath.join(codexHome, `config.${process.pid}.tmp`);
-  await writeFile(temporary, config(profile, searchDirectory), { mode: privateFileMode });
+  await writeFile(temporary, config(profile, appDirectory), { mode: privateFileMode });
   await rename(temporary, nodePath.join(codexHome, "config.toml"));
   return { codexHome, cwd };
 };

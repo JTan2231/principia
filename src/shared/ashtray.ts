@@ -1,13 +1,7 @@
-type AshtrayChangeKind = "addition" | "modification" | "removal";
+import type { Change, Connection, Kind } from "#ashtray/core/model";
 
-interface AshtrayChange {
-  id: number;
-  pair: readonly [string, string];
-  kind: AshtrayChangeKind;
-  layer: string;
-  text: string;
-  references: string;
-}
+type AshtrayChangeKind = Kind;
+type AshtrayChange = Change<number>;
 
 interface AshtrayDraft {
   name: string;
@@ -31,11 +25,8 @@ interface DraftTabStatus {
     "permissionRequired" | "completed" | "failed" | "interrupted" | "unknown" | "readOnly";
 }
 
-interface AshtrayObservationConnection {
-  id: number;
-  pair: readonly [string, string];
-  layer: string;
-  description: string;
+interface AshtrayObservationConnection extends Connection<number> {
+  readonly layer: string;
 }
 
 interface AshtrayObservation {

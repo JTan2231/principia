@@ -1,0 +1,154 @@
+import type { Matrix, RecordKind } from "../core/model";
+import { checkName, emptyMatrix, isName, validate } from "../core/model";
+import { encode, parseDocument } from "../core/codec";
+import { hasCode, locked } from "./lock";
+import { link, lstat, open, readFile, readdir, rename, stat, unlink } from "node:fs/promises";
+import { homedir } from "node:os";
+import pathTools from "node:path";
+
+const privateFile = 0o600;
+const suffix = ".json";
+const directory = (type: RecordKind): string => {
+  const home = homedir();
+  if (!pathTools.isAbsolute(home)) { throw new Error("cannot determine an absolute home directory for the Ashtray store"); }
+  if (type === "draft") { return pathTools.join(home, ".ashtray"); }
+  return pathTools.join(home, ".ashtray", "observations");
+};
+const message = (error: unknown): string => {
+  if (error instanceof Error) { return error.message; }
+  return String(error);
+};
+const missing = (type: RecordKind, name: string): Error => new Error(`${type} '${name}' does not exist`);
+const used = (type: RecordKind, name: string): Error => new Error(`${type} '${name}' already exists`);
+// oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- TextDecoder reads the supplied byte view without modification.
+const decodeText = (bytes: Readonly<Uint8Array>): string => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+
+const list = async (type: RecordKind): Promise<string[]> => {
+  const root = directory(type);
+  return locked(root, false, async () => {
+    try {
+      const entries = await readdir(root, { withFileTypes: true });
+      return entries.filter((entry: Readonly<{ name: string; isFile: () => boolean }>) => entry.isFile() && entry.name.endsWith(suffix))
+        .map((entry: Readonly<{ name: string }>) => entry.name.slice(0, -suffix.length)).filter(name => isName(name)).toSorted();
+    } catch (error) {
+      if (hasCode(error, "ENOENT")) { return []; }
+      throw error;
+    }
+  });
+};
+const checked = (context: string, operation: () => Matrix): Matrix => {
+  try {
+    return operation();
+  } catch (error) {
+    throw new Error(`${context}: ${message(error)}`, { cause: error });
+  }
+};
+const readDocument = (type: RecordKind, name: string, { source, path }: Readonly<{ source: string; path?: string }>): Matrix => {
+  let context = `read ${type} JSON`;
+  if (typeof path === "string") { context = `read ${type} from ${path}`; }
+  const matrix = checked(context, () => parseDocument(type, source));
+  return checked(`invalid ${type} '${name}'`, () => validate(matrix));
+};
+const load = async (type: RecordKind, name: string): Promise<Matrix> => {
+  const path = pathTools.join(directory(type), checkName(name) + suffix);
+  const bytes = await readFile(path).catch((error: unknown): never => {
+    if (hasCode(error, "ENOENT")) { throw missing(type, name); }
+    throw new Error(`open ${path}: ${message(error)}`, { cause: error });
+  });
+  return readDocument(type, name, { path, source: decodeText(bytes) });
+};
+const exists = async (path: string): Promise<boolean> => {
+  try {
+    await lstat(path);
+    return true;
+  } catch (error) {
+    if (hasCode(error, "ENOENT")) { return false; }
+    throw error;
+  }
+};
+// oxlint-disable-next-line eslint/max-statements -- Close and remove only the temporary file that this transaction created.
+const publish = async (path: string, source: string, replace: boolean): Promise<void> => {
+  const temporary = pathTools.join(pathTools.dirname(path), `.ashtray-${crypto.randomUUID()}`);
+  const file = await open(temporary, "wx", privateFile);
+  try {
+    try {
+      await file.writeFile(source);
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    if (replace) {
+      await rename(temporary, path);
+      return;
+    }
+    await link(temporary, path);
+  } catch (error) {
+    await unlink(temporary).catch(() => false);
+    throw error;
+  }
+  await unlink(temporary);
+};
+const existingClaim = async (path: string, source: string, label: string): Promise<boolean> => {
+  try {
+    const info = await lstat(path);
+    if (info.isFile()) {
+      const bytes = await readFile(path);
+      if (bytes.equals(Buffer.from(source))) { return true; }
+    }
+    throw new Error(`The Ashtray ${label} already exists with different content.`);
+  } catch (error) {
+    if (hasCode(error, "ENOENT")) { return false; }
+    throw error;
+  }
+};
+type Save = { readonly mode: "create"; readonly json?: never } | { readonly mode: "set" | "claim"; readonly json: string };
+const save = async (type: RecordKind, name: string, { mode, json }: Save): Promise<void> => {
+  const root = directory(type);
+  const path = pathTools.join(root, checkName(name) + suffix);
+  const source = json ?? encode(emptyMatrix(type));
+  readDocument(type, name, { source });
+  // A completed desktop save can be retried even if the store is now read-only.
+  const claimed = async (): Promise<boolean> => mode === "claim" && await existingClaim(path, source, `${type} ${name}`);
+  if (await claimed()) { return; }
+  await locked(root, true, async () => {
+    try {
+      await publish(path, source, mode === "set");
+    } catch (error) {
+      if (!hasCode(error, "EEXIST")) { throw error; }
+      if (await claimed()) { return; }
+      throw used(type, name);
+    }
+  });
+};
+const renameFile = async (type: RecordKind, name: string, destination: string): Promise<void> => {
+  const source = pathTools.join(directory(type), name + suffix);
+  const target = pathTools.join(directory(type), destination + suffix);
+  const info = await stat(source);
+  if (!info.isFile()) { throw missing(type, name); }
+  if (await exists(target)) { throw used(type, destination); }
+  await rename(source, target);
+};
+const move = async (type: RecordKind, name: string, destination?: string): Promise<void> => {
+  const root = directory(type);
+  const path = pathTools.join(root, checkName(name) + suffix);
+  if (typeof destination === "string") { checkName(destination); }
+  await locked(root, true, async () => {
+    try {
+      if (typeof destination !== "string") { await unlink(path); return; }
+      await renameFile(type, name, destination);
+    } catch (error) {
+      if (hasCode(error, "ENOENT")) { throw missing(type, name); }
+      throw error;
+    }
+  });
+};
+const update = async (type: RecordKind, name: string, edit: (matrix: Matrix) => Matrix): Promise<Matrix> => {
+  const root = directory(type);
+  const path = pathTools.join(root, checkName(name) + suffix);
+  return locked(root, true, async () => {
+    const updated = validate(edit(await load(type, name)));
+    await publish(path, encode(updated), true);
+    return updated;
+  });
+};
+export { decodeText, list, load, message, move, save, update };

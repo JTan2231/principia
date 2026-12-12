@@ -75,6 +75,11 @@ const preparedSettings = async (
   return { ...prepared, startingSettings: { effort: nullable(effort), model, speed } };
 };
 
+// The Ashtray store is outside the project. Grant writes only to ordinary
+// Full Access chats. Structured turns save through the desktop after validation.
+const ashtrayWrite = (context: DeepReadonly<Context>): boolean =>
+  context.permissions === "full-access" && context.mode === "chat" && !context.discussion && !context.discussionContinuation;
+
 const startThread = async (
   // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Preparing a thread records live conversation state.
   { conversation, history, transport }: Readonly<ThreadOptions>,
@@ -89,6 +94,7 @@ const startThread = async (
     return fresh;
   }
   return history.startEmpty({
+    ashtrayWrite: ashtrayWrite(context),
     developerInstructions: structuredInstructions(context),
     folder,
     instructions,
@@ -107,6 +113,7 @@ const resumeThread = async (
   const { folder, instructions, cwd, discussionContinuation } = context;
   const fresh = options.conversation.fresh.has(threadId);
   const current = await options.history.resumeIdle(threadId, cwd, {
+    ashtrayWrite: ashtrayWrite(context),
     developerInstructions: structuredInstructions(context),
     discussion: discussionContinuation?.record,
     instructions,

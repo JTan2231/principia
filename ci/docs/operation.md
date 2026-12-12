@@ -56,11 +56,15 @@ Electrobun, and runs type-aware Oxlint and TypeScript. It prepares the
 Codex and Telete packages and [builds the signed app](build.md#check-and-build).
 A check-only job ends after the signed build.
 
+Each desktop build checks both [Ashtray entry points](build.md#build-ashtray).
+Run `bun run check:ashtray` to bundle the CLI and MCP server directly.
+
 During the check stage, CI checks the types and builds the bundles for the
 search CLI, the active jobs CLI, and the Principia MCP server. CI runs these
 checks when the Git diff includes paths under `tools/search/` or
-`tools/active-jobs/`. Run `bun run check:search` to check all three entry points
-directly.
+`tools/active-jobs/`. Run `bun run desktop:prepare` to resolve the shared
+desktop types. Then run `bun run check:search` to check all three entry
+points directly.
 
 CI compares the checked commit with its merge base on `master`. For a commit
 in `master`, CI compares the commit with its first parent. The diff includes

@@ -65,6 +65,7 @@ class ChatNameRequest {
         include_collaboration_mode_instructions: false,
         include_environment_context: false,
         include_environment_context_time: false,
+        "mcp_servers.ashtray.enabled": false,
         "mcp_servers.principia.enabled": false,
         project_doc_max_bytes: 0,
         "skills.include_instructions": false,

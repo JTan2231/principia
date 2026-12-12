@@ -48,10 +48,25 @@ base from upstream Telete. It applies the incremental Git bundle in
 `scripts/telete-source` for the pinned features, including submission
 ownership and operation process records.
 
-`telete:prepare` builds for Apple silicon with the pinned source's Rust
-toolchain and Cargo lock file. It signs the executable and records its
+`telete:prepare` runs `scripts/prepare-telete.sh`. It builds Telete for
+Apple silicon with the pinned source's Rust toolchain and Cargo lock file. It signs the executable and records its
 SHA-256 digest in the package manifest. The package includes the Telete
 manual and [license records](../../legal/README.md#distribution).
+
+## Build Ashtray
+
+Edit the [Ashtray app](../../apps/ashtray/README.md) in `apps/ashtray/`.
+Use the root Bun version, package manifest, TypeScript configuration,
+and Oxlint rules. Ashtray uses only Bun and operating system APIs. Its
+[Unicode data](../../legal/README.md) ships with the app.
+
+Run [Check and build](#check-and-build) from the repository root.
+The build bundles the CLI and MCP entry points to check their imports.
+Electrobun includes the store in the main process and copies the app
+to `Contents/Resources/app/ashtray`. Both entry points use relative
+imports within that directory. See [Start the CLI](../../apps/ashtray/docs/commands.md#start-the-cli)
+and [Start a standalone server](../../apps/ashtray/docs/mcp.md#start-a-standalone-server)
+for source and installed commands.
 
 ## Build Framebook
 

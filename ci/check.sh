@@ -27,6 +27,7 @@ if [[ $(bun --version 2>/dev/null || true) != "$bun_version" ]]; then
 fi
 
 bun install --frozen-lockfile
+bun run desktop:prepare
 if [[ -n ${TELETE_CONTEXT:-} && ${1:-} != --prepare-installation ]]; then
     base=$(git merge-base "$commit" refs/heads/master)
     if [[ $base == "$commit" ]]; then
@@ -41,7 +42,6 @@ if [[ -n ${TELETE_CONTEXT:-} && ${1:-} != --prepare-installation ]]; then
     fi
 fi
 
-bun run desktop:prepare
 bun run lint
 bun run typecheck
 
@@ -59,11 +59,11 @@ if [[ -n ${TELETE_CONTEXT:-} ]]; then
     package_root=$ci_cache/codex/$package_key
     PRINCIPIA_CODEX_BUILD_DIR="$package_root" bun run codex:prepare
 
-    telete_key=$(git rev-parse HEAD:scripts/telete-commit HEAD:scripts/prepare-tools.sh \
+    telete_key=$(git rev-parse HEAD:scripts/telete-commit HEAD:scripts/prepare-telete.sh \
         HEAD:scripts/telete-notices.sh HEAD:scripts/verify-telete.sh \
         HEAD:scripts/telete-source/base HEAD:scripts/telete-source/managed-ci.bundle | git hash-object --stdin)
     telete_root=$ci_cache/telete/$telete_key
-    ./scripts/prepare-tools.sh --telete "$telete_root"
+    ./scripts/prepare-telete.sh "$telete_root"
 
     # Give the packager its usual workspace paths. On APFS this clones the files.
     mkdir -p .local

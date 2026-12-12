@@ -11,6 +11,7 @@ export = {
     copy: {
       ".local/codex": "codex",
       ".local/telete": "telete",
+      "apps/ashtray": "ashtray",
       "apps/framebook/frontend/styles.css": "views/framebook/styles.css",
       legal: "legal",
       "node_modules/@napi-rs/canvas": "node_modules/@napi-rs/canvas",
