@@ -1,6 +1,10 @@
 export type SearchKind = "chat" | "draft" | "activity";
 
 export interface SearchRecord {
+  readonly deviceId?: string;
+  readonly profileId?: string;
+  readonly initiatorId?: string;
+  readonly requesterId?: string;
   readonly kind: SearchKind;
   readonly id: string;
   readonly timestamp: number;

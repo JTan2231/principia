@@ -1,5 +1,6 @@
 import type { ChatSummary } from "./snapshots";
 import { ChatTitle } from "./chat-title";
+import { DeviceLabel } from "#devices/view";
 import { Icon } from "./icon";
 import React from "react";
 import type { SidebarProps } from "./chat-sidebar-types";
@@ -31,7 +32,7 @@ const ChatLink = ({
   const chatLinkTitle = (
     <span className="history-item-label">
       <span className="chat-link-title"><ChatTitle chat={item} /></span>
-      <span className="history-item-project">{project ?? item.projectId ?? "Profile workspace"}</span>
+      <span className="history-item-project"><DeviceLabel id={item.id} />{project ?? item.projectId ?? "Profile workspace"}</span>
     </span>
   );
   const chatCiAttention = attention && (

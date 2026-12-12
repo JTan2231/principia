@@ -1,8 +1,10 @@
+import type { Action, RemoteCall, Roster } from "#devices/types";
 import type { AshtrayConnectionComment, AshtrayDraft, AshtrayObservation, DraftTabStatus, RevisionState } from "./ashtray";
 import type { AttachmentRequests, ChatImage, Request } from "./chat-attachments";
 import type { ChatStartingSettings, ModelOption, ModelSpeed } from "./model-speed";
 import type { EditorAction, FramebookRequests } from "./framebook";
 import type { JobReportState, ManagedCiAction, ManagedCiOptions, ManagedCiScope, ManagedCiSummary } from "./managed-ci";
+import type { Origin, TurnActivityStatus } from "./active-jobs";
 import type { TeleteConfigDocument, TeleteConfigFile, TeleteConfigSaveResult, TeleteDryRun } from "./telete-configuration";
 import type { TeleteDashboardSnapshot, TeleteDashboardUpdate } from "./telete-dashboard";
 import type { DeepReadonly } from "./readonly";
@@ -10,7 +12,6 @@ import type { DraftReviewState } from "./draft-review";
 import type { ProjectInstructions } from "./project-instructions";
 import type { QuotaLimit } from "./quota";
 import type { RPCSchema } from "electrobun/view";
-import type { TurnActivityStatus } from "./active-jobs";
 
 type TurnStatus = "inProgress" | "completed" | "interrupted" | "failed";
 
@@ -69,7 +70,7 @@ interface DraftDiscussion {
   readonly createdAt: number;
 }
 
-interface ChatSummary {
+interface ChatSummary extends Origin {
   id: string;
   path: string | null;
   recordName?: string;
@@ -127,7 +128,7 @@ type Message = ActivityMessage | (MessageContent & (
   { kind: "user"; } | { kind: "assistant"; phase?: "commentary" | "partial_answer" | "final_answer" | null; }
 ));
 
-interface ChatTurn {
+interface ChatTurn extends Origin {
   id: string;
   status: TurnStatus;
   messages: readonly Message[];
@@ -137,7 +138,7 @@ interface Page<Item> { data: Item[]; nextCursor: string | null; }
 
 type ChatPage = Page<ChatTurn> & { chat: ChatSummary; ashtray?: AshtrayChat; draftReview?: DraftReviewState; };
 
-interface Generation {
+interface Generation extends Origin {
   threadId: string | null;
   /** Initial sidebar entry until the chat appears in history. */
   chat?: ChatSummary;
@@ -163,7 +164,7 @@ type AppEvent =
   | { type: "state"; state: AppState; }
   | { type: "historyChanged"; threadId?: string; }
   | { type: "chatDeleted"; threadId: string; }
-  | { type: "chatActivity"; threadId: string; turnId: string; message: ActivityMessage; }
+  | (Origin & { type: "chatActivity"; threadId: string; turnId: string; message: ActivityMessage; })
   | { type: "projectsChanged"; }
   | { type: "jobReportChanged"; report: JobReportState; }
   | { type: "managedCiChanged"; summary: ManagedCiSummary; }
@@ -253,13 +254,17 @@ type AppBridge = {
 } & { readonly subscribe: (listener: AppEventListener) => () => void; };
 
 interface DesktopRPC {
-  bun: RPCSchema<{ requests: Pick<AppRequests, keyof AppRequests>; }>;
+  bun: RPCSchema<{ requests: Pick<AppRequests, keyof AppRequests> & {
+    devices: Request<Action, Roster>;
+    remote: Request<RemoteCall, unknown>;
+  }; }>;
   webview: RPCSchema<{
     messages: { appEvent: AppEvent; framebookCommand: EditorAction; };
     requests: { confirmFramebookClose: Request<undefined, boolean>; };
   }>;
 }
 
+export type { Channel } from "#devices/types";
 export type { ChatImage, ChatVideo } from "./chat-attachments";
 export type { DraftTabStatus } from "./ashtray";
 export type { QuotaLimit } from "./quota";

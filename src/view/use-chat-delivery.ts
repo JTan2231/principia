@@ -194,6 +194,15 @@ const useApprovals = (bridge: AppBridge, setResponseError: ChatDeliveryResult["s
 };
 const clientIdWordCount = 4;
 
+const restoreMessage = (params: Readonly<Parameters<AppBridge["send"]>[0]>, clientId: string, targetId?: string): MessageDraft => {
+  const destination = targetId ?? params.draftDiscussion?.threadId ?? params.projectId;
+  return {
+    images: params.images,
+    ...(destination?.startsWith("@") === true && { retry: { clientId, destination, text: params.text } }),
+    text: params.text,
+  };
+};
+
 const sendFromDraft = (
   { bridge, connection: { latestApp, refresh }, navigation: { startFirstSend, resolveFirstSend, failFirstSend }, actions: { setActionError }, setOptions }: DeliverySources,
   { holdDraft, setDrafts, setSending }: DraftDelivery, setResponseError: ChatDeliveryResult["setResponseError"],
@@ -204,7 +213,7 @@ const sendFromDraft = (
     refresh(targetId);
   };
   const sendMessage = async (params: Readonly<Parameters<AppBridge["send"]>[0]>, key: string): Promise<void> => {
-    const clientId = globalThis.crypto.getRandomValues(new Uint32Array(clientIdWordCount)).join("-");
+    const clientId = params.clientId ?? globalThis.crypto.getRandomValues(new Uint32Array(clientIdWordCount)).join("-");
     if (!hasText(params.threadId) && !startFirstSend(clientId, key)) { return; }
     const settleDraft = holdDraft(params);
     setActionError("");
@@ -229,7 +238,7 @@ const sendFromDraft = (
       if (!hasText(targetId) && !failFirstSend(clientId, Boolean(generation))) { return; }
       setDrafts(previous => {
         if (hasDraftContent(previous[targetId ?? key] ?? emptyDraft)) { return previous; }
-        return { ...previous, [targetId ?? key]: { images: params.images, text: params.text } };
+        return { ...previous, [targetId ?? key]: restoreMessage(params, clientId, targetId) };
       });
       if (hasText(targetId) && !hasText(params.threadId)) { recoverFirstSend(targetId, { chat: generation?.chat, clientId, params }); }
       if (!hasText(generation?.error)) { setResponseError(targetId ?? key, messageFor(error)); }

@@ -6,6 +6,7 @@ import { ImageBridge } from "./image-bridge";
 import React from "react";
 import { WorkspaceDialogs } from "./workspace-dialogs";
 import { WorkspaceMain } from "./workspace-main";
+import { useAccount } from "#devices/view";
 import { useChatWorkspace } from "./use-chat-workspace";
 import { useProjectConfiguration } from "./use-project-configuration";
 
@@ -42,8 +43,9 @@ const App = ({ bridge }: { readonly bridge: AppBridge }): React.ReactNode => {
   const configuration = useProjectConfiguration();
   const [instructionProjectId, setInstructionProjectId] = React.useState("");
   const closeProjectInstructions = React.useCallback(() => { setInstructionProjectId(""); }, []);
-  const commands = chatCommands(workspace, dialog);
-  const statusText = accountStatus(workspace.connection);
+  const account = useAccount(workspace.connection);
+  const commands = chatCommands({ ...workspace, connection: account }, dialog);
+  const statusText = accountStatus(account);
 
   return (
     <ImageBridge value={bridge}><div className="app-shell">

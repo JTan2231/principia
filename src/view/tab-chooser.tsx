@@ -7,6 +7,7 @@ import { TabChoice } from "./tab-choice";
 import type { TabType } from "./workspace-tabs";
 import { WorkspaceNotices } from "./workspace-notices";
 import { labels } from "./labels";
+import { useDesktop } from "#devices/view";
 
 const choices = ["framebook", "chat", "ashtray", "ashtray-observation"] as const;
 
@@ -15,6 +16,7 @@ const TabChooser = ({
 }: ProjectPickerActions & { readonly workspace: ChatWorkspace }): React.ReactNode => {
   const { navigation, viewport: { composer } } = workspace;
   const { chooseTabType, composerProjectId } = navigation;
+  const desktop = useDesktop();
   const grid = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => { grid.current?.querySelector("button")?.focus(); }, []);
   const choose = React.useCallback((type: TabType) => {
@@ -36,7 +38,7 @@ const TabChooser = ({
         openProjectConfiguration={openProjectConfiguration} />
     </div>
   </header>;
-  const buttons = choices.map(type => <TabChoice key={type} type={type} choose={choose} />);
+  const buttons = choices.filter(type => desktop || type !== "framebook").map(type => <TabChoice key={type} type={type} choose={choose} />);
   return <main className="workspace" aria-label={labels.newTab}>
     {header}
     <WorkspaceNotices workspace={workspace} />

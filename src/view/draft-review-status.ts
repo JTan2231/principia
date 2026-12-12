@@ -1,5 +1,6 @@
 import type { AppState, AshtrayChat, AshtrayDraft, AshtrayRevision, ChatPage } from "./snapshots";
 import { liveImplementation, recordedApproval } from "#src/shared/draft-review";
+import { scope, targetOf } from "#devices/bridge";
 import type { ImplementationPhase } from "#src/shared/draft-review";
 import { generationFor } from "./conversation";
 import { hasText } from "#src/shared/text";
@@ -14,7 +15,7 @@ interface ReviewStatus { readonly approved: boolean; readonly phase: Implementat
 
 const approvedPhase = ({ chat, saved, state, threadId }: ReviewSource, clientId?: string): ImplementationPhase => {
   if (!hasText(clientId)) { return "idle"; }
-  const live = generationFor(state, clientId);
+  const live = generationFor(state, scope(targetOf(threadId), clientId)) ?? generationFor(state, clientId);
   if (live && live.threadId === threadId) { return liveImplementation(live, chat?.permissions); }
   const attempt = saved?.implementation;
   if (saved?.draftName === chat?.draft?.name && attempt && attempt.phase !== "idle" && attempt.clientId === clientId) {

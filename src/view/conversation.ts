@@ -65,7 +65,7 @@ const generationTurn = (id: string, generation: Generation, existing?: ChatTurn)
   }
   const messages = new Map(existing?.messages.map(message => [message.clientId ?? message.id, message]));
   for (const message of generation.messages) { messages.set(message.clientId ?? message.id, message); }
-  return { id, messages: [...messages.values()], status: generationStatus[generation.phase] };
+  return { id, messages: [...messages.values()], requesterId: generation.requesterId ?? existing?.requesterId, status: generationStatus[generation.phase] };
 };
 const updatedTurn = (turn: ChatTurn, updates: ReadonlyMap<string, ActivityMessage>): ChatTurn => {
   const messages = new Map(turn.messages.map(message => [message.id, message]));

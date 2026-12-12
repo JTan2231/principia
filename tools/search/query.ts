@@ -1,3 +1,4 @@
+import { withOrigins } from "./origins";
 import { searchCodex } from "./codex";
 import { searchDrafts } from "./drafts";
 import { collectMatches, type SearchKind, type SearchResult } from "./search";
@@ -19,5 +20,5 @@ export const searchProfile = async (
   if (selected.has("draft")) {
     await searchDrafts(profile, offer);
   }
-  return results;
+  return withOrigins(profile, results);
 };

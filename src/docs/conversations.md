@@ -36,7 +36,8 @@ Principia shows the four buttons again.
 ## Start a chat
 
 1. Select **New tab**, then **Chat**.
-2. Keep the current [project](#project-folders), select another project, or
+2. Select the [execution device](devices.md#select-a-filesystem) in **Work on**.
+   Keep the current [project](#project-folders), select another project, or
    select **Profile workspace** for a chat without a project.
 3. Select the **Model settings** gear. Set **Model**, **Reasoning effort**,
    **Speed**, and [**Permissions**](#permissions). Close the dialog.

@@ -86,7 +86,7 @@ class CodexTransport {
     }
     await connection.ready;
     const structured = isDefined(params.outputSchema) && params.outputSchema !== null;
-    return connection.turns.start(params.threadId, { origin, structured }, async () => this.sendRequest(connection, "turn/start", params));
+    return connection.turns.start(params.threadId, { clientId: params.clientUserMessageId, origin, structured }, async () => this.sendRequest(connection, "turn/start", params));
   }
 
   private startChild(): Connection {

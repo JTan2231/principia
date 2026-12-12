@@ -1,3 +1,4 @@
+import { Devices } from "#devices/view";
 import { Icon } from "./icon";
 import React from "react";
 import { SidebarBrand } from "./sidebar-brand";
@@ -5,7 +6,8 @@ import type { SidebarProps } from "./chat-sidebar-types";
 import { labels } from "./labels";
 import { optionalAttribute } from "./optional-attribute";
 
-const SidebarHeader = ({ navigation, projectId, openHistory }: Pick<SidebarProps, "navigation"> & {
+const SidebarHeader = ({ navigation, projectId, openHistory, folders }: Pick<SidebarProps, "navigation"> & {
+  readonly folders: SidebarProps["feeds"]["folders"];
   readonly projectId?: string | null;
   readonly openHistory: () => void;
 }): React.ReactNode => {
@@ -24,6 +26,7 @@ const SidebarHeader = ({ navigation, projectId, openHistory }: Pick<SidebarProps
     <button className="history-button chat-link" type="button" aria-haspopup="dialog" onClick={openHistory}>
       <Icon name="history" size={17} />{labels.chatHistory}
     </button>
+    <Devices folders={folders} />
   </div>;
 };
 export { SidebarHeader };

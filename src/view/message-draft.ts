@@ -1,6 +1,8 @@
 import type { ChatImage } from "#src/shared/rpc";
+import { optionalAttribute } from "./optional-attribute";
 
 interface MessageDraft {
+  readonly retry?: { readonly clientId: string; readonly destination: string; readonly text: string };
   readonly staging?: string;
   readonly imageError?: string;
   readonly text: string;
@@ -21,4 +23,7 @@ const recoveredDraft = (draft?: MessageDraft, sent?: MessageDraft): MessageDraft
   return sent ?? emptyDraft;
 };
 
-export { recoveredDraft, submittedDraft, type MessageDraft, emptyDraft, hasDraftContent };
+const retryId = (retry: MessageDraft["retry"], text: string, destination?: string): string | undefined =>
+  optionalAttribute(retry?.text === text && retry.destination === destination, retry?.clientId ?? "");
+
+export { recoveredDraft, retryId, submittedDraft, type MessageDraft, emptyDraft, hasDraftContent };

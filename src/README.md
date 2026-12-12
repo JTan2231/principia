@@ -26,6 +26,7 @@ follow [Run from source](../ci/docs/build.md#run-from-source).
 
 ## Documentation
 
+- [Connect devices and choose an execution host](docs/devices.md)
 - [File ownership index](filesystem/ownership.md)
 - [Filesystem operations](filesystem/README.md)
 - [Runtime and sign-in](docs/runtime.md)

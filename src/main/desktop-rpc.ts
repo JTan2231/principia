@@ -1,9 +1,9 @@
 import { BrowserView, Utils } from "electrobun/main";
+import type { Channel, DesktopRPC } from "#src/shared/rpc";
 import type { Reply, RequestHandlers, RpcHost } from "./rpc-host";
 import { chatActions, draftActions, imageActions, sessionActions } from "./chat-rpc";
 import { maxIdentifierLength, maxSettingLength, text, validateChatDefaults, validateThread } from "./rpc-validation";
 import { ASHTRAY_GUIDELINES_MAX_LENGTH } from "#src/shared/ashtray";
-import type { DesktopRPC } from "#src/shared/rpc";
 import { chatLinkUrl } from "#src/shared/chat-link";
 import { framebookActions } from "./framebook-actions";
 import { isDefined } from "#src/shared/optional";
@@ -184,7 +184,7 @@ const navigationActions = (host: RpcHost): RequestHandlers<"addProjectFolder" | 
   },
 });
 
-const desktopRpc = (host: RpcHost): ReturnType<typeof BrowserView.defineRPC<DesktopRPC>> =>
+const desktopRpc = (host: RpcHost, channel: Channel): ReturnType<typeof BrowserView.defineRPC<DesktopRPC>> =>
   BrowserView.defineRPC<DesktopRPC>({
     handlers: {
       requests: {
@@ -198,6 +198,7 @@ const desktopRpc = (host: RpcHost): ReturnType<typeof BrowserView.defineRPC<Desk
           }
           Utils.clipboardWriteText(params.text);
         },
+        ...channel,
         ...framebookActions,
         ...chatActions(host),
         ...draftActions(host),

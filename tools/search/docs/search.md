@@ -82,3 +82,12 @@ milliseconds. CLI text output uses UTC and escapes control characters.
 | 0 | The command found at least one match or printed help. |
 | 1 | The command found zero matches. JSON output is `[]`. |
 | 2 | Input is invalid or a required source could not be read. Read the diagnostic on standard error. |
+
+## Device information
+
+Chat and activity results include the owning `profileId` when available.
+The `deviceId` identifies the execution device. The `initiatorId` identifies
+the device that started the chat. The `requesterId` identifies the device
+that requested the turn. An absent ID means that the origin is unknown.
+Search reads the selected profile. Open [Devices](../../../src/docs/devices.md)
+to view history across paired hosts.

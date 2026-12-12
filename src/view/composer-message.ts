@@ -3,6 +3,7 @@ import type { ChatWorkspace } from "./use-chat-workspace";
 import type { MessageDraft } from "./message-draft";
 import { conversationOptions } from "./message-options";
 import { hasText } from "#src/shared/text";
+import { retryId } from "./message-draft";
 
 const modelOptions = (
   { modelValue, modelOverride, effortValue, pendingEffort, selectedModel, speedOverride, speedValue }: ChatWorkspace["settings"],
@@ -16,14 +17,16 @@ const modelOptions = (
 
 const composerMessage = (
   { discussionSourceId, navigation, settings }: Pick<ChatWorkspace, "discussionSourceId" | "navigation" | "settings">,
-  { text, images }: MessageDraft
+  { text, images, retry }: MessageDraft
 ): Parameters<AppBridge["send"]>[0] => {
   const { selected, composerProjectId } = navigation;
+  const previous = retryId(retry, text, selected?.id ?? discussionSourceId ?? composerProjectId);
   if (!selected && hasText(discussionSourceId)) {
-    return { draftDiscussion: { threadId: discussionSourceId }, images, permissions: "read-only", text };
+    return { clientId: previous, draftDiscussion: { threadId: discussionSourceId }, images, permissions: "read-only", text };
   }
   const message: Parameters<AppBridge["send"]>[0] = {
     ...modelOptions(settings, Boolean(selected)),
+    clientId: previous,
     images,
     permissions: settings.permissionValue,
     text,

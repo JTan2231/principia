@@ -1638,3 +1638,40 @@ p, h1, h2 { margin: 0; }
 .tab-choice:hover, .tab-choice:focus-visible { border-color: var(--primary); color: var(--primary-dark); }
 .tab-choice:active { background: var(--primary-light); }
 .composer-project-prompt { flex-basis: 100%; font-size: 13px; color: var(--muted); }
+
+/* Device roster and execution location */
+.confirm-dialog:has(.device-page) { width: min(610px, calc(100% - 32px)); }
+.device-page { display: grid; gap: 14px; padding: 8px 20px 22px; max-height: 72vh; overflow: auto; font-size: 14px; }
+.device-page > div, .device-row > div, .device-row form {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.device-page > div > button, .device-status { margin-left: auto; }
+.device-row {
+  display: grid; gap: 10px; min-width: 0; padding: 14px; background: var(--surface);
+  border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere;
+}
+.device-row summary { color: var(--primary-dark); cursor: pointer; }
+.device-row details > * + * { display: block; margin-top: 10px; }
+.device-row code { display: block; margin-block: 6px; user-select: text; }
+.device-row small, .device-page p, .device-origin, .device-location, .device-select small {
+  font-size: 12px; color: var(--muted); line-height: 1.5;
+}
+.device-status { font-size: 12px; font-weight: 600; color: var(--muted); }
+.device-status[data-ready="true"] { color: #186943; }
+.device-page [role="alert"] { color: var(--danger); }
+.device-page input:not([type="checkbox"]), .device-page select, .device-select select {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; color: var(--ink);
+}
+.device-row input:not([type="checkbox"]) { flex: 1; min-width: 0; width: 100%; }
+.device-page button, .device-row button {
+  background: var(--primary-light); color: var(--primary-dark); border: none; border-radius: 7px; padding: 6px 10px;
+}
+.device-page button:hover { background: #e0d5fa; }
+.device-page button:disabled { opacity: .55; }
+.device-select { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); }
+.device-select select { max-width: 200px; }
+.device-location, .device-select small { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; max-width: min(42vw, 380px); }
+.device-select small { max-width: 18vw; }
+.device-origin { display: block; margin-block: 8px; }
+.telete-dashboard-content .device-row { margin-bottom: 10px; }
+.serve-details { white-space: pre-wrap; user-select: text; }

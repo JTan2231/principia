@@ -1,3 +1,4 @@
+import { accepted, currentOrigin, preparing, rememberDelegate } from "#devices/origins";
 import { readItemNotification, readTurnNotification } from "./notifications";
 import type { ActiveTurn } from "#src/shared/active-jobs";
 import type { DeepReadonly } from "#src/shared/readonly";
@@ -7,10 +8,11 @@ import { TurnPreview } from "./turn-preview";
 import { hasText } from "#src/shared/text";
 import { isObject } from "./rpc-requests";
 
-type TurnOrigin = Pick<ActiveTurn, "label" | "chatId">;
+type TurnOrigin = Pick<ActiveTurn, "label" | "chatId" | "deviceId" | "profileId" | "requesterId">;
 type StartResult = Methods["turn/start"][1];
 
 interface StartOptions {
+  readonly clientId?: string | null;
   readonly origin: TurnOrigin;
   readonly structured: boolean;
 }
@@ -28,8 +30,8 @@ const turnKey = (threadId: string, turnId: string): string => JSON.stringify([th
 
 type TurnDetails = Omit<ActiveTurn, "threadId" | "turnId">;
 const delegateOrigin = (parent: ActiveTurn): TurnDetails => ({
-  chatId: parent.chatId, label: "Delegated agent", parentLabel: parent.label,
-  parentThreadId: parent.threadId, parentTurnId: parent.turnId,
+  chatId: parent.chatId, deviceId: parent.deviceId, label: "Delegated agent", parentLabel: parent.label,
+  parentThreadId: parent.threadId, parentTurnId: parent.turnId, profileId: parent.profileId, requesterId: parent.requesterId,
 });
 
 // This registry belongs to one app-server connection. A turn can outlive the submission that started it.
@@ -47,15 +49,22 @@ class ActiveTurns {
     return Array.from(this.turns.values(), ({ info, preview }: DeepReadonly<TrackedTurn>) => ({ ...info, ...preview.updates }));
   }
 
+  private async finishStart(threadId: string, start: DeepReadonly<PendingStart>, turn: Turn): Promise<void> {
+    // The server can send the terminal notification before the turn/start response.
+    if (this.starts.get(threadId) === start && !start.completed.has(turn.id)) {
+      this.record(threadId, turn);
+    }
+    await accepted(threadId, start.clientId, turn.id, start.origin);
+  }
+
   public async start(threadId: string, options: StartOptions, request: () => Promise<StartResult>): Promise<StartResult> {
-    const start: PendingStart = { ...options, completed: new Set() };
+    const identity = currentOrigin();
+    await preparing(threadId, options.clientId, identity);
+    const start: PendingStart = { ...options, completed: new Set(), origin: { ...options.origin, ...identity } };
     this.starts.set(threadId, start);
     try {
       const result = await request();
-      // The server can send the terminal notification before the turn/start response.
-      if (this.starts.get(threadId) === start && !start.completed.has(result.turn.id)) {
-        this.record(threadId, result.turn);
-      }
+      await this.finishStart(threadId, start, result.turn);
       return result;
     } finally {
       if (this.starts.get(threadId) === start) {
@@ -111,8 +120,9 @@ class ActiveTurns {
     // A child turn notification can arrive before its parent thread or launch notification.
     for (const entry of this.turns.values()) {
       const child = entry.info;
-      if (child.threadId === threadId && (child.parentTurnId !== parent.turnId || child.parentThreadId !== parent.threadId)) {
+      if (child.threadId === threadId && (child.parentTurnId !== parent.turnId || child.parentThreadId !== parent.threadId || child.requesterId !== parent.requesterId)) {
         entry.info = { ...child, ...delegateOrigin(parent) };
+        rememberDelegate(entry.info);
         this.changed();
       }
     }
@@ -154,7 +164,11 @@ class ActiveTurns {
 
   private delegate(threadId: string, turn: Turn): TurnDetails {
     const parent = this.parent(threadId, turn);
-    if (parent) { return delegateOrigin(parent); }
+    if (parent) {
+      const origin = delegateOrigin(parent);
+      rememberDelegate({ ...origin, threadId, turnId: turn.id });
+      return origin;
+    }
     const launch = this.parents.get(threadId);
     const parentTurnId = launch?.turnId ?? turn.rootTurnId;
     if (launch || (hasText(parentTurnId) && parentTurnId !== turn.id)) {

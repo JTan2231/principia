@@ -10,6 +10,7 @@
     "module": "Preserve",
     "moduleResolution": "Bundler",
     "paths": {
+      "#devices/*": ["./tools/devices/*"],
       "#ashtray/*": ["./apps/ashtray/*"],
       "#src/*": ["./src/*"],
       "#framebook/*": ["./apps/framebook/*"],
@@ -22,5 +23,5 @@
     "types": ["bun"],
     "lib": ["ESNext", "DOM", "DOM.Iterable"]
   },
-  "include": ["*.config.ts", "apps/**/*.ts", "apps/**/*.tsx", "src/**/*.ts", "src/**/*.tsx", "scripts/**/*.ts"]
+  "include": ["tools/devices/**/*.ts", "tools/devices/**/*.tsx", "*.config.ts", "apps/**/*.ts", "apps/**/*.tsx", "src/**/*.ts", "src/**/*.tsx", "scripts/**/*.ts"]
 }

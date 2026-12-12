@@ -1,3 +1,4 @@
+/* oxlint-disable import/max-dependencies -- The desktop entry point owns the lifetime of local and network services. */
 import type { AppEvent, AppState, ProjectFolder } from "#src/shared/rpc";
 import { ChatImages, codexDirectory, connectService, startupError } from "./desktop-startup";
 import Electrobun, { BrowserWindow, Utils } from "electrobun/main";
@@ -7,8 +8,10 @@ import type { DeepReadonly } from "#src/shared/readonly";
 import type { TeleteDashboard } from "./telete-dashboard";
 import { VIEWS_FOLDER } from "electrobun/main/paths";
 import { ashtrayGuidelines } from "./ashtray-guidelines";
+import { desktopDirectory } from "#devices/directory";
 import { desktopRpc } from "./desktop-rpc";
 import { desktopTelete } from "./desktop-telete";
+import { deviceEvents } from "#devices/events";
 import { newChatDefaults } from "./new-chat-defaults";
 import nodePath from "node:path";
 import { projectInstructions } from "./project-instructions";
@@ -30,7 +33,8 @@ let state: AppState = {
 };
 
 const connection: { activity?: TeleteDashboard; rpc?: ReturnType<typeof desktopRpc> } = {};
-const publish = (event: DeepReadonly<AppEvent>): void => {
+const events = deviceEvents();
+const observeState = (event: DeepReadonly<AppEvent>): void => {
   if (event.type === "state") {
     const wasConnected = state.connection;
     ({ state } = event);
@@ -42,6 +46,10 @@ const publish = (event: DeepReadonly<AppEvent>): void => {
   if (event.type === "projectsChanged") {
     connection.activity?.seedsChanged();
   }
+};
+const publish = (event: DeepReadonly<AppEvent>): void => {
+  events.observe(event);
+  observeState(event);
   if (!closing && connection.rpc) {
     connection.rpc.send.appEvent(event);
   }
@@ -124,7 +132,7 @@ const initService = (): Promise<AppState> => {
   return session.startup;
 };
 
-const rpc = desktopRpc({
+const host = {
   activity,
   codex,
   defaults,
@@ -133,10 +141,14 @@ const rpc = desktopRpc({
   images,
   initService,
   instructions,
-  isClosing: () => closing,
+  isClosing: (): boolean => closing,
   managedCi,
-  state: () => state,
+  state: (): AppState => state,
+};
+const devices = desktopDirectory(Utils.paths.userData, owner, {
+  events, rpc: host, workspace: nodePath.join(Utils.paths.userData, "workspace"),
 });
+const rpc = desktopRpc(host, devices.channel);
 connection.rpc = rpc;
 
 installFramebookMenu((id, command) => { rpc.send.framebookCommand({ command, id }); });
@@ -157,7 +169,7 @@ let checkingEditors = false;
 const closeServices = async (): Promise<void> => {
   closing = true;
   managedCi.stop();
-  const first = await Promise.allSettled([closeActivity(), editor.close(), managedCi.jobReports.close(), session.startup]);
+  const first = await Promise.allSettled([devices.close(), closeActivity(), editor.close(), managedCi.jobReports.close(), session.startup]);
   // Chat deletion can still call Managed CI until the Codex session has drained.
   const sessionClosed = await Promise.allSettled([session.service?.close()]);
   const last = await Promise.allSettled([managedCi.close(), defaults.close(), guidelines.close(), instructions.close(), images.close()]);

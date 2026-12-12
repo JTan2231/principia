@@ -21,7 +21,7 @@ const ChatLinks = ({
     <li key={item.id} className="chat-history-row">
       <ChatLink item={item} navigation={navigation} attention={ciAttention.has(item.id)} closeHistory={closeHistory}
         project={foldersById.get(item.projectId ?? "")?.name} />
-      {listedChats.has(item.id) && <DeleteChatButton item={item} deleteChat={confirmDelete} disabled={deleteDisabled} />}
+      {!item.id.startsWith("@") && listedChats.has(item.id) && <DeleteChatButton item={item} deleteChat={confirmDelete} disabled={deleteDisabled} />}
     </li>
   ))}</ul>;
 };

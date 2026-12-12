@@ -1,4 +1,5 @@
 import type { Reply, RequestHandlers, RpcHost } from "./rpc-host";
+import { describeChat, describePage, recordChat, requireOwner } from "#devices/origins";
 import {
   maxIdentifierLength,
   maxLabelLength,
@@ -31,12 +32,17 @@ const validateForkIds = (value: unknown): void => {
 type ChatAction = "branchChat" | "deleteChat" | "listChats" | "listDraftDiscussions" | "previewChatDeletion"
   | "readChat" | "readChatSummary" | "renameChat" | "revertChat" | "stop";
 
+const branch: (host: RpcHost) => RequestHandlers<"branchChat">["branchChat"] = host => async params => {
+  validateThread(params);
+  text(params.beforeTurnId, "turn ID", maxIdentifierLength);
+  await requireOwner(params.threadId);
+  const result = await host.codex().branchChat(params);
+  await recordChat(result.threadId);
+  return result;
+};
+
 const chatActions = (host: RpcHost): RequestHandlers<ChatAction> => ({
-  branchChat: async (params): Reply<"branchChat"> => {
-    validateThread(params);
-    text(params.beforeTurnId, "turn ID", maxIdentifierLength);
-    return host.codex().branchChat(params);
-  },
+  branchChat: branch(host),
   deleteChat: async (params): Reply<"deleteChat"> => {
     validateThread(params);
     validateForkIds(params.forkIds);
@@ -44,7 +50,8 @@ const chatActions = (host: RpcHost): RequestHandlers<ChatAction> => ({
   },
   listChats: async (params): Reply<"listChats"> => {
     validatePage(params.cursor);
-    return host.codex().listChats(params);
+    const page = await host.codex().listChats(params);
+    return { ...page, data: await Promise.all(page.data.map(describeChat)) };
   },
   listDraftDiscussions: async (params): Reply<"listDraftDiscussions"> => {
     validateThread(params);
@@ -57,11 +64,11 @@ const chatActions = (host: RpcHost): RequestHandlers<ChatAction> => ({
   readChat: async (params): Reply<"readChat"> => {
     validateThread(params);
     validatePage(params.cursor);
-    return host.codex().readChat(params);
+    return describePage(await host.codex().readChat(params));
   },
   readChatSummary: async (params): Reply<"readChatSummary"> => {
     validateThread(params);
-    return host.codex().readChatSummary(params);
+    return describeChat(await host.codex().readChatSummary(params));
   },
   renameChat: async (params): Reply<"renameChat"> => {
     validateThread(params);
@@ -92,6 +99,7 @@ const draftActions = (
     if (isDefined(params.comments) && (typeof params.comments !== "string" || params.comments.length > maxMessageLength)) {
       throw new Error("Enter valid approval comments.");
     }
+    await requireOwner(params.threadId);
     return host.codex().approveAshtrayDraft(params);
   },
   readDraftTabStatus: async (params): Reply<"readDraftTabStatus"> => {
@@ -110,6 +118,7 @@ const draftActions = (
     validateThread(params);
     text(params.draftName, "draft name", maxSettingLength);
     validateConnectionComments(params.comments);
+    await requireOwner(params.threadId);
     return host.codex().reviseAshtrayDraft(params);
   },
   stopAshtrayRevision: async (params): Reply<"stopAshtrayRevision"> => {
@@ -180,6 +189,7 @@ const sessionActions = (
     validateChatDefaults(params);
     validateDiscussion(params);
     validateMessage(params);
+    await requireOwner(params.threadId ?? params.draftDiscussion?.threadId);
     return host.codex().send(params);
   },
 });

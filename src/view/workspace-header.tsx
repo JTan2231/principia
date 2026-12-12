@@ -1,5 +1,6 @@
 import { HeaderMain } from "./header-main";
 import type { HeaderProps } from "./workspace-header-types";
+import { Location } from "#devices/view";
 import { ProjectPicker } from "./project-picker";
 import type { ProjectPickerActions } from "./project-actions";
 import type React from "react";
@@ -14,6 +15,7 @@ const WorkspaceHeader = ({
   const showSettings = showComposer && !shouldSignIn && (Boolean(feeds.projectId) || isNewChat);
   return <header className="workspace-header">
     <HeaderMain workspace={workspace} openConfirmation={openConfirmation} />
+    {!isNewChat && <Location workspace={workspace} />}
     {(isNewChat || showSettings) && <div className="chat-settings">
       {isNewChat && <ProjectPicker workspace={workspace} addProjectFolder={addProjectFolder}
         openProjectInstructions={openProjectInstructions} openProjectConfiguration={openProjectConfiguration} />}

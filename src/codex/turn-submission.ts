@@ -3,6 +3,7 @@ import { ASHTRAY_APPROVAL_LABEL, LiveTranscript, PREVIEW_LENGTH } from "./transc
 import type { AshtrayChat, Message, ProjectFolder } from "#src/shared/rpc";
 import type { Params, Submission } from "./service-types";
 import { ashtrayDeveloperInstructions, ashtrayObservationOutputSchema, ashtrayOutputSchema } from "./ashtray";
+import { currentOrigin, recordChat, requester } from "#devices/origins";
 import { draftAttempt, submissionMode } from "./submission-context";
 import { nullable, optional } from "./protocol-fields";
 import { CodexConnectionError } from "./connection-error";
@@ -94,6 +95,7 @@ class TurnSubmission {
 
   private async submitTurn(request: DeepReadonly<Request>): Promise<{ threadId: string }> {
     const context = await this.context(request);
+    requester.getStore()?.check(context.folder?.id, context.permissions);
     this.checkDuplicate(context.clientId);
     const submission = this.trackSubmission(context);
     let managed = false;
@@ -101,6 +103,8 @@ class TurnSubmission {
       const prepared = await this.prepare(context);
       return await this.dispatchImplementation(prepared.threadId, context, async (worktree) => {
         managed = hasText(worktree);
+        requester.getStore()?.check(context.folder?.id, context.permissions);
+        if (!hasText(context.input.threadId)) { await recordChat(prepared.threadId); }
         return this.delivery.start(context, { dispatch: { ...prepared, worktree }, submission });
       });
     } catch (error) {
@@ -185,6 +189,7 @@ class TurnSubmission {
     this.options.conversation.registerSubmission(
       submission,
       {
+        ...currentOrigin(),
         error: nullable(),
         messages: [{ clientId, id: clientId, kind: "user", text: userText, ...(mode !== "implementing" && { images: input.images }) }],
         threadId: nullable(threadId),

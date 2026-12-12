@@ -25,8 +25,15 @@ const turnKey = (thread: string, id: string): string => JSON.stringify(["turn", 
 const processKey = (id: string): string => `process/${id}`;
 const serverKey = (pid: number): string => `server/${pid}`;
 
-const turnNode = (turn: ActiveTurn, codex: CodexJobs, stale: boolean): JobNode => {
+const deviceDetails = (turn: ActiveTurn): string[] => {
   const details = [];
+  if (hasText(turn.deviceId)) { details.push(`Host · ${turn.deviceId}`); }
+  if (hasText(turn.requesterId)) { details.push(`Sent from · ${turn.requesterId}`); }
+  return details;
+};
+
+const turnNode = (turn: ActiveTurn, codex: CodexJobs, stale: boolean): JobNode => {
+  const details = deviceDetails(turn);
   let parent = serverKey(codex.pid ?? 0);
   if (hasText(turn.parentTurnId)) {
     const ancestor = codex.turns.find(active => active.turnId === turn.parentTurnId && active.threadId === turn.parentThreadId);

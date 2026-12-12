@@ -5,6 +5,7 @@
   "type": "module",
   "packageManager": "bun@1.4.4",
   "scripts": {
+    "remote": "bun tools/devices/client.ts",
     "ashtray": "bun apps/ashtray/cli/index.ts",
     "ashtray:mcp": "bun apps/ashtray/mcp/index.ts",
     "check:ashtray": "bun build --target=bun apps/ashtray/cli/index.ts > /dev/null && bun build --target=bun apps/ashtray/mcp/index.ts > /dev/null",

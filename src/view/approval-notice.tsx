@@ -1,5 +1,6 @@
 import { ChatTitle } from "./chat-title";
 import type { ChatWorkspace } from "./use-chat-workspace";
+import { DeviceLabel } from "#devices/view";
 import { Markdown } from "./markdown";
 import React from "react";
 import { hasText } from "#src/shared/text";
@@ -47,7 +48,7 @@ const ApprovalNotice = ({ workspace }: { readonly workspace: ChatWorkspace }): R
       onClick={accept}>{labels.approveOnce}</button>
   </div>;
   return <section className="approval-request" aria-label="Codex approval request" key={approval.id}>
-    <h2><output>{approvalTitle[approval.kind]}</output></h2>
+    <h2>{hasText(approvalGeneration.threadId) && <DeviceLabel id={approvalGeneration.threadId} />}<output>{approvalTitle[approval.kind]}</output></h2>
     {approvalGeneration !== live && <p>{approvalChat && <ChatTitle chat={approvalChat} />}{!approvalChat && "Another chat"}{labels.waitingForApproval}</p>}
     {approval.delegated === true && <p>{labels.delegatedApproval}</p>}
     {hasText(approval.reason) && <Markdown text={approval.reason} openLink={workspace.actions.openChatLink} />}

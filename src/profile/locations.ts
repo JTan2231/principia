@@ -33,9 +33,12 @@ const socketPrefix = "/tmp/principia-jobs-";
 const socketName = "jobs.sock";
 const socketPath = /^\/tmp\/principia-jobs-[a-zA-Z0-9_-]+\/jobs\.sock$/u;
 
+const originFile = (profile: string, kind: string, ...ids: readonly string[]): string =>
+  nodePath.join(profile, "device-origins", kind, `${digest(JSON.stringify(ids))}.json`);
+
 export {
   activeJobsDirectory, ashtrayChatPath, ashtrayChatsDirectory, ashtrayDirectory, ashtrayScope, ashtrayScopePattern, ashtrayStore,
   codexDirectory, digest, digestLength,
-  discussionsPath, endpointName, managedDirectory, namePattern, profileFile, recordName, savedDigest, savedFile, socketName, socketPath,
+  discussionsPath, endpointName, managedDirectory, namePattern, originFile, profileFile, recordName, savedDigest, savedFile, socketName, socketPath,
   socketPrefix, threadDigest,
 };

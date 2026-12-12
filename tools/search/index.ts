@@ -13,10 +13,14 @@ Quote a phrase with spaces. Use -- before a phrase that starts with a dash.
   --limit NUMBER               Maximum results (default: 20)
   --json                       Write a JSON array
   -h, --help                   Show this help`;
-const render = ({ kind, timestamp, id, threadId, parentThreadId, turnId, itemId, draftName, path, excerpt }: SearchResult): string => {
+const render = ({ deviceId, profileId, initiatorId, requesterId, kind, timestamp, id, threadId, parentThreadId, turnId, itemId, draftName, path, excerpt }: SearchResult): string => {
   const date = new Date(timestamp);
   const time = Number.isNaN(date.valueOf()) ? "" : date.toISOString();
   const location = [
+    deviceId && `device=${deviceId}`,
+    profileId && `profile=${profileId}`,
+    initiatorId && `initiator=${initiatorId}`,
+    requesterId && `requester=${requesterId}`,
     draftName && `draft=${draftName}`,
     threadId && `thread=${threadId}`,
     parentThreadId && `parent=${parentThreadId}`,

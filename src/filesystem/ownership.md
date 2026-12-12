@@ -5,6 +5,16 @@ family. Use the owner's interface for a change. Pass a thread ID, project
 ID, attempt ID or authorized selection to that interface. The owner calls
 the [filesystem operations](README.md).
 
+## Device installation
+
+[Device identity](../../tools/devices/identity.ts) creates
+`~/.principia/devices/identity.json` once for the OS user. Keep the
+private signing key on this device. Rename the device in **Devices**.
+Each local profile keeps its own grants and records.
+The Arch client keeps its profile ID in `~/.principia/remote/profile.json`
+and its roster in `~/.principia/remote/devices.json`.
+See [Devices](../docs/devices.md) for pairing and replacement.
+
 ## Desktop profile
 
 Paths in this section start at the application data directory. The
@@ -14,6 +24,8 @@ of the indicated ID.
 
 | File or directory | Owner and mutation interface | Readers | Coordination and cleanup |
 | --- | --- | --- | --- |
+| `devices.json` | [Device roster](../../tools/devices/directory.ts) serializes updates to peer identities, grants and trust. | Principia network service | Retain offline peers. Revoke access in **Devices**. |
+| `device-origins/` | [Origin records](../../tools/devices/origins.ts) store host, profile and requesting device IDs by hashed chat, message and turn ID. | Chat, delivery recovery and search | Keep identity records and delivery receipts with the profile. These files contain no message text. |
 | `owner-id` | [Profile runtime](../main/profile-owner.ts) creates the identifier before child startup. | Each desktop instance | The first hard link wins. Keep the identifier for the life of the profile. |
 | `workspace/`, `codex/`, `codex/config.toml` | [prepareProfile](../main/profile.ts) initializes the directories and writes the configuration. | Desktop startup and Codex | Replace the configuration on setup. Keep the directories. |
 | `codex/state_5.sqlite`, `codex/thread_history_1.sqlite`, `codex/sessions/`, `codex/archived_sessions/` | Codex App Server manages history through the thread API. | [Search](../../tools/search/codex.ts), Active jobs titles and [draft access recovery](../codex/draft-invocation-access.ts) | Codex controls retention. Search opens databases read-only and reads plain or compressed rollouts. |

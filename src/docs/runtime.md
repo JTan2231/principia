@@ -1,5 +1,11 @@
 # Desktop runtime
 
+## Remote access
+
+Use [Devices](devices.md) to start a private host or connect from Arch.
+The host accepts signed requests through a foreground Tailscale Serve
+session. The local desktop can run without Tailscale.
+
 ## Desktop process
 
 Electrobun runs the React renderer in a native webview and the main process

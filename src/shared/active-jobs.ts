@@ -1,6 +1,11 @@
 type TurnActivityStatus = "running" | "completed" | "failed" | "declined" | "interrupted";
 
-interface ActiveTurn {
+interface Origin {
+  readonly deviceId?: string;
+  readonly profileId?: string;
+  readonly requesterId?: string;
+}
+interface ActiveTurn extends Origin {
   readonly threadId: string;
   readonly turnId: string;
   readonly label: string;
@@ -40,4 +45,4 @@ interface ProcessObservation {
   readonly observedAt?: number;
 }
 
-export type { ActiveTurn, AgentProcess, CodexJobs, ProcessObservation, TurnActivityStatus };
+export type { ActiveTurn, AgentProcess, CodexJobs, Origin, ProcessObservation, TurnActivityStatus };

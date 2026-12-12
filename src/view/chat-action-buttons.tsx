@@ -29,7 +29,7 @@ const ChatActionButtons = ({ workspace, openConfirmation }: HeaderProps): React.
     setShowMenu((value) => !value);
   }, [setShowMenu]);
 
-  if (!selected || !activeChat) {
+  if (!selected || !activeChat || selected.id.startsWith("@")) {
     return false;
   }
   return (

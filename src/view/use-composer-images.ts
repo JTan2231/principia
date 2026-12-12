@@ -15,10 +15,10 @@ interface ComposerImages {
   readonly supportsImages: boolean;
 }
 
-const useComposerImages = ({ bridge, delivery: { drafts, setDraft }, discussionSourceId, navigation: { draftKey, isOpenComposer, selectedId }, settings, stagingKeys }: ChatWorkspace): ComposerImages => {
+const useComposerImages = ({ bridge, delivery: { drafts, setDraft }, discussionSourceId, navigation: { composerProjectId, draftKey, isOpenComposer, selectedId }, settings, stagingKeys }: ChatWorkspace): ComposerImages => {
   const draft = drafts[draftKey] ?? emptyDraft;
-  const supportsImages = (hasText(discussionSourceId) && !hasText(selectedId)) ||
-    settings.selectedModel?.inputModalities.includes("image") !== false;
+  const supportsImages = (selectedId ?? discussionSourceId ?? composerProjectId)?.startsWith("@") !== true && ((hasText(discussionSourceId) && !hasText(selectedId)) ||
+    settings.selectedModel?.inputModalities.includes("image") !== false);
   const updateDraft = React.useCallback((update: (previous: MessageDraft) => MessageDraft) => {
     if (!stagingKeys.current.has(draftKey) || (!hasText(selectedId) && !isOpenComposer(draftKey))) { return false; }
     setDraft(draftKey, update);

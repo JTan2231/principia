@@ -1,5 +1,6 @@
 import { ActivityGroup } from "./activity-group";
 import type { ChatTurn } from "./snapshots";
+import { OriginLabel } from "#devices/view";
 import type React from "react";
 import { TranscriptMessage } from "./transcript-message";
 import type { TranscriptProps } from "./chat-transcript-types";
@@ -24,6 +25,7 @@ const TranscriptTurn = ({ turn, workspace, openConfirmation }: TranscriptProps &
       editable={editable} revertible={revertible} hasResponse={hasResponse} turnId={turn.id} />;
   });
   return <article className="turn" aria-label="Conversation turn">
+    <OriginLabel id={turn.requesterId} />
     {messages}
     {turn.status === "interrupted" && <p className="turn-state">{labels.responseStopped}</p>}
     {turn.status === "failed" && <p className="turn-state">{labels.responseIncomplete}</p>}

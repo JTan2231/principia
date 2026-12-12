@@ -1,11 +1,8 @@
 import type { AppBridge, AppEvent, AppEventListener, DesktopRPC } from "#src/shared/rpc";
 import { confirmFramebookClose, framebookCommand } from "./framebook-sessions";
-import { App } from "./app";
-import { ClipboardBridge } from "./clipboard-bridge";
 import type { DeepReadonly } from "#src/shared/readonly";
 import { Electroview } from "electrobun/view";
-import React from "react";
-import { createRoot } from "react-dom/client";
+import { mount } from "#devices/mount";
 
 const listeners = new Set<AppEventListener>();
 const { rpc } = new Electroview({
@@ -103,5 +100,4 @@ const root = document.querySelector("#root");
 if (!root) {
   throw new Error("The Principia view is missing its root element.");
 }
-createRoot(root).render(React.createElement(ClipboardBridge, { value: bridge.copyMessageText },
-  React.createElement(App, { bridge })));
+mount(root, { devices: request.devices, remote: request.remote }, bridge);

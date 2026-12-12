@@ -178,6 +178,9 @@ class CodexService implements Omit<
     return options.images.readMarkdown(threadId, [...worktrees, cwd], path);
   }
 
+  public async recordedMessage(threadId: string, clientId: string): Promise<boolean> {
+    return hasText(await this.session.history.findClientTurnStatus(threadId, clientId));
+  }
   public async send(params: Params<"send">): Promise<{ threadId: string }> {
     if (params.draftDiscussion) {
       const { threadId } = params.draftDiscussion;
