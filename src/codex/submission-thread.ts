@@ -88,7 +88,7 @@ const startThread = async (
   const { attempt, discussion, folder, instructions, input: { model, speed } } = context;
   if (discussion?.fork) {
     const fresh = await forkDiscussion(transport, { folder, fork: discussion.fork, instructions, model, speed, type: discussion.type });
-    history.projectThreads.remember(fresh.chat.id, instructions);
+    history.projectThreads.remember(fresh.chat.id, { instructions, projectId: folder?.id });
     conversation.fresh.set(fresh.chat.id, fresh);
     await history.rememberSpeed(fresh.chat.id, fresh.chat.speed ?? "normal");
     return fresh;
@@ -117,7 +117,7 @@ const resumeThread = async (
     developerInstructions: structuredInstructions(context),
     discussion: discussionContinuation?.record,
     instructions,
-    linked: Boolean(folder),
+    projectId: folder?.id,
   });
   await verifyAssignment({ cwd, folder, fresh }, current);
   return current;

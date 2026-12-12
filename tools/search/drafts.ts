@@ -1,17 +1,18 @@
 import {
-  ashtrayChatsDirectory, ashtrayDirectory, digest, digestLength, discussionsPath, namePattern, profileFile, savedDigest, savedFile, threadDigest,
+  ashtrayChatsDirectory, ashtrayDirectory, ashtrayScope, ashtrayScopePattern, digest, digestLength,
+  discussionsPath, namePattern, profileFile, savedDigest, savedFile, threadDigest,
 } from "../../src/profile/locations";
 import { withRegularFile } from "../../src/filesystem/read";
 import { opendir } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { codexThreadIds } from "./codex";
+import { codexThreadProjects } from "./codex";
 import type { SearchRecord } from "./search";
 
 const draftName = new RegExp(namePattern, "u");
 
 type JsonObject = Readonly<Record<string, unknown>>;
 type Offer = (record: SearchRecord) => void;
-type ThreadDigests = Map<string, string | undefined>;
+type ThreadDigests = Map<string, { readonly id?: string; readonly scope: string }>;
 
 interface JsonFile {
   readonly path: string;
@@ -62,15 +63,32 @@ async function* filenames(directory: string, pattern: RegExp): AsyncGenerator<st
   }
 }
 
+async function* storedDrafts(profile: string) {
+  const directory = ashtrayDirectory(profile);
+  const entries = await optionalFile(opendir(directory));
+  if (!entries) {
+    return;
+  }
+  for await (const entry of entries) {
+    if (!entry.isDirectory() || !ashtrayScopePattern.test(entry.name)) {
+      continue;
+    }
+    const store = join(directory, entry.name);
+    for await (const filename of filenames(store, savedFile)) {
+      yield { scope: entry.name, name: basename(filename, ".json"), path: join(store, filename) };
+    }
+  }
+}
+
 const threadDigests = (profile: string): ThreadDigests => {
   const threads: ThreadDigests = new Map();
-  for (const id of codexThreadIds(profile)) {
-    threads.set(threadDigest(id), id);
+  for (const { id, project_id } of codexThreadProjects(profile)) {
+    threads.set(threadDigest(id), { id, scope: ashtrayScope(project_id) });
   }
   return threads;
 };
 
-const discussionDrafts = async (profile: string): Promise<ReadonlyMap<string, string>> => {
+const discussionDrafts = async (profile: string, threads: ThreadDigests): Promise<ReadonlyMap<string, string>> => {
   const discussions = await readJson(discussionsPath(profile));
   const sourceThreads = new Map<string, string>();
   if (!discussions) {
@@ -89,7 +107,10 @@ const discussionDrafts = async (profile: string): Promise<ReadonlyMap<string, st
     if (!isName(record.draftName) || typeof record.sourceThreadId !== "string") {
       throw invalidFormat(discussions.path);
     }
-    sourceThreads.set(record.draftName, record.sourceThreadId);
+    const source = threads.get(threadDigest(record.sourceThreadId));
+    const discussion = typeof record.threadId === "string" ? threads.get(threadDigest(record.threadId)) : undefined;
+    const scope = source?.scope ?? discussion?.scope ?? ashtrayScope();
+    sourceThreads.set(`${scope}/${record.draftName}`, record.sourceThreadId);
   }
   return sourceThreads;
 };
@@ -146,27 +167,31 @@ const currentDrafts = async (
     if (!isObject(saved)) {
       throw invalidFormat(file.path);
     }
-    const { draft, draftSource } = saved;
+    const { draft, draftSource, projectId } = saved;
     if (draft === null || saved.type === "ashtray-observation") {
       continue;
     }
     if (!isObject(draft) || !isName(draft.name)) {
       throw invalidFormat(file.path);
     }
-    if (names.has(draft.name)) {
-      continue;
+    if (projectId !== undefined && projectId !== null && typeof projectId !== "string") {
+      throw invalidFormat(file.path);
     }
     const ownerDigest = filename.slice(0, digestLength);
-    const ownerCandidate = threads.get(ownerDigest);
-    const owner = ownerCandidate && filename === `${digest(ownerCandidate)}.json` ? ownerCandidate : undefined;
-    // The metadata file still links the originating thread's digest if its ID is unavailable.
-    if (!threads.has(ownerDigest)) {
-      threads.set(ownerDigest, undefined);
-    }
-    const threadId = isObject(draftSource) && typeof draftSource.threadId === "string" ? draftSource.threadId : owner;
+    const candidate = threads.get(ownerDigest);
+    const owner = candidate?.id && filename === `${digest(candidate.id)}.json` ? candidate : undefined;
+    const threadId = isObject(draftSource) && typeof draftSource.threadId === "string" ? draftSource.threadId : owner?.id;
     const turnId = isObject(draftSource) && typeof draftSource.turnId === "string" ? draftSource.turnId : undefined;
+    const source = threadId ? threads.get(threadDigest(threadId)) : undefined;
+    const scope = projectId === undefined ? owner?.scope ?? source?.scope ?? ashtrayScope() : ashtrayScope(projectId);
+    // The metadata file still links the originating thread's digest if its ID is unavailable.
+    threads.set(ownerDigest, { id: owner?.id, scope });
+    const key = `${scope}/${draft.name}`;
+    if (names.has(key)) {
+      continue;
+    }
     offer(draftRecord(draft.name, draft, file, threadId, turnId));
-    names.add(draft.name);
+    names.add(key);
   }
   return names;
 };
@@ -174,22 +199,22 @@ const currentDrafts = async (
 const searchDrafts = async (profile: string, offer: Offer): Promise<void> => {
   const threads = threadDigests(profile);
   const current = await currentDrafts(profile, threads, offer);
-  const discussed = await discussionDrafts(profile);
+  const discussed = await discussionDrafts(profile, threads);
   if (threads.size === 0 && discussed.size === 0) {
     return;
   }
-  const directory = ashtrayDirectory();
-  for await (const filename of filenames(directory, savedFile)) {
-    const name = basename(filename, ".json");
-    if (current.has(name)) {
+  for await (const { scope, name, path } of storedDrafts(profile)) {
+    const key = `${scope}/${name}`;
+    if (current.has(key)) {
       continue;
     }
-    const key = savedDigest.exec(name)?.[1];
-    const threadId = (key ? threads.get(key) : undefined) ?? discussed.get(name);
-    if (threadId === undefined && !(key && threads.has(key))) {
+    const suffix = savedDigest.exec(name)?.[1];
+    const source = suffix ? threads.get(suffix) : undefined;
+    const threadId = (source?.scope === scope ? source.id : undefined) ?? discussed.get(key);
+    if (threadId === undefined && source?.scope !== scope) {
       continue;
     }
-    const file = await readJson(join(directory, filename));
+    const file = await readJson(path);
     if (!file) {
       continue;
     }

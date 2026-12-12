@@ -30,14 +30,13 @@ interface Context {
 
 const draftAttempt = (
   ashtray: DeepReadonly<AshtrayChat | undefined>,
-  clientId: string,
-  permissions: PermissionMode,
+  { clientId, permissions, projectId }: Readonly<{ clientId: string; permissions: PermissionMode; projectId?: string }>,
 ): AshtrayChat | undefined => {
   if (ashtray?.draft && ashtray.type !== "ashtray-observation") {
     return ashtray;
   }
   if (ashtray) {
-    return { clientId, draft: nullable(), originalDraftPermissions: permissions, permissions, type: ashtray.type };
+    return { clientId, draft: nullable(), originalDraftPermissions: permissions, permissions, projectId: nullable(projectId), type: ashtray.type };
   }
   return optional();
 };

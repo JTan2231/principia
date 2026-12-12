@@ -64,18 +64,19 @@ class AshtrayRevisions extends RevisionRegistry {
       await this.forks.start({ clientId: attempt.clientId, forkId: thread.id, model, reasoningEffort }, context, source),
     );
   }
-  private recordFork(attempt: RevisionAttempt, thread: Readonly<{ forkedFromId: string | null; id: string }>, cwd: string): void {
+  private recordFork(attempt: RevisionAttempt, thread: Readonly<{ forkedFromId: string | null; id: string; projectId: string | null }>, cwd: string): void {
     if (thread.forkedFromId === attempt.threadId && thread.id !== attempt.threadId) {
-      attempt.forkId = thread.id;
+      const { projectId = thread.projectId } = attempt.expected;
+      attempt.fork = { id: thread.id, projectId };
       attempt.projection = new TurnActivity(true, this.options.images.projector(thread.id, cwd));
     }
   }
   private acceptFork(attempt: RevisionAttempt, matches: boolean): boolean {
     if (this.attempts.get(attempt.threadId) !== attempt) {
-      this.discardFork(attempt.forkId);
+      this.discardFork(attempt.fork?.id);
       return false;
     }
-    if (!hasText(attempt.forkId) || !matches) {
+    if (!hasText(attempt.fork?.id) || !matches) {
       throw new Error("Codex could not create an isolated revision in the original working directory.");
     }
     return true;
@@ -169,17 +170,17 @@ class AshtrayRevisions extends RevisionRegistry {
     }
   }
   private revisionForFork(forkId: string): RevisionAttempt | undefined {
-    return [...this.attempts.values()].find((attempt) => attempt.forkId === forkId);
+    return [...this.attempts.values()].find((attempt) => attempt.fork?.id === forkId);
   }
 
   private async interruptRevision(attempt: RevisionAttempt): Promise<void> {
-    const { forkId, turnId } = attempt;
-    if (!hasText(forkId) || !hasText(turnId) || attempt.interruptSent) {
+    const { fork, turnId } = attempt;
+    if (!fork || !hasText(turnId) || attempt.interruptSent) {
       return;
     }
     attempt.interruptSent = true;
     try {
-      await this.options.transport.request("turn/interrupt", { threadId: forkId, turnId });
+      await this.options.transport.request("turn/interrupt", { threadId: fork.id, turnId });
     } catch (error) {
       if (this.transition(attempt, { error: errorMessage(error), type: "interruptFailed" })) {
         attempt.interruptSent = false;
@@ -241,15 +242,15 @@ class AshtrayRevisions extends RevisionRegistry {
   private saveOutput(attempt: RevisionAttempt): void {
     const output = finalDraftText(attempt.items.values());
     attempt.items.clear();
-    const { expected, forkId, turnId, threadId } = attempt;
-    if (!hasText(output) || !hasText(output.trim()) || !hasText(forkId) || !hasText(turnId)) {
+    const { expected, fork, turnId, threadId } = attempt;
+    if (!fork || !hasText(output) || !hasText(output.trim()) || !hasText(turnId)) {
       this.transition(attempt, { error: "Codex did not return an Ashtray draft.", type: "generationFailed" });
       return;
     }
     if (this.transition(attempt, { type: "outputReady" })) {
-      attempt.output = { expected, forkId, output, threadId, turnId };
+      attempt.output = { expected, forkId: fork.id, output, projectId: fork.projectId, threadId, turnId };
       attempt.save = this.writeRevision(attempt);
-      void this.releaseFork(forkId);
+      void this.releaseFork(fork.id);
     }
   }
 

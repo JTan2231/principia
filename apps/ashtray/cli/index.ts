@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
+import type { Input, Request } from "../core/commands";
 import { UsageError, color } from "./help";
 import { decodeText, message } from "../io/store";
-import type { Input } from "../core/commands";
+import { defaultStore, storeArguments, storeUsage } from "../io/locations";
 import { diagnostic } from "../display/text";
 import { execute } from "../core/execute";
 import { hasCode } from "../io/lock";
@@ -24,15 +25,20 @@ const readInput = async (args: Input): Promise<Input> => {
     throw new Error(`read JSON from stdin: ${message(error)}`, { cause: error });
   }
 };
-const main = async (): Promise<void> => {
-  const request = parse(Bun.argv.slice(argumentOffset));
-  if (typeof request === "string") { await write(color(request, false)); return; }
+const run = async (request: Request, root: string): Promise<void> => {
   const args = await readInput(request.args);
-  const result = await execute({ ...request, args }, "standalone");
+  const result = await execute({ ...request, args }, { access: "standalone", root });
   await write(render(result));
   if ("failures" in result && result.failures.length > 0) {
     throw new Error(`search results are incomplete:\n${result.failures.join("\n")}`);
   }
+};
+const main = async (): Promise<void> => {
+  const options = storeArguments(Bun.argv.slice(argumentOffset));
+  if (options === false) { throw new UsageError("", storeUsage); }
+  const request = parse(options.args);
+  if (typeof request === "string") { await write(color(request, false)); return; }
+  await run(request, options.root ?? defaultStore());
 };
 try {
   await main();

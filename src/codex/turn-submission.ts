@@ -68,7 +68,7 @@ class TurnSubmission {
     }
     const permissions = input.permissions ?? "read-only";
     return {
-      attempt: draftAttempt(ashtray, clientId, permissions),
+      attempt: draftAttempt(ashtray, { clientId, permissions, projectId: folder?.id }),
       ciScope,
       clientId,
       cwd: folder?.path ?? discussion?.fork?.cwd ?? discussionContinuation?.cwd ?? this.options.settings.cwd,

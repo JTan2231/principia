@@ -3,7 +3,7 @@ import type { AppRequests, AppState, AshtrayChat, ModelSpeed } from "#src/shared
 import type { AshtrayConnectionComment, AshtrayDraft } from "#src/shared/ashtray";
 import type { CodexServiceOptions, ProjectInstructions } from "./service-types";
 import { ashtrayDeveloperInstructions, ashtrayOutputSchema, originalRequest } from "./ashtray";
-import { instructionMode, projectInstructionOverrides, projectTurnInstructions } from "./project-instructions";
+import { instructionMode, projectTurnInstructions } from "./project-instructions";
 import { nullable, optional } from "./protocol-fields";
 import { speedFromTier, tierFromSpeed } from "#src/shared/model-speed";
 import type { CodexTransport } from "./transport";
@@ -13,6 +13,7 @@ import type { Methods } from "./rpc-methods";
 import type { Thread } from "./generated/v2/Thread";
 import type { Turn } from "./generated/v2/Turn";
 import { hasText } from "#src/shared/text";
+import { projectThreadOverrides } from "./project-thread";
 
 const revisionThreadSource = "principia-ashtray-revision";
 interface ForkContext {
@@ -133,7 +134,7 @@ class RevisionForks {
     const fork = await this.options.transport.request("thread/fork", {
       approvalPolicy: "never",
       cwd,
-      ...projectInstructionOverrides(hasText(source.projectId), instructions, draftingInstructions),
+      ...projectThreadOverrides({ instructions, projectId: source.projectId }, draftingInstructions),
       ephemeral: false,
       excludeTurns: true,
       lastTurnId,

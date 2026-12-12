@@ -13,7 +13,7 @@ interface RevisionAttempt {
   draftName: string;
   readonly expected: DeepReadonly<AshtrayChat>;
   clientId: string;
-  forkId?: string;
+  fork?: { readonly id: string; readonly projectId: string | null };
   turnRequested: boolean;
   turnId?: string;
   interruptSent: boolean;

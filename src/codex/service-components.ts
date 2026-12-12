@@ -41,7 +41,10 @@ class ServiceComponents {
     onDisconnect: (error: Readonly<Error>) => void,
   ) {
     this.options = options;
-    this.conversation = new ConversationState(emit, options.ashtray);
+    this.conversation = new ConversationState(emit, options.ashtray, async (threadId) => {
+      const { thread } = await this.transport.request("thread/read", { threadId });
+      return thread.projectId;
+    });
 
     this.transport = new CodexTransport(
       options,

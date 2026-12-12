@@ -1,5 +1,5 @@
+import { ashtrayDirectory, ashtrayScope, codexDirectory } from "#src/profile/locations";
 import { chmod } from "node:fs/promises";
-import { codexDirectory } from "#src/profile/locations";
 import nodePath from "node:path";
 import { privateDirectory } from "#src/filesystem/directories";
 import { writePrivateFile } from "#src/filesystem/write";
@@ -44,7 +44,11 @@ cwd = ${tomlString(nodePath.join(appDirectory, "tools", "search"))}
 command = ${tomlString(process.execPath)}
 args = ["--no-env-file", ${tomlString(nodePath.join(appDirectory, "ashtray", "mcp", "index.ts"))}, "--managed"]
 cwd = ${tomlString(nodePath.join(appDirectory, "ashtray"))}
-env = { PRINCIPIA_ASHTRAY_ACCESS = "read" }
+
+[mcp_servers.ashtray.env]
+PRINCIPIA_ASHTRAY_ACCESS = "read"
+PRINCIPIA_ASHTRAY_ROOT = ${tomlString(ashtrayDirectory(profile))}
+PRINCIPIA_ASHTRAY_SCOPE = ${tomlString(ashtrayScope())}
 `;
 
 const prepareProfile = async (dataDirectory: string, appDirectory: string): Promise<{ codexHome: string; cwd: string }> => {

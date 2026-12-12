@@ -15,7 +15,7 @@ interface AshtrayStorage {
   readonly replace: (threadId: string, expected: DeepReadonly<AshtrayChat | null>, value: DeepReadonly<AshtrayChat>) => Promise<boolean>;
   readonly close: () => Promise<void>;
   readonly remove?: (threadId: string) => Promise<void>;
-  readonly saveDraft?: (threadId: string, text: string) => Promise<AshtrayDraft>;
+  readonly store: (projectId: string | null) => string;
 }
 
 interface DraftSaveOptions {
@@ -140,14 +140,8 @@ const publishResult = async (
   return await storage.read(threadId) ?? { draft: nullable(), error: "Could not find the Ashtray source chat." };
 };
 
-const saveDraft = async (storage: AshtrayStorage, threadId: string, output: string): Promise<AshtrayDraft> => {
-  if (storage.saveDraft) {
-    return storage.saveDraft(threadId, output);
-  }
-  return saveAshtrayDraft(threadId, output);
-};
 const storeOutput = async (
-  storage: AshtrayStorage,
+  store: string,
   threadId: string,
   { output, result, turnId }: DeepReadonly<{ result: AshtrayChat } & DraftSaveOptions>,
 ): Promise<AshtrayChat> => {
@@ -156,16 +150,25 @@ const storeOutput = async (
   }
   const completed: AshtrayChat = { ...result, draftSource: { threadId, turnId } };
   if (result.type === "ashtray-observation") {
-    completed.observation = await saveAshtrayObservation(threadId, output);
+    completed.observation = await saveAshtrayObservation(store, threadId, output);
   } else {
-    completed.draft = await saveDraft(storage, threadId, output);
+    completed.draft = await saveAshtrayDraft(store, threadId, output);
   }
   return completed;
 };
+const canSave = (current: DeepReadonly<AshtrayChat>, attempt: DeepReadonly<AshtrayChat>, retry?: boolean): boolean =>
+  current.clientId === attempt.clientId &&
+  current.type === attempt.type &&
+  current.projectId === attempt.projectId &&
+  !current.draft && !current.observation &&
+  (!hasText(current.error) || retry === true);
+
 const completeAshtrayDraft = async (
   storage: AshtrayStorage,
   threadId: string,
-  { attempt, output, retry, turnId }: DeepReadonly<{ attempt: AshtrayChat } & DraftSaveOptions>,
+  { attempt, output, readProject, retry, turnId }: DeepReadonly<{
+    attempt: AshtrayChat; readProject: (threadId: string) => Promise<string | null>;
+  } & DraftSaveOptions>,
 ): Promise<AshtrayChat> => {
   const result = {
     ...(attempt.type && { type: attempt.type }),
@@ -174,28 +177,26 @@ const completeAshtrayDraft = async (
     draft: nullable(),
     originalDraftPermissions: attempt.originalDraftPermissions,
     permissions: attempt.permissions,
+    projectId: attempt.projectId,
   };
   try {
     const current = await storage.read(threadId);
-    if (
-      !current ||
-      current.clientId !== attempt.clientId ||
-      current.type !== attempt.type ||
-      current.draft ||
-      current.observation ||
-      (hasText(current.error) && retry !== true)
-    ) {
+    if (!current || !canSave(current, attempt, retry)) {
       return current ?? { ...result, error: "Could not find the Ashtray source chat." };
     }
-    const completed = await storeOutput(storage, threadId, { output, result, turnId });
-    return await publishResult(storage, threadId, { expected: attempt, result: completed });
+    // Only attempts saved before project storage need a thread lookup.
+    if (!isDefined(result.projectId)) { result.projectId = await readProject(threadId); }
+    return await publishResult(storage, threadId, {
+      expected: attempt,
+      result: await storeOutput(storage.store(result.projectId), threadId, { output, result, turnId }),
+    });
   } catch (error) {
     const failed = {
       ...result,
       canRetrySave: !(error instanceof AshtrayOutputError),
       error: saveError(error),
     };
-    // A concurrent save can finish while the CLI reports an error.
+    // A concurrent save can finish before the store reports an error.
     return publishResult(storage, threadId, { expected: attempt, result: failed }).catch(() => failed);
   }
 };
@@ -218,5 +219,4 @@ export {
   ashtrayManagedImplementationInstructions,
   completeAshtrayDraft,
   finalDraftText,
-  saveDraft,
 };

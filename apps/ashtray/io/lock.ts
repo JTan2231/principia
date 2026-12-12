@@ -47,11 +47,12 @@ const acquire = async (descriptor: number, write: boolean): Promise<void> => {
 };
 const hasCode = (error: unknown, code: string): boolean =>
   error instanceof Error && "code" in error && error.code === code;
+const privateFile = 0o600;
 const openLock = async (directory: string, write: boolean): Promise<Awaited<ReturnType<typeof open>> | false> => {
   const path = pathTools.join(directory, ".lock");
   if (write) {
-    await mkdir(directory, { recursive: true });
-    return open(path, "a+");
+    await mkdir(directory, { mode: 0o700, recursive: true });
+    return open(path, "a+", privateFile);
   }
   try {
     return await open(path, "r");

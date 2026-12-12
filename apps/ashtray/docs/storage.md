@@ -1,13 +1,50 @@
 # Ashtray files and recovery
 
-Ashtray uses the absolute home directory for every working directory.
-The desktop app, CLI, and MCP server use these files.
+## Store locations
 
-| Record | Path |
+Principia selects the store from the [profile](../../../src/docs/runtime.md#profile)
+and the chat’s project ID. The project hash is the full SHA-256 digest
+of that ID in lowercase hexadecimal. The store stays the same when work
+moves to a CI worktree.
+
+| Caller | Store directory |
 | --- | --- |
-| Draft | `~/.ashtray/<name>.json` |
-| Observation | `~/.ashtray/observations/<name>.json` |
+| Principia project chat | `<profile>/ashtray/<project hash>/` |
+| Principia chat without a project | `<profile>/ashtray/workspace/` |
+| Standalone CLI or MCP server | `~/.ashtray/` by default, or the absolute directory supplied with `--store PATH` |
 
+Each store contains drafts at `<name>.json` and observation matrices at
+`observations/<name>.json`. Principia keeps the files after chat deletion.
+It maintains [chat metadata](../../../src/docs/ashtray.md#stored-drafts)
+separately. The standalone tools change only the Ashtray files.
+
+## Find a Principia store
+
+1. [Set up the CLI](commands.md#start-the-cli).
+2. Select the profile directory that contains `codex`. Replace `dev` in
+   this example if you use a different profile.
+3. Find a known draft or matrix in the file list.
+
+   ```sh
+   profile="$HOME/Library/Application Support/dev.principia.chat/dev"
+   find "$profile/ashtray" -type f -name '*.json'
+   ```
+
+4. Copy the directory name directly after `ashtray/` in the file path.
+5. Replace `PROJECT_HASH` below with that name. Use `workspace` for a
+   chat without a project.
+6. Inspect the records in that store.
+
+   ```sh
+   store="$profile/ashtray/PROJECT_HASH"
+   ashtray --store "$store" draft list
+   ashtray --store "$store" observation list
+   ashtray --store "$store" search --edge ledger
+   ```
+
+## File access
+
+Ashtray creates private directories and files on the first write.
 Each directory has a separate `.lock` file. Writers take an exclusive
 lock for the complete operation. A list takes a shared lock when the lock
 file exists. Reading a restored store works without creating files.
@@ -21,17 +58,26 @@ It omits empty references from edited files.
 
 ## Restore a complete file
 
-1. Back up the current file.
-2. Check the [names and text](commands.md) in the replacement.
-3. Supply UTF-8 JSON to `draft set` or `observation set`. Use a single
+1. Select the destination store. For Principia, [set `store`](#find-a-principia-store).
+2. Back up the current file.
+3. Check the [names and text](commands.md) in the replacement.
+4. Supply UTF-8 JSON to `draft set` or `observation set`. Use a single
    argument or pass `--json -` to read standard input.
-4. Read the saved record with `draft show` or `observation show`.
+5. Read the saved record with `draft show` or `observation show`.
+
+For example, set `name` to the saved draft name. Set `backup` to the
+directory that contains the original JSON file.
+
+```sh
+ashtray --store "$store" draft set "$name" --json - < "$backup/$name.json"
+ashtray --store "$store" draft show "$name"
+```
 
 A valid replacement can restore a damaged file. Ashtray saves the supplied
 JSON bytes. An invalid replacement leaves the previous file in place.
 Use the same procedure with a backup to recover a deleted record. Use a
-new name to keep both versions. To import an older project draft, supply
-its `.ashtray/<name>.json` file as standard input.
+new name to keep both versions. To import an earlier standalone draft,
+supply its `~/.ashtray/<name>.json` file as standard input.
 
 ## Draft format
 

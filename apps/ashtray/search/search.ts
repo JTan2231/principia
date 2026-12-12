@@ -24,22 +24,22 @@ const matching = (entry: Entry, matches: Matcher): Entry[] => {
   if (matches(entry.text)) { return [{ ...entry, references: "" }]; }
   return [];
 };
-const catalog = async (type: RecordKind, title?: Matcher): Promise<Results> => {
+const catalog = async (root: string, type: RecordKind, title?: Matcher): Promise<Results> => {
   try {
-    const names = await list(type);
+    const names = await list(root, type);
     const records = names.filter(name => !title || title(name)).map(name => ({ name, type }));
     return { failures: [], records };
   } catch (error) {
     return { failures: [`list ${type} store: ${message(error)}`], records: [] };
   }
 };
-const findEntries = async (catalogs: Results, edge: Matcher): Promise<Results> => {
+const findEntries = async (root: string, catalogs: Results, edge: Matcher): Promise<Results> => {
   const records: Hit[] = [];
   const failures = [...catalogs.failures];
-  for (const { type, name } of catalogs.records) {
+  for (const { name, type } of catalogs.records) {
     try {
       // oxlint-disable-next-line eslint/no-await-in-loop -- Limit open files and keep errors in catalog order.
-      const matrix = await load(type, name);
+      const matrix = await load(root, { name, type });
       const entries = matrix.entries.flatMap(entry => matching(entry, edge)).toSorted(overviewOrder);
       if (entries.length > 0) { records.push({ entries, name, type }); }
     } catch (error) {
@@ -48,14 +48,14 @@ const findEntries = async (catalogs: Results, edge: Matcher): Promise<Results> =
   }
   return { failures, records };
 };
-const search = async (args: Input): Promise<Results> => {
+const search = async (root: string, args: Input): Promise<Results> => {
   const title = pattern(args.title, args.regex === "true", "--title");
   const edge = pattern(args.edge, args.regex === "true", "--edge");
-  const catalogs = await Promise.all([catalog("draft", title), catalog("observation", title)]);
+  const catalogs = await Promise.all([catalog(root, "draft", title), catalog(root, "observation", title)]);
   const records = catalogs.flatMap(result => result.records).toSorted((left, right) =>
     compareText(left.name, right.name) || compareText(left.type, right.type));
   const failures = catalogs.flatMap(result => result.failures);
-  if (edge) { return findEntries({ failures, records }, edge); }
+  if (edge) { return findEntries(root, { failures, records }, edge); }
   return { failures, records };
 };
 export { type Hit, type Results, search };

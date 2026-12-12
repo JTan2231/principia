@@ -1,4 +1,4 @@
-import type { Access, Result } from "../core/execute";
+import type { Access, Result, Store } from "../core/execute";
 import type { Command, Request } from "../core/commands";
 import { commands, readOnly } from "../core/commands";
 import { kinds, namePattern } from "../core/model";
@@ -71,9 +71,9 @@ const response = (result: Result): object => {
   const incomplete = "failures" in result && result.failures.length > 0;
   return { content: [{ text: stringify(result), type: "text" }], isError: incomplete, structuredContent: result };
 };
-const call = async (command: Command, input: unknown, access: Access): Promise<object> => {
+const call = async (command: Command, input: unknown, store: Store): Promise<object> => {
   try {
-    return response(await execute(request(command, input), access));
+    return response(await execute(request(command, input), store));
   } catch (error) {
     return { content: [{ text: message(error), type: "text" }], isError: true, structuredContent: { error: message(error) } };
   }

@@ -18,22 +18,38 @@ contents="$HOME/Applications/Principia.app/Contents"
 "$contents/MacOS/bun" --no-env-file "$contents/Resources/app/ashtray/mcp/index.ts"
 ```
 
-The standalone server has full access to both [stores](storage.md) by
-default. Use `--read-only` for clients that only need to search or inspect
-records. The read-only server lists and accepts only search, list, and
-show tools.
+The standalone server uses `~/.ashtray` by default. Pass `--store PATH`
+at startup to select a [store](storage.md) by absolute path. The server has
+full access to that store by default. Use `--read-only` to limit clients
+to search, list, and show tools.
+
+To inspect a Principia store, [set `store`](storage.md#find-a-principia-store)
+and start a read-only server from the repository root.
+
+```sh
+bun apps/ashtray/mcp/index.ts --read-only --store "$store"
+```
 
 ## Use Ashtray in Principia
 
 Ask Codex to find Ashtray observations with the word “settlement”.
-The `ashtray` MCP server searches the local stores. The `principia`
-server searches the active profile.
+The `ashtray` MCP server searches the chat’s project store. Chats without
+a project use the profile’s workspace store.
 
-Principia starts Ashtray with `--managed`. Ordinary **Full Access** chats
-can also change records outside the reserved `principia-` namespace.
+The [`principia` server](../../../tools/search/docs/search.md#search-with-codex)
+searches the active profile across projects.
+
+Principia starts Ashtray with `--managed` alone. It supplies the absolute
+profile Ashtray directory in `PRINCIPIA_ASHTRAY_ROOT`. It selects a project
+hash or `workspace` in `PRINCIPIA_ASHTRAY_SCOPE`. It sets
+`PRINCIPIA_ASHTRAY_ACCESS` to `read` or `write`. The server requires all
+three values at startup. Each tool call uses the same store.
+
+Ordinary **Full Access** chats can change records outside the reserved
+`principia-` namespace.
 **Read-only** and **Ask for Approval** chats have read tools. Drafts,
 observations, revisions, discussions, and implementation turns also have
-read tools. Principia reloads the chat configuration when its Ashtray
+read tools. Principia reloads the chat configuration when the store or
 access changes. The automatic naming helper has no MCP tools.
 
 Use the [desktop review controls](../../../src/docs/ashtray.md) to save,

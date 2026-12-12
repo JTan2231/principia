@@ -37,8 +37,8 @@ class ConversationState {
   // oxlint-disable-next-line unicorn/no-null -- The initial RPC state has no displayed error.
   private state: AppState = { account: "unknown", connection: "offline", error: null, generations: {} };
   private readonly emit: AppEventListener;
-  public constructor(emit: AppEventListener, storage?: AshtrayStorage) {
-    this.drafts = new DraftSaves(storage);
+  public constructor(emit: AppEventListener, storage: AshtrayStorage | undefined, readProject: (threadId: string) => Promise<string | null>) {
+    this.drafts = new DraftSaves(storage, readProject);
     this.emit = emit;
   }
 

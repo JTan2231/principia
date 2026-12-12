@@ -7,9 +7,9 @@ An Ashtray observation records current connections between systems. Open a
 saved observation to read its matrices and discuss them.
 
 Codex generates drafts and observations. Principia saves them directly
-with the built-in [Ashtray app](../../apps/ashtray/README.md). It uses
-the [existing files](../../apps/ashtray/docs/storage.md) in your home
-directory. See [Ashtray MCP access](../../apps/ashtray/docs/mcp.md#use-ashtray-in-principia)
+with the built-in [Ashtray app](../../apps/ashtray/README.md). Each project
+has a [separate store](../../apps/ashtray/docs/storage.md#store-locations)
+in the Principia profile. See [Ashtray MCP access](../../apps/ashtray/docs/mcp.md#use-ashtray-in-principia)
 for the tools available in each chat.
 
 You can [attach images and videos](conversations.md#attach-images-and-videos)
@@ -215,16 +215,23 @@ accept another message.
 
 ## Stored drafts
 
-Ashtray stores the draft at `~/.ashtray/<draft-name>.json`. Principia uses the
-draft name and the ID of the conversation that produced it to derive a stable
-file name. Principia reuses a file when its bytes match the expected JSON.
-Different content, including different spacing, causes a save conflict.
+Principia records the project ID when it starts a draft or observation.
+It uses the same store when it retries a save or resumes a save after a
+restart. For older chats that omit the project ID, Principia reads the
+project assignment from Codex. Chats without a project use the
+**Profile workspace** store.
+
+Ashtray saves `<draft-name>.json` in the [project store](../../apps/ashtray/docs/storage.md#find-a-principia-store).
+Principia uses the draft name and the ID of the conversation that produced
+it to derive a stable file name. Principia reuses a file when its bytes
+match the expected JSON. Different content, including different spacing,
+causes a [save conflict](../../apps/ashtray/docs/storage.md#resolve-a-save-conflict).
 
 Principia retains the current saved draft, its approval, and implementation
 state in its local chat metadata. Principia records the conversation and
 turn that produced each current draft. It keeps the conversation for a saved
 revision so you can discuss the revision after you restart the app. Ashtray
-saves revisions as separate files.
+saves each revision as a separate file in the source draft's store.
 
 Start a new chat to make another proposal. The [delete confirmation](conversations.md#manage-history)
 lists saved revision chats and draft discussion forks that will be deleted.
@@ -270,10 +277,11 @@ If Codex returns an invalid observation, send a new request.
 
 ## Stored observations
 
-Ashtray stores one matrix per layer at
-`~/.ashtray/observations/<matrix-name>.json`. Principia derives stable
-matrix names from the source chat and layer. Principia shows the observation
-as saved after it writes all layer files and the local chat record.
+Ashtray saves one matrix per layer at `observations/<matrix-name>.json`
+in the [project store](../../apps/ashtray/docs/storage.md#find-a-principia-store).
+Principia derives stable matrix names from the source chat and layer.
+Principia shows the observation as saved after it writes all layer files
+and the local chat record.
 
 The local record groups the matrices and identifies the chat and turn that
 produced them. Start a new chat to record another observation. If you

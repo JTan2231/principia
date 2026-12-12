@@ -3,6 +3,7 @@ import type { ModelSpeed, ProjectFolder } from "#src/shared/rpc";
 import { nullable, optional } from "./protocol-fields";
 import type { CodexTransport } from "./transport";
 import type { Methods } from "./rpc-methods";
+import { ashtrayScope } from "#src/profile/locations";
 import { hasText } from "#src/shared/text";
 import { projectInstructionOverrides } from "./project-instructions";
 import { tierFromSpeed } from "#src/shared/model-speed";
@@ -59,14 +60,34 @@ const resumeProjectThread = async (
 
 /* oxlint-enable eslint/no-await-in-loop */
 
-const ashtrayConfig = (write = false): Record<string, string | number> => {
+interface ProjectThreadSettings {
+  readonly projectId: string | null | undefined;
+  readonly instructions: Readonly<ProjectInstructions> | null;
+  readonly ashtrayWrite?: boolean;
+}
+
+// Codex passes the parent thread configuration to delegated agents.
+// Keep the source project's store when the turn uses a CI worktree.
+const projectThreadOverrides = (
+  { projectId, instructions, ashtrayWrite }: ProjectThreadSettings,
+  workflow?: string,
+): ReturnType<typeof projectInstructionOverrides> => {
+  const project = projectInstructionOverrides(hasText(projectId), instructions, workflow);
   let access = "read";
-  if (write) { access = "write"; }
-  return { "mcp_servers.ashtray.env.PRINCIPIA_ASHTRAY_ACCESS": access, thread_unload_delay_secs: 0 };
+  if (ashtrayWrite === true) { access = "write"; }
+  return {
+    ...project,
+    config: {
+      ...project.config,
+      "mcp_servers.ashtray.env.PRINCIPIA_ASHTRAY_ACCESS": access,
+      "mcp_servers.ashtray.env.PRINCIPIA_ASHTRAY_SCOPE": ashtrayScope(projectId),
+      thread_unload_delay_secs: 0,
+    },
+  };
 };
 
 class ProjectThreads {
-  private readonly applied = new Map<string, { mode: ProjectInstructions["mode"] | "default"; ashtrayWrite: boolean }>();
+  private readonly applied = new Map<string, { mode: ProjectInstructions["mode"] | "default"; ashtrayWrite: boolean; projectId: string | null }>();
   private readonly transport: Transport;
   private readonly read: CodexServiceOptions["readProjectInstructions"];
 
@@ -82,8 +103,8 @@ class ProjectThreads {
     return nullable();
   }
 
-  public remember(threadId: string, instructions: Readonly<ProjectInstructions> | null, ashtrayWrite = false): void {
-    this.applied.set(threadId, { ashtrayWrite, mode: instructions?.mode ?? "default" });
+  public remember(threadId: string, { instructions, ashtrayWrite = false, projectId }: ProjectThreadSettings): void {
+    this.applied.set(threadId, { ashtrayWrite, mode: instructions?.mode ?? "default", projectId: nullable(projectId) });
   }
 
   public forget(threadId: string): void {
@@ -94,10 +115,10 @@ class ProjectThreads {
     this.applied.clear();
   }
 
-  public requiresReload(threadId: string, instructions: Readonly<ProjectInstructions> | null, ashtrayWrite = false): boolean {
+  public requiresReload(threadId: string, { instructions, ashtrayWrite = false, projectId }: ProjectThreadSettings): boolean {
     const applied = this.applied.get(threadId);
     if (!applied) { return Boolean(instructions); }
-    return applied.ashtrayWrite !== ashtrayWrite || applied.mode !== (instructions?.mode ?? "default");
+    return applied.projectId !== nullable(projectId) || applied.ashtrayWrite !== ashtrayWrite || applied.mode !== (instructions?.mode ?? "default");
   }
 
   public async create({
@@ -106,11 +127,12 @@ class ProjectThreads {
     ashtrayWrite?: boolean; cwd: string; developerInstructions?: string; folder?: Readonly<ProjectFolder>; fork?: Readonly<{ threadId: string; lastTurnId: string }>;
     instructions: Readonly<ProjectInstructions> | null; effort?: string | null; model?: string; speed?: ModelSpeed;
   }>): Promise<Created> {
-    const project = projectInstructionOverrides(Boolean(folder), instructions, developerInstructions);
+    const settings = { ashtrayWrite, instructions, projectId: folder?.id };
+    const project = projectThreadOverrides(settings, developerInstructions);
     const params = {
       ...project,
       approvalPolicy: "never" as const,
-      config: { ...project.config, ...ashtrayConfig(ashtrayWrite), ...(hasText(effort) && { model_reasoning_effort: effort }) },
+      config: { ...project.config, ...(hasText(effort) && { model_reasoning_effort: effort }) },
       cwd,
       ephemeral: false,
       model,
@@ -126,22 +148,18 @@ class ProjectThreads {
     const result = await create();
     const { thread } = result;
     verifyThreadFolder({ cwd: result.cwd, projectId: thread.projectId }, folder, "Codex could not assign the new chat to the project.");
-    this.remember(thread.id, instructions, ashtrayWrite);
+    this.remember(thread.id, settings);
     return result;
   }
 
   public async resume(threadId: string, {
-    ashtrayWrite, cwd, fresh, instructions, linked, speed, workflow,
-  }: Readonly<{
-    ashtrayWrite?: boolean;
+    cwd, fresh, speed, workflow, ...settings
+  }: ProjectThreadSettings & Readonly<{
     cwd?: string;
     fresh?: Readonly<{ model: string | null; reasoningEffort: string | null }>;
-    instructions: Readonly<ProjectInstructions> | null;
-    linked: boolean;
     speed?: ModelSpeed;
     workflow?: string;
   }>): Promise<Resumed> {
-    const project = projectInstructionOverrides(linked, instructions, workflow);
     const params: ResumeParams = {
       approvalPolicy: "never",
       cwd,
@@ -149,10 +167,9 @@ class ProjectThreads {
       sandbox: "read-only",
       ...(speed && { serviceTier: tierFromSpeed(speed) }),
       threadId,
-      ...project,
-      config: { ...project.config, ...ashtrayConfig(ashtrayWrite) },
+      ...projectThreadOverrides(settings, workflow),
     };
-    if (!this.requiresReload(threadId, instructions, ashtrayWrite)) {
+    if (!this.requiresReload(threadId, settings)) {
       return this.transport.request("thread/resume", params);
     }
     await resetProjectThread(this.transport, threadId, Boolean(fresh));
@@ -164,4 +181,4 @@ class ProjectThreads {
   }
 }
 
-export { ProjectThreads };
+export { type ProjectThreadSettings, ProjectThreads, projectThreadOverrides };

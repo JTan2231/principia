@@ -7,7 +7,7 @@ import { save } from "#ashtray/io/store";
 
 const LAST_CONNECTION = -1;
 
-const saveAshtrayDraft = async (threadId: string, text: string): Promise<AshtrayDraft> => {
+const saveAshtrayDraft = async (store: string, threadId: string, text: string): Promise<AshtrayDraft> => {
   const draft = parseDraft(text, threadId);
   const json = `${JSON.stringify(
     {
@@ -19,11 +19,11 @@ const saveAshtrayDraft = async (threadId: string, text: string): Promise<Ashtray
     draftFields,
     JSON_INDENT,
   )}\n`;
-  await save("draft", draft.name, { json, mode: "claim", readExisting: readRegular });
+  await save(store, { name: draft.name, type: "draft" }, { json, mode: "claim", readExisting: readRegular });
   return draft;
 };
 
-const saveAshtrayObservation = async (threadId: string, text: string): Promise<AshtrayObservation> => {
+const saveAshtrayObservation = async (store: string, threadId: string, text: string): Promise<AshtrayObservation> => {
   const observation: DeepReadonly<AshtrayObservation> = parseObservation(text, threadId);
   for (const [layer, name] of Object.entries(observation.matrices)) {
     const connections = observation.connections.filter(entry => entry.layer === layer).map(({ description, id, pair }) =>
@@ -33,7 +33,7 @@ const saveAshtrayObservation = async (threadId: string, text: string): Promise<A
       connections, next_connection_id: nextId, systems: observation.systems,
     }, ["systems", "connections", "next_connection_id", "id", "pair", "description"], JSON_INDENT)}\n`;
     // oxlint-disable-next-line eslint/no-await-in-loop -- Save each layer before attempting the next layer.
-    await save("observation", name, { json, mode: "claim", readExisting: readRegular });
+    await save(store, { name, type: "observation" }, { json, mode: "claim", readExisting: readRegular });
   }
   return observation;
 };

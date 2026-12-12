@@ -13,8 +13,10 @@ bun run ashtray change add billing ledger ledger addition "Record the currency."
 bun run ashtray draft show billing
 ```
 
-The desktop app, CLI, and MCP server use the same local files. The CLI and
-standalone MCP server also work when Principia is closed.
+Principia keeps a separate [store](docs/storage.md) for each project in
+the active profile. The CLI and standalone MCP server use `~/.ashtray`
+by default. Use `--store PATH` to open a project store with either tool.
+Both tools work when Principia is closed.
 
 - [Run the CLI and manage matrices](docs/commands.md)
 - [Use the MCP tools and select access](docs/mcp.md)

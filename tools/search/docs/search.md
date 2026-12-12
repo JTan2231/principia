@@ -1,8 +1,8 @@
 # Search options and data coverage
 
-Search matches literal text without regard to case. Use
-[Ashtray search](../../../apps/ashtray/docs/commands.md#search-the-store)
-to search all saved drafts and observations by name or entry text.
+Search matches literal text without regard to case. Use the
+[standalone Ashtray CLI](../../../apps/ashtray/docs/commands.md#search-the-store)
+to search drafts and observations in the standalone store.
 
 ## CLI
 
@@ -27,7 +27,8 @@ the path to the parent directory of the profile's `codex` directory.
 
 Ask Codex in Principia to find a phrase in saved records. The read-only
 `search` tool from the `principia` MCP server is available in chats and to
-their delegated agents. All callers search the open app's profile.
+their delegated agents. All callers search the open app's profile across
+projects and the profile workspace.
 
 | Argument | Purpose |
 | --- | --- |
@@ -38,6 +39,10 @@ their delegated agents. All callers search the open app's profile.
 The tool returns the matches in `structuredContent.results`. An empty
 `results` array means the search found zero matches. If the input is invalid
 or a required source cannot be read, the tool returns an error.
+
+Use the [Ashtray MCP server](../../../apps/ashtray/docs/mcp.md#use-ashtray-in-principia)
+to search drafts and observations in the chat's project. A chat without a
+project uses the profile workspace store.
 
 ## Searchable fields
 
@@ -55,10 +60,13 @@ activity from delegated threads. It includes the parent thread ID when Codex
 recorded the link. Use [Active jobs](../../active-jobs/docs/active-jobs.md)
 to read live work from Codex or the command line.
 
-Draft search uses the profile's current saved drafts. It also reads earlier
-files from `~/.ashtray` when a saved discussion or a thread ID links them to
-the profile. Each saved draft name appears at most once. The draft timestamp
-is the last modification time of its profile record or Ashtray file.
+Draft search reads current drafts from saved chats in the selected profile.
+It also reads earlier drafts from the project and workspace stores. A
+thread or saved discussion must link each earlier draft to its store.
+
+Each draft name appears at most once per store. The current chat record
+takes precedence. The timestamp is the last modification time of the chat
+record or the earlier draft file.
 
 ## Results
 

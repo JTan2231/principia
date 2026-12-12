@@ -1,9 +1,9 @@
+import { ashtrayChatPath, ashtrayStore } from "#src/profile/locations";
 import { isDeleted, withLiveChat } from "./chat-lifetime";
 import { isMissingFile, readPrivateJson, writePrivateJson } from "./private-json";
 import type { AshtrayChat } from "#src/shared/rpc";
 import type { AshtrayStorage } from "#src/codex/ashtray";
 import { FileSequence } from "#src/filesystem/sequence";
-import { ashtrayChatPath } from "#src/profile/locations";
 import { rm } from "node:fs/promises";
 import { savedChat } from "./saved-ashtray-chat";
 
@@ -52,6 +52,7 @@ const ashtrayChats = (profile: string): AshtrayStorage => {
         }
       });
     },
+    store: (projectId) => ashtrayStore(profile, projectId),
   };
 };
 

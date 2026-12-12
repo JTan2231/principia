@@ -64,7 +64,10 @@ credential store.
 The profile configuration registers the `principia` and `ashtray` MCP
 servers. Codex starts both servers over standard input and output with
 the app's bundled Bun runtime. The [Ashtray server](../../apps/ashtray/docs/mcp.md#use-ashtray-in-principia)
-uses the chat permissions and workflow to select its tools.
+uses the chat permissions and workflow to select its tools. Principia
+supplies the profile's Ashtray directory and the chat's
+[store](../../apps/ashtray/docs/storage.md#store-locations). The project ID
+selects the store even when Codex works in a temporary CI worktree.
 
 Chats and delegated agents can
 [search saved records](../../tools/search/docs/search.md#search-with-codex)

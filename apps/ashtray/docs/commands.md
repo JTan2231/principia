@@ -16,6 +16,14 @@ ashtray() {
 }
 ```
 
+Put `--store PATH` before the command to select a [store](storage.md).
+Supply an absolute directory path. Quote paths that contain spaces.
+Omit the option to use `~/.ashtray`.
+
+```sh
+ashtray --store "$HOME/Records/billing" draft list
+```
+
 Use `ashtray --help` or `ashtray help` for the command list. Append
 `--help` to a command for details. Use `ashtray --version` for the
 compatibility version. The short options are `-h` and `-V`.
@@ -128,10 +136,11 @@ ashtray search --title stock --edge reservations.ts
 ashtray search --title '^comm' --edge '\bsettlement\b' --regex
 ```
 
-Each search reads both [stores](storage.md). Use `--title TEXT` to match
-part of a saved name. Use `--edge TEXT` to match a full field before text
-wraps. Ashtray checks objectives, nonempty references, and connection
-descriptions. Combine the options to select entries in matching records.
+Each search reads drafts and observations in the selected [store](storage.md).
+Use `--title TEXT` to match part of a saved name.
+Use `--edge TEXT` to match a full field before text wraps.
+Ashtray checks objectives, nonempty references, and connection descriptions.
+Combine the options to select entries in matching records.
 
 Both filters ignore case and treat patterns as literal text by default.
 Use `--regex` to apply Rust-style regular expressions to both filters.

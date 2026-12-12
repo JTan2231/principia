@@ -68,6 +68,7 @@ const savedChat = (value: unknown): value is AshtrayChat | null =>
   value === null ||
   (isJsonObject(value) &&
     ashtrayPayload(value) &&
+    (!isDefined(value.projectId) || value.projectId === null || (typeof value.projectId === "string" && value.projectId.length > 0)) &&
     (!isDefined(value.draftSource) || source(value.draftSource)) &&
     optionalFields(value, ["error", "clientId"], "string") &&
     (value.approvedDraftName === null || optionalFields(value, ["approvedDraftName"], "string")) &&

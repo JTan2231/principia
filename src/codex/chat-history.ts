@@ -1,6 +1,6 @@
 /* oxlint-disable eslint/max-lines -- Keep chat history mutations and the related Codex thread lifecycle together. */
 import type { AppBridge, AshtrayChat, ChatDeletionResult, ChatPage, ChatStartingSettings, ChatSummary, ChatType, Generation, ModelSpeed, Page, ProjectFolder } from "#src/shared/rpc";
-import type { CodexServiceOptions, FreshChat, Params, ProjectInstructions } from "./service-types";
+import type { CodexServiceOptions, FreshChat, Params } from "./service-types";
 import { ashtrayRecordLabel, discussionInstructions, discussionPreview, finalDraftText } from "./ashtray";
 import { chatThread, listChatThreads } from "./chat-list";
 import { displayTurn, matchesClient, summarize } from "./transcript";
@@ -14,6 +14,7 @@ import type { ConversationState } from "./conversation-state";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { DiscussionRecord } from "./draft-discussion";
 import type { DraftSaves } from "./draft-saves";
+import type { ProjectThreadSettings } from "./project-thread";
 import { ProjectThreads } from "./project-thread";
 import type { Thread } from "./generated/v2/Thread";
 import type { Turn } from "./generated/v2/Turn";
@@ -264,7 +265,7 @@ class ChatHistory extends TurnHistory {
     }
     await this.resumeIdle(threadId, defaultCwd(thread.projectId, this.options.settings.cwd), {
       instructions: await this.projectThreads.instructions(thread.projectId),
-      linked: hasText(thread.projectId),
+      projectId: thread.projectId,
     });
     const { thread: retained } = await this.options.transport.request("thread/revert", { beforeTurnId, threadId });
     this.options.conversation.removeGeneration(threadId);
@@ -453,12 +454,10 @@ class ChatHistory extends TurnHistory {
   }
 
   public async resumeIdle(threadId: string, cwd: string | undefined, {
-    ashtrayWrite, discussion, developerInstructions, instructions, linked,
-  }: DeepReadonly<{
-    ashtrayWrite?: boolean; discussion?: DiscussionRecord; developerInstructions?: string; instructions: ProjectInstructions | null; linked: boolean;
-  }>): Promise<FreshChat> {
+    discussion, developerInstructions, ...settings
+  }: ProjectThreadSettings & DeepReadonly<{ discussion?: DiscussionRecord; developerInstructions?: string }>): Promise<FreshChat> {
     const fresh = this.options.conversation.fresh.get(threadId);
-    if (fresh && !this.projectThreads.requiresReload(threadId, instructions, ashtrayWrite)) {
+    if (fresh && !this.projectThreads.requiresReload(threadId, settings)) {
       return fresh;
     }
     let workflow = developerInstructions;
@@ -466,19 +465,19 @@ class ChatHistory extends TurnHistory {
       workflow = discussionInstructions(discussion.type);
     }
     const speed = await this.options.settings.chatSpeeds?.read(threadId) ?? fresh?.chat.speed;
-    const resumed = await this.projectThreads.resume(threadId, { ashtrayWrite, cwd, fresh: fresh?.chat, instructions, linked, speed, workflow });
-    return this.resumedChat(resumed, { ashtrayWrite, discussion, fresh, instructions });
+    const resumed = await this.projectThreads.resume(threadId, { ...settings, cwd, fresh: fresh?.chat, speed, workflow });
+    return this.resumedChat(resumed, { discussion, fresh, settings });
   }
 
   private async resumedChat(
     // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Use the pinned mutable Thread type with existing summary helpers.
     { thread, cwd, model, reasoningEffort, serviceTier }: Awaited<ReturnType<ProjectThreads["resume"]>>,
-    { ashtrayWrite, discussion, fresh, instructions }: DeepReadonly<{ ashtrayWrite?: boolean; discussion?: DiscussionRecord; fresh?: FreshChat; instructions: ProjectInstructions | null }>,
+    { discussion, fresh, settings }: DeepReadonly<{ discussion?: DiscussionRecord; fresh?: FreshChat; settings: ProjectThreadSettings }>,
   ): Promise<FreshChat> {
     if (thread.status.type === "active") {
       throw new Error("This chat already has an active turn.");
     }
-    this.projectThreads.remember(thread.id, instructions, ashtrayWrite);
+    this.projectThreads.remember(thread.id, settings);
     const chat = fresh?.chat ?? summarize(chatThread(thread, discussion));
     const current = { chat: { ...chat, model, reasoningEffort, speed: speedFromTier(serviceTier) }, cwd };
     if (fresh) {

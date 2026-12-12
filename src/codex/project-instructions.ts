@@ -24,7 +24,6 @@ const projectInstructionOverrides = (
 ): InstructionOverrides => ({
   ...(linked && {
     config: {
-      thread_unload_delay_secs: 0,
       ...((Boolean(instructions) || hasText(workflow)) && { include_collaboration_mode_instructions: true }),
       ...(instructions?.mode === "override" && { project_doc_max_bytes: 0 }),
     },

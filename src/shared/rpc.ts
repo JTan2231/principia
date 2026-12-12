@@ -40,6 +40,8 @@ interface JobReportProgress {
 }
 
 interface AshtrayChat {
+  /** Null selects Profile workspace. Older records omit the project ID. */
+  projectId?: string | null;
   type?: "ashtray-observation";
   observation?: AshtrayObservation;
   draft: AshtrayDraft | null;

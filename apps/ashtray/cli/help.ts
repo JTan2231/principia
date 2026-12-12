@@ -14,7 +14,7 @@ const flagLabel = (key: string): string => {
   return `--${key} <${flagNames[key] ?? key.toUpperCase()}>`;
 };
 const usage = (path: string): string => {
-  const name = `ashtray ${path}`.trimEnd();
+  const name = `ashtray [--store <PATH>] ${path}`.trimEnd();
   const spec = commands.find(command => command.path === path);
   if (!spec) { return `${name} <COMMAND>`; }
   const args = spec.positional.map(field => `<${field.toUpperCase()}>`);
@@ -80,7 +80,9 @@ const help = (path: string): string => {
   const description = spec?.summary ?? (groups[path] || title);
   const flags: Row[] = spec?.flags.map(field => [`    ${flagLabel(field)}`, flagHelp(path, field)]) ?? [];
   flags.push([helpOption, "Print help"]);
-  if (!path) { flags.push(["-V, --version", "Print version"]); }
+  if (!path) {
+    flags.push(["-V, --version", "Print version"], ["    --store <PATH>", "Use an absolute store path. The default is ~/.ashtray."]);
+  }
   let section = "Commands";
   if (spec) { section = "Arguments"; }
   return [

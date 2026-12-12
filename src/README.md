@@ -17,7 +17,7 @@ and output. It uses the bundled Telete executable for managed CI.
 | Live CI jobs and queue state | Telete stores these records in the repository's configured state directory. |
 | ChatGPT session credentials | Codex uses macOS Keychain. |
 | Framebook workspaces and PNG exports | Framebook saves files at the locations you select. |
-| Saved proposals and observation matrices | Ashtray stores these files in `~/.ashtray`. |
+| Saved proposals and observation matrices | Ashtray keeps a [store for each project](../apps/ashtray/docs/storage.md#store-locations) in the Principia profile. |
 
 Select **Framebook** to edit local screens. To start a chat,
 [sign in](docs/runtime.md#sign-in) and select **Chat**. Enter a message

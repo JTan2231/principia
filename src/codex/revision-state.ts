@@ -83,7 +83,7 @@ class RevisionRegistry {
   private abandonAttempt(threadId: string): void {
     const attempt = this.attempts.get(threadId);
     this.attempts.delete(threadId);
-    this.discardFork(attempt?.forkId);
+    this.discardFork(attempt?.fork?.id);
   }
 
   public retryForkCleanup(): void {

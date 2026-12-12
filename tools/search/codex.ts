@@ -78,19 +78,23 @@ const openDatabase = (path: string): Database | undefined => {
 
 const openCodexState = (profile: string): Database | undefined => openDatabase(join(codexDirectory(profile), stateFile));
 
-export function* codexThreadIds(profile: string): Generator<string> {
-  using state = openCodexState(profile);
-  if (state) {
-    for (const { id } of state.query<{ id: string }, []>("SELECT id FROM threads").iterate()) {
-      yield id;
-    }
-  }
-}
-
 const threadColumns = (database: Database, names: readonly string[]): string => {
   const columns = new Set(database.query<{ name: string }, []>("PRAGMA table_info(threads)").all().map(({ name }) => name));
   return names.map(name => columns.has(name) ? name : `NULL AS ${name}`).join(", ");
 };
+
+interface ThreadProject {
+  readonly id: string;
+  readonly project_id: string | null;
+}
+
+export function* codexThreadProjects(profile: string): Generator<ThreadProject> {
+  using state = openCodexState(profile);
+  if (state) {
+    const project = threadColumns(state, ["project_id"]);
+    yield* state.query<ThreadProject, []>(`SELECT id, ${project} FROM threads`).iterate();
+  }
+}
 
 const threadRows = (database: Database): Iterable<ThreadRow> => {
   const optionalColumns = [

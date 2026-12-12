@@ -6,7 +6,9 @@ import { completeAshtrayDraft } from "./ashtray";
 class DraftSaves {
   public readonly pending = new Map<string, Promise<AshtrayChat>>();
   private readonly storage?: AshtrayStorage;
-  public constructor(storage?: AshtrayStorage) {
+  private readonly readProject: (threadId: string) => Promise<string | null>;
+  public constructor(storage: AshtrayStorage | undefined, readProject: (threadId: string) => Promise<string | null>) {
+    this.readProject = readProject;
     this.storage = storage;
   }
   // oxlint-disable-next-line typescript/promise-function-async -- Concurrent callers share the pending save.
@@ -22,7 +24,7 @@ class DraftSaves {
     if (!this.storage) {
       return Promise.reject(new Error("Ashtray saving is unavailable."));
     }
-    const save = this.save(threadId, completeAshtrayDraft(this.storage, threadId, { attempt, ...options }));
+    const save = this.save(threadId, completeAshtrayDraft(this.storage, threadId, { attempt, ...options, readProject: this.readProject }));
     this.pending.set(threadId, save);
     return save;
   }

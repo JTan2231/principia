@@ -11,7 +11,7 @@ import type { CodexTransport } from "./transport";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { DiscussionQuestion } from "./transcript";
 import { hasText } from "#src/shared/text";
-import { projectInstructionOverrides } from "./project-instructions";
+import { projectThreadOverrides } from "./project-thread";
 
 const discussionThreadSource = "principia-ashtray-discussion";
 const ashtrayRecordLabel = (type?: ChatType): string => {
@@ -105,7 +105,7 @@ const forkDiscussion = async (
   const { approvalPolicy, cwd, model: effectiveModel, reasoningEffort, sandbox, serviceTier, thread } = await transport.request("thread/fork", {
     approvalPolicy: "never",
     cwd: fork.cwd,
-    ...projectInstructionOverrides(Boolean(folder), instructions, discussionInstructions(type)),
+    ...projectThreadOverrides({ instructions, projectId: folder?.id }, discussionInstructions(type)),
     ephemeral: false,
     excludeTurns: true,
     lastTurnId: fork.turnId,
