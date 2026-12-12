@@ -13,6 +13,8 @@ import { startParams } from "./turn-start";
 
 type DeliveryOptions = Pick<Options, "conversation" | "handleTurn" | "settings" | "transport">;
 
+const includesVideo = ({ input }: DeepReadonly<Context>): boolean => input.images?.some((image) => Boolean(image.video)) === true;
+
 const turnLabel = (context: DeepReadonly<Context>): string => {
   if (context.discussion || context.discussionContinuation) {
     return "Ashtray discussion";
@@ -40,6 +42,7 @@ const discardDiscussion = async (
   await Promise.allSettled([
     settings.draftDiscussions?.remove(threadId),
     settings.chatSpeeds?.remove(threadId),
+    settings.images.videos.forget(threadId),
     transport.request("thread/delete", { threadId }),
   ]);
   conversation.historyChanged(threadId);
@@ -105,12 +108,37 @@ class TurnDelivery {
     { dispatch, submission }: Readonly<{ dispatch: Dispatch; submission: Submission }>,
   ): Promise<{ threadId: string }> {
     const { threadId } = dispatch;
+    if (includesVideo(context)) {
+      await this.bindVideos(context, threadId, submission);
+    }
     if (submission.delivery.stage === "cancelingPreparation" && this.options.conversation.submissions.get(context.clientId) === submission) {
       await this.cancelDispatch(submission, dispatch);
       return { threadId };
     }
     await this.dispatchTurn(context, { dispatch, submission });
     return { threadId };
+  }
+
+  private initialFilename(threadId: string, text: string, discussion: boolean): string {
+    if (text.trim() || discussion) { return ""; }
+    return this.options.conversation.fresh.get(threadId)?.chat.preview ?? "";
+  }
+
+  private async bindVideos({ clientId, input, discussion }: DeepReadonly<Context>, threadId: string, submission: Submission): Promise<void> {
+    const { videos } = this.options.settings.images;
+    try {
+      // Save the mapping before Codex can echo the contact sheets or the connection can drop.
+      const preview = this.initialFilename(threadId, input.text, Boolean(discussion));
+      await videos.bind({ clientId, images: input.images ?? [], preview, threadId });
+    } catch (error) {
+      if (discussion) {
+        await discardDiscussion(this.options, threadId, clientId);
+      }
+      throw error;
+    }
+    if (submission.delivery.stage !== "preparing") {
+      await videos.unbind(threadId, clientId);
+    }
   }
 
   private async cancelDispatch(
@@ -146,11 +174,19 @@ class TurnDelivery {
       return await this.options.transport.startTurn(params, origin);
     } catch (error) {
       const { conversation } = this.options;
-      if (dispatch.discussion && !(error instanceof CodexConnectionError) &&
+      if (!(error instanceof CodexConnectionError) &&
         conversation.submissions.get(context.clientId) === submission && !hasText(conversation.getGeneration(context.clientId)?.turnId)) {
-        await discardDiscussion(this.options, dispatch.threadId, context.clientId);
+        await this.discardRejected(context, dispatch.threadId);
       }
       throw error;
+    }
+  }
+
+  private async discardRejected(context: DeepReadonly<Context>, threadId: string): Promise<void> {
+    if (context.discussion) {
+      await discardDiscussion(this.options, threadId, context.clientId);
+    } else if (includesVideo(context)) {
+      await this.options.settings.images.videos.unbind(threadId, context.clientId);
     }
   }
 
@@ -172,8 +208,17 @@ class TurnDelivery {
     if (this.options.conversation.submissions.get(context.clientId) === submission) {
       await this.options.handleTurn(threadId, turn);
     }
-    if (discussion) {
-      await this.options.settings.draftDiscussions?.markPosted(threadId, turn.id).catch(() => {
+    await this.markPosted(context, threadId, turn.id);
+  }
+
+  private async markPosted(context: DeepReadonly<Context>, threadId: string, turnId: string): Promise<void> {
+    if (includesVideo(context)) {
+      await this.options.settings.images.videos.confirm(threadId, context.clientId).catch(() => {
+        // Reconnection checks pending videos against the saved user message.
+      });
+    }
+    if (context.discussion) {
+      await this.options.settings.draftDiscussions?.markPosted(threadId, turnId).catch(() => {
         // A later read can confirm delivery from the saved turn.
       });
       this.options.conversation.historyChanged(threadId);

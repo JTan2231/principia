@@ -246,9 +246,22 @@ class ChatHistory extends TurnHistory {
       instructions: await this.projectThreads.instructions(thread.projectId),
       linked: hasText(thread.projectId),
     });
-    await this.options.transport.request("thread/revert", { beforeTurnId, threadId });
+    const { thread: retained } = await this.options.transport.request("thread/revert", { beforeTurnId, threadId });
     this.options.conversation.removeGeneration(threadId);
+    await this.retainVideos(retained);
     this.options.conversation.historyChanged(threadId);
+  }
+
+  private async retainVideos(retained: Thread): Promise<void> {
+    const { videos } = this.options.settings.images;
+    if (videos.hasVideos(retained.id)) {
+      try {
+        await videos.retain(retained.id, await this.clientIds(retained));
+      } catch {
+        // A partial read cannot prove that a saved video is unused.
+        this.options.conversation.update({ error: "Principia removed the turns but could not clean up their videos." });
+      }
+    }
   }
 
   public async deletionScope(threadId: string): Promise<ChatDeletionScope> {
@@ -272,6 +285,7 @@ class ChatHistory extends TurnHistory {
       this.options.settings.chatSpeeds?.remove(threadId),
       this.options.settings.chatStartingSettings?.remove(threadId),
       this.options.settings.draftDiscussions?.remove(threadId),
+      this.options.settings.images.videos.forget(threadId),
       this.options.settings.managedCi?.remove(threadId),
     ]);
     this.awaitingFirstTurn.delete(threadId);
@@ -290,7 +304,8 @@ class ChatHistory extends TurnHistory {
     const [chat, speed] = await Promise.all([
       this.chatDetails(summary, ashtray, discussion), this.options.settings.chatSpeeds?.read(summary.id),
     ]);
-    return { ...chat, speed: speed ?? summary.speed ?? "normal" };
+    const preview = this.options.settings.images.videos.preview(summary.id) ?? chat.preview;
+    return { ...chat, preview, speed: speed ?? summary.speed ?? "normal" };
   }
 
   private async chatDetails(
@@ -383,11 +398,26 @@ class ChatHistory extends TurnHistory {
     const { thread, cwd, model, reasoningEffort, serviceTier } = await this.projectThreads.create({
       ...settings, cwd: folder?.path ?? this.options.settings.cwd, folder, fork,
     });
+    if (fork && this.options.settings.images.videos.hasVideos(fork.threadId)) {
+      await this.inheritVideos(fork.threadId, thread);
+    }
     const chat = { ...summarize(thread, type), model, reasoningEffort, speed: speedFromTier(serviceTier) };
     const current = { chat, cwd };
     if (!fork) { this.options.conversation.fresh.set(thread.id, current); }
     await this.rememberSpeed(thread.id, chat.speed);
     return current;
+  }
+
+  private async inheritVideos(sourceId: string, thread: Thread): Promise<void> {
+    if (thread.id === sourceId || thread.forkedFromId !== sourceId) {
+      throw new Error("Codex could not create a separate chat for the videos.");
+    }
+    try {
+      await this.options.settings.images.videos.fork(sourceId, thread.id, await this.clientIds(thread));
+    } catch (error) {
+      await this.deleteChat(thread.id);
+      throw error;
+    }
   }
 
   public async resumeIdle(threadId: string, cwd: string | undefined, {

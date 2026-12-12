@@ -1,4 +1,5 @@
 import type { AshtrayConnectionComment, AshtrayDraft, AshtrayObservation, DraftTabStatus, RevisionState } from "./ashtray";
+import type { AttachmentRequests, ChatImage, Request } from "./chat-attachments";
 import type { ChatStartingSettings, ModelOption, ModelSpeed } from "./model-speed";
 import type { EditorAction, FramebookRequests } from "./framebook";
 import type { JobReportState, ManagedCiAction, ManagedCiOptions, ManagedCiScope, ManagedCiSummary } from "./managed-ci";
@@ -101,12 +102,6 @@ interface ChatDeletionResult {
 
 interface ProjectFolder { id: string; name: string; path: string; }
 
-interface ChatImage {
-  readonly id: string;
-  readonly name: string;
-  readonly encodedLength?: number;
-}
-
 interface MessageContent {
   images?: readonly ChatImage[];
   id: string;
@@ -171,9 +166,7 @@ type AppEvent =
   | { type: "teleteActivityChanged"; update: TeleteDashboardUpdate; }
   | { type: "teleteDryRunChanged"; run: TeleteDryRun; };
 
-interface Request<Params, Response> { params: Params; response: Response; }
-
-interface AppRequests extends FramebookRequests {
+interface AppRequests extends AttachmentRequests, FramebookRequests {
   getState: Request<undefined, AppState>;
   getNewChatDefaults: Request<undefined, NewChatDefaults>;
   setNewChatDefaults: Request<NewChatDefaults, void>;
@@ -195,9 +188,6 @@ interface AppRequests extends FramebookRequests {
   readChat: Request<{ threadId: string; cursor?: string; }, ChatPage>;
   readChatSummary: Request<{ threadId: string; }, ChatSummary>;
   readDraftTabStatus: Request<{ threadId: string; }, DraftTabStatus | null>;
-  readImage: Request<{ id: string; }, string>;
-  readMarkdownImage: Request<{ threadId: string; path: string; }, string>;
-  stageImage: Request<{ name: string; dataUrl: string; }, ChatImage>;
   send: Request<{
     images?: readonly ChatImage[];
     clientId?: string;
@@ -266,6 +256,7 @@ interface DesktopRPC {
   }>;
 }
 
+export type { ChatImage, ChatVideo } from "./chat-attachments";
 export type { DraftTabStatus } from "./ashtray";
 export type { QuotaLimit } from "./quota";
 export type {
@@ -279,7 +270,6 @@ export type {
   AshtrayChat,
   AshtrayRevision,
   ChatDeletionFork, ChatDeletionPreview, ChatDeletionResult,
-  ChatImage,
   ChatPage,
   ChatSummary,
   ChatTurn,

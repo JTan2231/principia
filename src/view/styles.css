@@ -1418,7 +1418,8 @@ p, h1, h2 { margin: 0; }
 .composer { flex-wrap: wrap; }
 .composer-attachments, .composer-image-status { flex-basis: 100%; }
 .composer-attachments, .message-images { display: flex; flex-wrap: wrap; gap: 8px; }
-.composer-image-status { font-size: 13px; color: var(--muted); }
+.composer-attachments { max-height: 30vh; overflow-y: auto; padding: 4px; }
+.composer-image-status { overflow-wrap: anywhere; font-size: 13px; color: var(--muted); }
 .composer-image-status[role="alert"] { color: var(--danger); }
 .attach-button { align-self: flex-end; }
 .message-images { margin-block: 6px; }
@@ -1434,6 +1435,52 @@ p, h1, h2 { margin: 0; }
 .image-dialog-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 8px; }
 .image-dialog-bar strong { overflow-wrap: anywhere; }
 .image-dialog img { display: block; max-width: 100%; max-height: 78vh; object-fit: contain; margin-inline: auto; }
+
+.video-preview {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  align-self: center;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 4px 10px 4px 4px;
+  background: var(--surface);
+}
+.video-play {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 112px;
+  height: 68px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  overflow: hidden;
+  color: white;
+  background: #18141f;
+}
+.video-play img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.video-play svg { position: relative; background: #18141fc9; border-radius: 50%; padding: 4px; }
+.video-play:hover svg { background: var(--primary-dark); }
+.video-play span {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #18141fd9;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.video-details { display: grid; justify-items: start; gap: 4px; min-width: 0; max-width: 164px; }
+.video-details > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.video-details .text-button { margin-left: -5px; padding: 4px 5px; }
+.video-frames { display: block; }
+.image-dialog video { display: block; width: min(78vw, 1080px); max-height: 78vh; background: black; }
+.image-dialog [role="alert"] { margin-bottom: 8px; color: var(--danger); font-size: 13px; }
 
 .sidebar-brand-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 18px; }
 .sidebar-brand-row .brand { padding-bottom: 0; }

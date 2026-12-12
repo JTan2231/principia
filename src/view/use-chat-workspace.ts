@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { useWorkspaceNavigation, useWorkspaceViewport } from "./use-workspace-navigation";
 import type { AppBridge } from "#src/shared/rpc";
 import { optionalAttribute } from "./optional-attribute";
@@ -20,6 +20,7 @@ interface ChatWorkspaceResult {
   readonly navigation: ReturnType<typeof useWorkspaceNavigation>;
   readonly removeDeletedChat: (id: string) => void;
   readonly settings: ReturnType<typeof useChatSettings>;
+  readonly stagingKeys: React.RefObject<Set<string>>;
   readonly viewport: ReturnType<typeof useWorkspaceViewport>;
 }
 
@@ -56,6 +57,19 @@ interface WorkspaceOptions {
   readonly discussionSourceId?: string;
   readonly visible?: boolean;
 }
+
+// Preparation can outlive a tab switch. A deleted chat or disposed discussion ends its pending work.
+const useStagingKeys = (bridge: AppBridge): ChatWorkspaceResult["stagingKeys"] => {
+  const keys = useRef(new Set<string>());
+  useEffect(() => {
+    const { current } = keys;
+    const unsubscribe = bridge.subscribe(event => {
+      if (event.type === "chatDeleted") { current.delete(event.threadId); }
+    });
+    return (): void => { unsubscribe(); current.clear(); };
+  }, [bridge]);
+  return keys;
+};
 
 const useDeletedChats = ({
   bridge,
@@ -144,7 +158,7 @@ const useChatWorkspace = (
   return {
     actions, bridge, connection, conversation, delivery, discussionSourceId, feeds, navigation,
     removeDeletedChat: useDeletedChats({ bridge, conversation, delivery, feeds, navigation, settings }),
-    settings, viewport,
+    settings, stagingKeys: useStagingKeys(bridge), viewport,
   };
 };
 

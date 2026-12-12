@@ -71,10 +71,75 @@ interface DeliverySources {
   readonly setOptions: Settings["setOptions"];
 }
 type Drafts = ChatDeliveryResult["drafts"];
+const draftVideos = (draft?: MessageDraft): string[] => {
+  const ids = [];
+  for (const { video } of draft?.images ?? []) {
+    if (video) { ids.push(video.id); }
+  }
+  return ids;
+};
+
+type HoldDraft = (draft: MessageDraft) => () => void;
+const updateVideo = async (bridge: AppBridge, id: string, action: "holdVideo" | "releaseVideo"): Promise<void> => {
+  try {
+    await bridge[action]({ id });
+  } catch {
+    // Send validates the attachment again. Shutdown also releases abandoned drafts.
+  }
+};
+
+const syncVideos = (bridge: AppBridge, held: Readonly<Set<string>>, current: ReadonlySet<string>): void => {
+  for (const id of current) {
+    if (!held.has(id)) {
+      held.add(id);
+      void updateVideo(bridge, id, "holdVideo");
+    }
+  }
+  for (const id of held) {
+    if (!current.has(id)) {
+      held.delete(id);
+      void updateVideo(bridge, id, "releaseVideo");
+    }
+  }
+};
+
+// Keep originals while the composer is empty during a send. A failed send can restore the draft.
+const useDraftVideos = (bridge: AppBridge, drafts: Drafts): HoldDraft => {
+  const held = useRef(new Set<string>());
+  const sending = useRef(new Set<readonly string[]>());
+  const [pending, setPending] = useState<readonly string[]>([]);
+  const mounted = useRef(true);
+  useEffect(() => {
+    const current = Object.values(drafts).flatMap((draft) => draftVideos(draft));
+    syncVideos(bridge, held.current, new Set([...current, ...pending]));
+  }, [bridge, drafts, pending]);
+  useEffect(() => {
+    const videos = held.current;
+    const active = sending.current;
+    mounted.current = true;
+    return (): void => {
+      mounted.current = false;
+      syncVideos(bridge, videos, new Set([...active].flat()));
+    };
+  }, [bridge]);
+  return (draft) => {
+    const ids = draftVideos(draft);
+    const active = sending.current;
+    active.add(ids);
+    setPending([...active].flat());
+    return () => {
+      active.delete(ids);
+      if (mounted.current) { setPending([...active].flat()); }
+      else { syncVideos(bridge, held.current, new Set([...active].flat())); }
+    };
+  };
+};
+
 type DraftDelivery = Pick<ChatDeliveryResult, "clearDraft" | "drafts" | "setDraft" | "sendingThreads" | "setSending"> & {
+  readonly holdDraft: HoldDraft;
   readonly setDrafts: React.Dispatch<React.SetStateAction<Drafts>>;
 };
-const useDraftDelivery = (): DraftDelivery => {
+const useDraftDelivery = (bridge: AppBridge): DraftDelivery => {
   const [drafts, setDrafts] = useState<Drafts>({});
   const [sendingThreads, setSendingThreads] = useState<ReadonlySet<string>>(() => new Set());
   const clearDraft = useCallback((key: string) => {
@@ -94,7 +159,7 @@ const useDraftDelivery = (): DraftDelivery => {
     setSendingThreads(previous => withPending(previous, id, pending));
   }, []);
 
-  return { clearDraft, drafts, sendingThreads, setDraft, setDrafts, setSending };
+  return { clearDraft, drafts, holdDraft: useDraftVideos(bridge, drafts), sendingThreads, setDraft, setDrafts, setSending };
 };
 const useErrors = (): Pick<ChatDeliveryResult, "responseErrors" | "setResponseError"> => {
   const [responseErrors, setResponseErrors] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -131,7 +196,7 @@ const clientIdWordCount = 4;
 
 const sendFromDraft = (
   { bridge, connection: { latestApp, refresh }, navigation: { startFirstSend, resolveFirstSend, failFirstSend }, actions: { setActionError }, setOptions }: DeliverySources,
-  { setDrafts, setSending }: DraftDelivery, setResponseError: ChatDeliveryResult["setResponseError"],
+  { holdDraft, setDrafts, setSending }: DraftDelivery, setResponseError: ChatDeliveryResult["setResponseError"],
 ): ChatDeliveryResult["sendMessage"] => {
   const recoverFirstSend = (targetId: string, { clientId, params: { effort, model, permissions, speed }, chat }: { readonly clientId: string; readonly params: Readonly<Parameters<AppBridge["send"]>[0]>; readonly chat?: Parameters<typeof resolveFirstSend>[2] }): void => {
     setOptions(targetId, { effort, model, permissions, speed });
@@ -139,13 +204,13 @@ const sendFromDraft = (
     refresh(targetId);
   };
   const sendMessage = async (params: Readonly<Parameters<AppBridge["send"]>[0]>, key: string): Promise<void> => {
-    const { threadId, text, images } = params;
     const clientId = globalThis.crypto.getRandomValues(new Uint32Array(clientIdWordCount)).join("-");
-    if (!hasText(threadId) && !startFirstSend(clientId, key)) { return; }
+    if (!hasText(params.threadId) && !startFirstSend(clientId, key)) { return; }
+    const settleDraft = holdDraft(params);
     setActionError("");
-    setResponseError(threadId ?? key);
-    if (hasText(threadId)) {
-      setSending(threadId, true);
+    setResponseError(params.threadId ?? key);
+    if (hasText(params.threadId)) {
+      setSending(params.threadId, true);
     }
     setDrafts(previous => {
       if (submittedDraft(previous[key], params)) { return { ...previous, [key]: emptyDraft }; }
@@ -153,23 +218,24 @@ const sendFromDraft = (
     });
     await settleRequest(async () => {
       const result = await bridge.send({ ...params, clientId });
-      if (!hasText(threadId)) {
+      if (!hasText(params.threadId)) {
         resolveFirstSend(clientId, result.threadId, generationFor(latestApp.current, clientId)?.chat);
       }
       refresh(result.threadId);
     }, (error) => {
       const generation = generationFor(latestApp.current, clientId);
-      const targetId = generation?.threadId ?? threadId;
+      const targetId = generation?.threadId ?? params.threadId;
 
       if (!hasText(targetId) && !failFirstSend(clientId, Boolean(generation))) { return; }
       setDrafts(previous => {
         if (hasDraftContent(previous[targetId ?? key] ?? emptyDraft)) { return previous; }
-        return { ...previous, [targetId ?? key]: { images, text } };
+        return { ...previous, [targetId ?? key]: { images: params.images, text: params.text } };
       });
-      if (hasText(targetId) && !hasText(threadId)) { recoverFirstSend(targetId, { chat: generation?.chat, clientId, params }); }
+      if (hasText(targetId) && !hasText(params.threadId)) { recoverFirstSend(targetId, { chat: generation?.chat, clientId, params }); }
       if (!hasText(generation?.error)) { setResponseError(targetId ?? key, messageFor(error)); }
     }, () => {
-      if (hasText(threadId)) { setSending(threadId, false); }
+      settleDraft();
+      if (hasText(params.threadId)) { setSending(params.threadId, false); }
     });
   };
 
@@ -192,7 +258,7 @@ const useReleaseComposerDrafts = (
 
 const useChatDelivery = (sources: DeliverySources): ChatDeliveryResult => {
   const errors = useErrors();
-  const drafts = useDraftDelivery();
+  const drafts = useDraftDelivery(sources.bridge);
   useReleaseComposerDrafts(sources.navigation, drafts, errors);
   const stop = useStopResponse(sources.bridge, errors.setResponseError);
   const approvals = useApprovals(sources.bridge, errors.setResponseError, sources.actions.setActionError);

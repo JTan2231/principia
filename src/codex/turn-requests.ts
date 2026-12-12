@@ -131,7 +131,7 @@ class TurnRequests {
       throw new Error("Sign in before sending a message.");
     }
     if (!input.text.trim() && (input.images?.length ?? 0) === 0) {
-      throw new Error("Enter a message or attach an image.");
+      throw new Error("Enter a message or attach an image or video.");
     }
     if (input.draftDiscussion) {
       return this.discussion(input, input.draftDiscussion.threadId);
@@ -205,7 +205,7 @@ class TurnRequests {
     }
     const imageInputs = [...await this.options.settings.images.inputs(images), ...originalImages];
     if (originalImages.length > 0) {
-      checkImageLimits(imageInputs, "Reduce the new attachments. The discussion includes images from the original request.");
+      checkImageLimits(imageInputs, "Reduce the new attachments. The discussion includes attachments from the original request.");
     }
     return { imageInputs, model: selected?.model ?? model, selected };
   }

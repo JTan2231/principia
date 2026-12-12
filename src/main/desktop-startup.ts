@@ -38,7 +38,7 @@ const connectService = async (startup: Startup): Promise<CodexService | undefine
     // Telete Activity reports package failures independently of the Codex connection.
     const [profile, teleteBinDir] = await Promise.all([prepareProfile(startup.dataDirectory, startup.searchDirectory), startup.teleteBinDir().catch(() => {
       // Chat remains available while the private Telete runtime is unavailable.
-    })]);
+    }), startup.host.images.videos.initialize()]);
     if (!startup.host.isClosing()) {
       return new CodexService(
         {

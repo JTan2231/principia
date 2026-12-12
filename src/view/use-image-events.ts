@@ -1,14 +1,14 @@
-import type { ImageFile } from "./stage-images";
+import type { AttachmentFile } from "./attachment-file";
 import React from "react";
 
-interface ImageFiles { readonly length: number; readonly [index: number]: ImageFile; }
-interface FileClipboardEvent { readonly preventDefault: () => void; readonly clipboardData: { readonly files: ImageFiles; }; }
-interface FileDropEvent { readonly preventDefault: () => void; readonly dataTransfer: { readonly files: ImageFiles; readonly types: readonly string[]; }; }
+interface AttachmentFiles { readonly length: number; readonly [index: number]: AttachmentFile; }
+interface FileClipboardEvent { readonly preventDefault: () => void; readonly clipboardData: { readonly files: AttachmentFiles; }; }
+interface FileDropEvent { readonly preventDefault: () => void; readonly dataTransfer: { readonly files: AttachmentFiles; readonly types: readonly string[]; }; }
 
 // oxlint-disable-next-line unicorn/prefer-spread -- Copy from the readonly indexed FileList interface.
-const selectedFiles = (files: ImageFiles): ImageFile[] => Array.from(files);
+const selectedFiles = (files: AttachmentFiles): AttachmentFile[] => Array.from(files);
 
-const useImageEvents = (attach: (files: readonly ImageFile[]) => void, inputDisabled: boolean): {
+const useImageEvents = (attach: (files: readonly AttachmentFile[]) => void, inputDisabled: boolean): {
   readonly handlePaste: (event: FileClipboardEvent) => void;
   readonly handleDrop: (event: FileDropEvent) => void;
   readonly handleDragOver: (event: FileDropEvent) => void;

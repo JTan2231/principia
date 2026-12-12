@@ -1,0 +1,64 @@
+import { imageMime, unpackImage } from "./image-content";
+import { maxImageDataLength, maxVideoBytes, videoChunkBytes, videoTypes } from "#src/shared/image-limits";
+import type { DeepReadonly } from "#src/shared/readonly";
+import nodePath from "node:path";
+
+interface VideoSource {
+  readonly name: string;
+  readonly mime: string;
+  readonly size: number;
+}
+
+const bytesPerGroup = 3;
+const charactersPerGroup = 4;
+const maxChunkLength = Math.ceil(videoChunkBytes / bytesPerGroup) * charactersPerGroup;
+const boxTypeOffset = 4;
+const boxTypeEnd = 8;
+const minHeaderLength = 12;
+const webmHeader = Buffer.from("1a45dfa3", "hex");
+const webmDocumentType = Buffer.from("4282847765626d", "hex");
+
+const videoSource = ({ name, mime, size }: VideoSource): VideoSource => {
+  if (typeof name !== "string" || !videoTypes.includes(mime)) {
+    throw new Error("Choose an MP4, MOV, M4V, or WebM video.");
+  }
+  if (!Number.isSafeInteger(size) || size <= 0 || size > maxVideoBytes) {
+    throw new Error("Choose a video up to 100 MiB.");
+  }
+  return { mime, name: nodePath.basename(name).trim() || "Video", size };
+};
+
+const videoChunk = (base64: string): Buffer => {
+  if (typeof base64 !== "string" || !base64 || base64.length > maxChunkLength) {
+    throw new Error("The video data is invalid or too large.");
+  }
+  const bytes = Buffer.from(base64, "base64");
+  if (bytes.length > videoChunkBytes || bytes.toString("base64") !== base64) {
+    throw new Error("The video data is invalid or too large.");
+  }
+  return bytes;
+};
+
+// WebKit decodes and seeks the clip. Check the declared container separately before storing its preview.
+const verifyContainer = (header: DeepReadonly<Buffer>, mime: string): void => {
+  const box = header.toString("latin1", boxTypeOffset, boxTypeEnd);
+  const quickTime = mime === "video/quicktime" && ["moov", "mdat", "wide", "free"].includes(box);
+  let matches = box === "ftyp" || quickTime;
+  if (mime === "video/webm") {
+    matches = header.subarray(0, webmHeader.length).equals(webmHeader) && header.includes(webmDocumentType);
+  }
+  if (header.length < minHeaderLength || !matches) {
+    throw new Error("The video format does not match the file. Choose an MP4, MOV, M4V, or WebM video.");
+  }
+};
+
+const previewJpeg = async (url: string): Promise<Buffer> => {
+  if (typeof url !== "string" || url.length > maxImageDataLength || !url.startsWith("data:image/jpeg;base64,")) {
+    throw new Error("Could not read the video preview. Attach the video again.");
+  }
+  const { bytes, mime } = unpackImage(url);
+  await imageMime(bytes, mime);
+  return bytes;
+};
+
+export { type VideoSource, previewJpeg, verifyContainer, videoChunk, videoSource };

@@ -3,8 +3,10 @@ import type { DeepReadonly } from "#src/shared/readonly";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
 import type { UserInput } from "./generated/v2/UserInput";
 import { isObject } from "./rpc-requests";
+import { optional } from "./protocol-fields";
 
 interface TranscriptImageSource {
+  readonly clientId?: string;
   readonly name?: string;
   readonly path?: string;
   readonly url?: string;
@@ -16,16 +18,16 @@ interface TranscriptImageSource {
 
 type ProjectImage = (itemId: string, index: number, source: TranscriptImageSource) => ChatImage;
 
-const userSources = (content: DeepReadonly<readonly UserInput[]>): TranscriptImageSource[] =>
+const userSources = (content: DeepReadonly<readonly UserInput[]>, clientId?: string): TranscriptImageSource[] =>
   content.flatMap((part): TranscriptImageSource[] => {
     if (part.type === "localImage") {
-      return [{ path: part.path }];
+      return [{ clientId, path: part.path }];
     }
     if (part.type === "image") {
       if ("url" in part) {
-        return [{ url: part.url }];
+        return [{ clientId, url: part.url }];
       }
-      return [{ fileId: part.fileId }];
+      return [{ clientId, fileId: part.fileId }];
     }
     return [];
   });
@@ -140,7 +142,7 @@ const toolSources = (item: ThreadItem): TranscriptImageSource[] => {
 
 const imageSources = (item: ThreadItem): TranscriptImageSource[] => {
   if (item.type === "userMessage") {
-    return userSources(item.content);
+    return userSources(item.content, optional(item.clientId));
   }
   if (item.type === "imageGeneration") {
     return [generationSource(item)];

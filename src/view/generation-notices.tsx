@@ -51,7 +51,7 @@ const GenerationNotices = ({ workspace }: { readonly workspace: ChatWorkspace })
   const generationError = live?.phase === "unknown" && <div className="generation-error" role="alert">
     <p>{deliveryWarning(Boolean(ashtrayDraft))}</p>
     {!hasSavedAshtray && hasText(chat.error) && hasText(selectedId) && ready && <button type="button" className="text-button"
-      disabled={workspace.delivery.drafts[selectedId]?.staging === true} onClick={recoverDraft}>{labels.moveDraftToANewChat}</button>}
+      disabled={Boolean(workspace.delivery.drafts[selectedId]?.staging)} onClick={recoverDraft}>{labels.moveDraftToANewChat}</button>}
   </div>;
   const generationErrorContent = hasText(ashtray?.error) && <div className="generation-error" role="alert">
     <p>{ashtray.error}</p>

@@ -132,7 +132,7 @@ const validateDestination = (params: { readonly projectId?: string; readonly thr
 
 const validateMessage = (params: { readonly text: string; readonly images?: readonly unknown[] }): void => {
   if (isDefined(params.images) && (!Array.isArray(params.images) || params.images.length > maxChatImages)) {
-    throw new Error(`Attach up to ${maxChatImages} images per message.`);
+    throw new Error(`Attach up to ${maxChatImages} attachments per message.`);
   }
   if ((params.images?.length ?? 0) > 0) {
     if (typeof params.text !== "string" || params.text.length > maxMessageLength) {
@@ -184,13 +184,21 @@ const sessionActions = (
   },
 });
 
-const imageActions = (host: RpcHost): RequestHandlers<"readImage" | "readMarkdownImage" | "stageImage"> => ({
+type MediaAction = "readImage" | "readMarkdownImage" | "stageImage" | "beginVideo" | "appendVideo" | "finishVideo" | "readVideo" | "releaseVideo" | "holdVideo";
+
+const imageActions = (host: RpcHost): RequestHandlers<MediaAction> => ({
+  appendVideo: async (params) => host.images.videos.append(params),
+  beginVideo: async (params) => host.images.videos.begin(params),
+  finishVideo: async (params) => host.images.finishVideo(params),
+  holdVideo: ({ id }): void => { host.images.videos.hold(id); },
   readImage: async ({ id }) => host.images.read(id),
   readMarkdownImage: async (params): Reply<"readMarkdownImage"> => {
     validateThread(params);
     text(params.path, "image path", maxPathLength);
     return host.codex().readMarkdownImage(params);
   },
+  readVideo: async (params) => host.images.videos.read(params),
+  releaseVideo: async ({ id }) => host.images.videos.release(id),
   stageImage: async ({ dataUrl, name }) => host.images.stage(name, dataUrl),
 });
 

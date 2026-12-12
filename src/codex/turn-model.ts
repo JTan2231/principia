@@ -23,7 +23,7 @@ const imageModel = async (list: Options["listModels"], model?: string, useFallba
       return fallback;
     }
   }
-  throw new Error("Choose a model that accepts images before sending this message.");
+  throw new Error("Choose a model that accepts images to send images or video frames.");
 };
 
 const supportedSpeed = async (

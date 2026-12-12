@@ -77,8 +77,8 @@ The tab and **Chat history** show the message preview until Codex saves
 the title. If naming fails, Principia keeps the preview. You can still
 search the preview after the title changes.
 
-For an image-only message, Principia uses the first image filename as
-the initial preview. Existing chats, branches, and Ashtray chats keep
+For a message with attachments and no text, Principia uses the first
+filename as the initial preview. Existing chats, branches, and Ashtray chats keep
 their usual names.
 
 ## Copy a message or a code block
@@ -96,19 +96,50 @@ plain text and keeps its indentation and line breaks.
 Both actions support text without null characters. Principia confirms the
 copy. If the copy fails, select the same button again.
 
-## Send and receive images
+## Attach images and videos
 
 1. Select a model that supports image input.
-2. Select **Attach images** and choose one or more files. You can also paste
-   a screenshot into the message field or drop image files on the composer.
-3. Review the previews in order. Use the remove button on a preview to
-   remove that image.
-4. Add a question if needed. Select **Send message**.
+2. Select **Attach files**. Choose one or more images or videos. You can
+   also drop files on the composer or paste files or a screenshot.
+3. Wait for preparation to finish. Review the attachments in order.
+   Select the play button to watch a video. Select **View frames** to
+   see the exact image that Codex will receive for that video.
+4. Select the remove button beside each file that you want to omit.
+5. Add a question if necessary. Select **Send message**.
 
-Use PNG, JPEG, WebP, or GIF files. A message supports up to 16 images and
-12 MiB of encoded image data in total. Each image can have up to 32 million
-pixels. If a selection exceeds a limit, resize the image or select fewer
-files. Your existing draft stays in the composer.
+For each video, Principia samples up to nine frames at equal intervals.
+It puts the frames in time order on one JPEG contact sheet. Each frame
+has a timestamp. Codex receives this sheet. The original video and its
+audio stay on your Mac. To show a brief event that falls between samples,
+attach a shorter clip or a screenshot.
+
+| Item | Supported formats and limits |
+| --- | --- |
+| Images | PNG, JPEG, WebP, and GIF. Each image can have up to 32 million pixels. |
+| Videos | MP4, MOV, M4V, and WebM files that the macOS webview can play and seek through. |
+| Message | Up to 16 files and 100 MiB of video in total. Each video counts as one file. |
+| Model input | Up to 12 MiB of encoded images and contact sheets in total. Each sheet counts as one image. |
+
+If preparation fails, your previous draft stays in the composer. Choose
+fewer files, resize an image, or trim a video. If the player cannot decode
+a video, export it as an MP4 with H.264 video and attach it again.
+
+### Play a saved video
+
+Open the chat in **Chat history**. Select the play button on the video.
+Use the player controls to pause, seek, adjust the volume, or enter full
+screen. Select **Close** to return to the chat.
+
+Principia keeps a private copy of each video, its poster, and its
+contact sheet in the application data directory. Branches can share the
+copy. Principia deletes the copy when you remove the last draft or saved
+message that uses it. The source file stays at its original location.
+
+If the local copy is unavailable, select **View frames** to see the saved
+contact sheet. Attach the source file again to restore playback in a new
+message.
+
+### Receive images
 
 To receive a generated image, ask Codex to create one. For example, enter
 “Create an image of a red bicycle.” Open the activity group to see generation
@@ -298,4 +329,4 @@ for chats with paginated history. These turn actions apply to regular chats.
    shows it. If delivery is still uncertain, check **Chat history** before
    you send the message again.
 3. Select **Move draft to a new chat** if the original chat cannot load.
-   The new composer keeps the message text, images, and chat settings.
+   The new composer keeps the message text, attachments, and chat settings.

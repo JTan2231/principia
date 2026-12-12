@@ -32,6 +32,12 @@ class CodexService implements Omit<
   | `framebook${string}`
   | "stageImage"
   | "readImage"
+  | "beginVideo"
+  | "appendVideo"
+  | "finishVideo"
+  | "holdVideo"
+  | "releaseVideo"
+  | "readVideo"
   | "subscribe"
   | "addProjectFolder"
   | "openChatLink"

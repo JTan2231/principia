@@ -10,6 +10,11 @@ Codex generates drafts and observations. Principia saves them through the
 Ashtray command-line tool. Put the `ashtray` executable in a directory on
 the app's process path, in `~/.local/bin`, or in `~/.cargo/bin`.
 
+You can [attach images and videos](conversations.md#attach-images-and-videos)
+to draft requests, observation requests, and discussion messages. Open the
+**Chat log** to play a video from the request. Codex uses the saved contact
+sheets as images when it discusses, revises, or implements a draft.
+
 ## Set drafting guidelines
 
 1. Select the [project in a new tab](conversations.md#project-folders).
@@ -89,7 +94,7 @@ When you send the first question, Principia forks the conversation through
 the turn that produced the latest saved draft. Codex uses that history and
 the saved draft as context. **Draft discussion** shows the questions and
 replies. For older revisions saved from temporary conversations, Codex uses
-the saved revision, the original request, and its image attachments.
+the saved revision, the original request, and its images and video contact sheets.
 Codex uses the same context if deletion removes the revision chat and the
 original draft chat remains.
 

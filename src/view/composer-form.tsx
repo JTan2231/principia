@@ -36,18 +36,18 @@ const ComposerForm = ({ workspace, observationDiscussion = false }: {
   const needsProject = projectRequired(workspace);
   const { draft, attach, remove, supportsImages } = useComposerImages(workspace);
   const incompatible = Boolean(draft.images?.length) && !supportsImages;
-  const canSend = !needsProject && hasDraftContent(draft) && draft.staging !== true && !incompatible;
+  const canSend = !needsProject && hasDraftContent(draft) && (draft.staging ?? "") === "" && !incompatible;
   const { change, keyDown, submit } = useComposerInput(workspace, draft, canSend);
   const inputDisabled = !canCompose || sendingDraft || (isAshtray && generating);
   const imageEvents = useImageEvents(attach, inputDisabled);
   // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The form accepts dropped files and the attach button provides keyboard access.
   return <form className="composer" onSubmit={submit} onPaste={imageEvents.handlePaste} onDrop={imageEvents.handleDrop} onDragOver={imageEvents.handleDragOver}>
     {needsProject && <output className="composer-project-prompt">{labels.composerProjectPrompt}</output>}
-    <DraftImages images={draft.images} remove={remove} busy={draft.staging === true || inputDisabled} />
-    {draft.staging === true && <output className="composer-image-status">{labels.preparingImages}</output>}
+    <DraftImages images={draft.images} remove={remove} busy={Boolean(draft.staging) || inputDisabled} />
+    {Boolean(draft.staging) && <output className="composer-image-status">{draft.staging}</output>}
     {incompatible && <p className="composer-image-status" role="alert">{labels.selectImageModel}</p>}
     {Boolean(draft.imageError) && !incompatible && <p className="composer-image-status" role="alert">{draft.imageError}</p>}
-    <AttachmentPicker attach={attach} supportsImages={supportsImages} disabled={inputDisabled || draft.staging === true || !supportsImages} />
+    <AttachmentPicker attach={attach} supportsImages={supportsImages} disabled={inputDisabled || Boolean(draft.staging) || !supportsImages} />
     <label className="visually-hidden" htmlFor={inputId}>{labels.messageCodex}</label>
     <textarea id={inputId} ref={viewport.composer} rows={1} value={draft.text} onKeyDown={keyDown} onChange={change}
       placeholder={placeholderFor(workspace, observationDiscussion)} disabled={inputDisabled} maxLength={65_536} />

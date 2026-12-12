@@ -139,6 +139,9 @@ class CodexSession extends ServiceComponents {
   private async finishConnect(): Promise<void> {
     const unknown = [...this.conversation.submissions.values()].filter((submission) => submission.delivery.stage === "unknown");
     await Promise.allSettled(unknown.map(async (submission) => this.recovery.recoverUnknownTurn(submission)));
+    await this.recovery.recoverPendingVideos().catch(() => {
+      this.conversation.update({ error: "Principia could not check pending videos. Reconnect to try again." });
+    });
     if (this.conversation.snapshot.connection === "connecting") {
       this.revisions.retryForkCleanup();
       this.conversation.update({ connection: "ready" });

@@ -173,6 +173,21 @@ class TurnHistory {
     return pages(async (cursor) => this.listTurns(threadId, cursor), "history");
   }
 
+  protected async clientIds({ id, historyMode }: Readonly<Pick<Thread, "id" | "historyMode">>): Promise<string[]> {
+    const ids: string[] = [];
+    const turns = pages(async (cursor) => this.listTurns(id, cursor, historyMode), "history");
+    for await (const page of turns) {
+      for (const turn of page) {
+        for (const item of turn.items) {
+          if (item.type === "userMessage" && hasText(item.clientId)) {
+            ids.push(item.clientId);
+          }
+        }
+      }
+    }
+    return ids;
+  }
+
   protected async previousTurn(threadId: string, beforeTurnId: string): Promise<Turn | undefined> {
     let found = false;
     for await (const data of this.turnPages(threadId)) {

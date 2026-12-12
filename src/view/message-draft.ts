@@ -1,7 +1,7 @@
 import type { ChatImage } from "#src/shared/rpc";
 
 interface MessageDraft {
-  readonly staging?: boolean;
+  readonly staging?: string;
   readonly imageError?: string;
   readonly text: string;
   readonly images?: readonly ChatImage[];

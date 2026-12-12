@@ -14,7 +14,7 @@ interface OriginalRequest {
 
 const checkImageLimits = (
   images: DeepReadonly<readonly ImageInput[]>,
-  message = "The saved request exceeds the attachment limit. Start a draft with fewer or smaller images.",
+  message = "The saved request exceeds the attachment limit. Start a draft with fewer or smaller attachments.",
 ): void => {
   let encodedLength = 0;
   for (const part of images) {

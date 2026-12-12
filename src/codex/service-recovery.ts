@@ -6,6 +6,7 @@ import type { Turn } from "./generated/v2/Turn";
 import { ashtrayRecordLabel } from "./draft-discussion";
 import { discardDiscussion } from "./turn-delivery";
 import { hasText } from "#src/shared/text";
+import { isMissingThread } from "./rpc-error";
 import { matchesClient } from "./transcript";
 
 type HistoryResult =
@@ -25,6 +26,38 @@ class ServiceRecovery {
   public cancel(): void {
     clearTimeout(this.timer);
   }
+  public async recoverPendingVideos(): Promise<void> {
+    const { videos } = this.parts.options.images;
+    for (const { threadId, clientId } of videos.pending()) {
+      const submission = this.parts.conversation.submissions.get(clientId);
+      if (!submission || submission.delivery.stage === "unknown") {
+        try {
+          // oxlint-disable-next-line eslint/no-await-in-loop -- Bound history reads to one interrupted send at a time.
+          await this.recoverVideo(threadId, clientId);
+        } catch {
+          // Keep the pending copy if the chat or video storage is temporarily unavailable.
+        }
+      }
+    }
+  }
+
+  private async recoverVideo(threadId: string, clientId: string): Promise<void> {
+    const { videos } = this.parts.options.images;
+    let recorded = false;
+    try {
+      recorded = hasText(await this.parts.history.findClientTurnStatus(threadId, clientId));
+    } catch (error) {
+      if (!isMissingThread(error, threadId)) {
+        throw error;
+      }
+    }
+    if (recorded) {
+      await videos.confirm(threadId, clientId);
+      return;
+    }
+    await videos.unbind(threadId, clientId);
+  }
+
   public async recoverManagedImplementations(): Promise<void> {
     const ci = this.parts.options.managedCi;
     if (!ci || this.closing() || this.parts.conversation.snapshot.connection !== "ready") {

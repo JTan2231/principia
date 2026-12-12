@@ -1,19 +1,22 @@
+import type { AppRequests, ChatImage } from "#src/shared/rpc";
 import type { ProjectImage, TranscriptImageSource } from "#src/codex/transcript-images";
 import { containsFile, dataUrl, imageBytes, imageMime, maxBase64Length, readScopedImage, unpackImage } from "./image-content";
 import { createHash, randomUUID } from "node:crypto";
+import { maxChatImages, maxImageDataLength, maxVideoBytes } from "#src/shared/image-limits";
 import { readFile, realpath } from "node:fs/promises";
-import type { ChatImage } from "#src/shared/rpc";
+import { ChatVideos } from "./chat-videos";
 import { ImageCopies } from "./image-copies";
-import type { UserInput } from "#src/codex/generated/v2/UserInput";
 import { hasText } from "#src/shared/text";
-import { maxImageDataLength } from "#src/shared/image-limits";
 import nodePath from "node:path";
+
+interface ImagePart { type: "image"; url: string; }
 
 interface ImageEntry {
   readonly image: ChatImage;
   readonly load: () => Promise<string>;
 }
 
+const posterPrefix = "poster-";
 const dataHeaderAllowance = 64;
 const firstImageNumber = 1;
 const unavailable = "This image is unavailable in local chat history.";
@@ -23,7 +26,11 @@ class ChatImages {
   private readonly entries = new Map<string, ImageEntry>();
   private readonly copies = new ImageCopies();
 
+  public readonly videos: Readonly<ChatVideos>;
+
   public constructor(codexHome: string) {
+    const directory = nodePath.join(nodePath.dirname(codexHome), "chat-videos");
+    this.videos = new ChatVideos(directory);
     this.codexHome = codexHome;
   }
 
@@ -42,6 +49,13 @@ class ChatImages {
     return image;
   }
 
+  public async finishVideo(input: Readonly<AppRequests["finishVideo"]["params"]>): Promise<ChatImage> {
+    const image = await this.videos.finish(input);
+    const { id } = input;
+    this.entries.set(image.id, { image, load: async () => this.videos.sheet(id) });
+    return image;
+  }
+
   public projector(threadId: string, cwd?: string): ProjectImage {
     return (itemId, index, source) => {
       const raw = source.url ?? source.base64 ?? "";
@@ -51,10 +65,12 @@ class ChatImages {
       if (existing) {
         return existing.image;
       }
+      const video = hasText(source.clientId) && this.videos.project(threadId, source.clientId, index);
       const image = {
         ...(source.url?.startsWith("data:") === true && { encodedLength: source.url.length }),
         id: key,
         name: source.name ?? `Image ${index + firstImageNumber}`,
+        ...video,
       };
       this.entries.set(key, { image, load: this.loader(threadId, cwd, source) });
       return image;
@@ -110,16 +126,24 @@ class ChatImages {
   }
 
   public async read(id: string): Promise<string> {
+    if (id.startsWith(posterPrefix)) { return this.videos.poster(id.slice(posterPrefix.length)); }
     const entry = this.entries.get(id);
     if (!entry) {
       throw new Error(unavailable);
     }
-    return entry.load();
+    try {
+      return await entry.load();
+    } catch (error) {
+      // Codex can keep a file ID without the original pixels. Use the private contact sheet.
+      if (entry.image.video) { return this.videos.sheet(entry.image.video.id); }
+      throw error;
+    }
   }
 
-  public async inputs(images: readonly ChatImage[]): Promise<Extract<UserInput, { type: "image" }>[]> {
+  public async inputs(images: readonly ChatImage[]): Promise<ImagePart[]> {
+    this.checkAttachments(images);
     let total = 0;
-    const inputs: Extract<UserInput, { type: "image" }>[] = [];
+    const inputs: ImagePart[] = [];
     for (const image of images) {
       // oxlint-disable-next-line eslint/no-await-in-loop -- Stop loading pixels as soon as the combined message reaches its limit.
       const url = await this.read(image.id);
@@ -130,6 +154,17 @@ class ChatImages {
       inputs.push({ type: "image", url });
     }
     return inputs;
+  }
+
+  private checkAttachments(images: readonly ChatImage[]): void {
+    if (images.length > maxChatImages) { throw new Error("Attach up to 16 files per message."); }
+    let bytes = 0;
+    for (const image of images) {
+      const saved = this.entries.get(image.id)?.image;
+      if (!saved || saved.video?.id !== image.video?.id) { throw new Error("Attach the file again."); }
+      bytes += saved.video?.size ?? 0;
+    }
+    if (bytes > maxVideoBytes) { throw new Error("Choose up to 100 MiB of video per message."); }
   }
 
   public async readMarkdown(threadId: string, cwd: string | readonly string[], path: string): Promise<string> {
@@ -152,7 +187,7 @@ class ChatImages {
   }
 
   public async close(): Promise<void> {
-    await this.copies.close();
+    await Promise.all([this.videos.close(), this.copies.close()]);
   }
 }
 

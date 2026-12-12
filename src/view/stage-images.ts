@@ -1,49 +1,74 @@
-import { imageTypes, maxChatImages, maxImageDataLength } from "#src/shared/image-limits";
-import type { AppBridge } from "#src/shared/rpc";
+import type { AppBridge, ChatImage } from "#src/shared/rpc";
+import { dataUrlFor, validateFiles, videoMime } from "./attachment-file";
+import type { AttachmentFile } from "./attachment-file";
 import type { MessageDraft } from "./message-draft";
+import { videoChunkBytes } from "#src/shared/image-limits";
+import { videoFrames } from "./video-frames";
 
-type ImageFile = Readonly<Pick<File, "name" | "type" | "size" | "slice">>;
+type StageBridge = Pick<AppBridge, "stageImage" | "beginVideo" | "appendVideo" | "finishVideo" | "releaseVideo">;
+interface StageOptions {
+  readonly bridge: StageBridge;
+  readonly progress: (message: string) => void;
+}
 
-const bytesPerGroup = 3;
-const charactersPerGroup = 4;
+const percent = 100;
+const afterComma = 1;
+const firstFile = 1;
 
-const validateFiles = (draft: MessageDraft, files: readonly ImageFile[]): void => {
-  if ((draft.images?.length ?? 0) + files.length > maxChatImages) {
-    throw new Error(`Attach at most ${String(maxChatImages)} images per message.`);
+const copyVideo = async ({ bridge, progress }: StageOptions, id: string, file: AttachmentFile): Promise<void> => {
+  for (let offset = 0; offset < file.size; offset += videoChunkBytes) {
+    progress(`Copying ${file.name} · ${String(Math.floor(offset * percent / file.size))}%`);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Keep only one chunk in flight.
+    const data = await dataUrlFor(file, offset, offset + videoChunkBytes);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Main accepts contiguous chunks in order.
+    await bridge.appendVideo({ base64: data.slice(data.indexOf(",") + afterComma), id, offset });
   }
-  let encodedLength = (draft.images ?? []).reduce((total, image) => total + (image.encodedLength ?? 0), 0);
-  for (const file of files) {
-    if (file.size === 0 || !imageTypes.includes(file.type)) {
-      throw new Error(`Choose a PNG, JPEG, WebP, or GIF image. Could not attach ${file.name}.`);
+};
+
+const stageVideo = async (options: StageOptions, file: AttachmentFile, mime: string): Promise<ChatImage> => {
+  const { bridge } = options;
+  const { name, size } = file;
+  const frames = await videoFrames(URL.createObjectURL(file.slice(0, size, mime)), name);
+  const id = await bridge.beginVideo({ mime, name, size });
+  try {
+    await copyVideo(options, id, file);
+    return await bridge.finishVideo({ ...frames, id });
+  } catch (error) {
+    await Promise.allSettled([bridge.releaseVideo({ id })]);
+    throw error;
+  }
+};
+
+const stageFile = async (options: StageOptions, file: AttachmentFile): Promise<ChatImage> => {
+  const mime = videoMime(file);
+  if (mime) { return stageVideo(options, file, mime); }
+  return options.bridge.stageImage({ dataUrl: await dataUrlFor(file), name: file.name });
+};
+
+const releaseVideos = async (bridge: StageBridge, images: readonly ChatImage[]): Promise<void> => {
+  await Promise.allSettled(images.flatMap(({ video }) => {
+    if (video) { return [bridge.releaseVideo({ id: video.id })]; }
+    return [];
+  }));
+};
+
+const stageImages = async (
+  options: StageOptions, draft: MessageDraft, files: readonly AttachmentFile[],
+): Promise<readonly ChatImage[]> => {
+  validateFiles(draft.images ?? [], files);
+  const images: ChatImage[] = [];
+  try {
+    for (const file of files) {
+      options.progress(`Preparing file ${String(images.length + firstFile)} of ${String(files.length)}…`);
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Stage one file at a time to preserve selection order and bound memory use.
+      images.push(await stageFile(options, file));
     }
-    encodedLength += `data:${file.type};base64,`.length + Math.ceil(file.size / bytesPerGroup) * charactersPerGroup;
+    validateFiles([...draft.images ?? [], ...images], []);
+    return images;
+  } catch (error) {
+    await releaseVideos(options.bridge, images);
+    throw error;
   }
-  if (encodedLength > maxImageDataLength) { throw new Error("Choose smaller images. The encoded message image limit is 12 MiB."); }
 };
 
-// oxlint-disable-next-line promise/avoid-new -- FileReader delivers the data URL through DOM events.
-const dataUrlFor = async (file: ImageFile): Promise<string> => new Promise((resolve, reject) => {
-  const reader = new FileReader();
-  const fail = (): void => { reject(new Error(`Could not read ${file.name}.`)); };
-  reader.addEventListener("load", () => {
-    if (typeof reader.result === "string") { resolve(reader.result); }
-    else { fail(); }
-  }, { once: true });
-  reader.addEventListener("error", fail, { once: true });
-  reader.addEventListener("abort", fail, { once: true });
-  reader.readAsDataURL(file.slice(0, file.size, file.type));
-});
-
-const stageImages = async (bridge: Pick<AppBridge, "stageImage">, draft: MessageDraft, files: readonly ImageFile[]): Promise<NonNullable<MessageDraft["images"]>> => {
-  validateFiles(draft, files);
-  const images = [];
-  for (const file of files) {
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Read one image at a time to bound memory use and preserve selection order.
-    const dataUrl = await dataUrlFor(file);
-    // oxlint-disable-next-line eslint/no-await-in-loop -- Stage each source before reading the next file.
-    images.push(await bridge.stageImage({ dataUrl, name: file.name }));
-  }
-  return images;
-};
-
-export { type ImageFile, stageImages };
+export { releaseVideos, stageImages };

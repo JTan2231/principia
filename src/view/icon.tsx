@@ -1,6 +1,6 @@
 import type React from "react";
 
-type IconName = "brand" | "plus" | "message" | "matrix" | "chevron" | "more" | "eye" | "framebook" |
+type IconName = "brand" | "play" | "plus" | "message" | "matrix" | "chevron" | "more" | "eye" | "framebook" |
   "history" | "monitor" | "edit" | "trash" | "arrow-up" | "stop" | "branch" | "revert" |
   "regenerate" | "sidebar" | "close" | "account" | "alert" | "folder" | "settings" | "copy" |
   "clock" | "gear" | "check" | "circle-check" | "shield-check";
@@ -27,6 +27,7 @@ const iconPaths: Record<IconName, React.ReactNode> = {
   message: <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.5-3A7.5 7.5 0 0 1 12.5 4h.5a7 7 0 0 1 7 7z" />,
   monitor: <><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M12 17v3m-4 0h8" /></>,
   more: <><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></>,
+  play: <path d="M6 4v16l14-8z" fill="currentColor" stroke="none" />,
   plus: <path d="M12 5v14M5 12h14" />,
   regenerate: <path d="M20 10a8 8 0 1 0-.9 6.2M20 4v6h-6" />,
   revert: <path d="M8 5 3 10l5 5M3 10h11a6 6 0 0 1 6 6v3" />,

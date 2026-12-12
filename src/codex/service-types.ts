@@ -18,8 +18,12 @@ interface ChatPreference<Value> {
   readonly remove: (threadId: string) => Promise<void>;
 }
 
+interface ChatMedia extends Readonly<Pick<ChatImages, "projector" | "inputs" | "readMarkdown">> {
+  readonly videos: Readonly<Pick<ChatImages["videos"], "bind" | "confirm" | "pending" | "unbind" | "hasVideos" | "preview" | "fork" | "retain" | "forget">>;
+}
+
 interface CodexServiceOptions {
-  readonly images: Readonly<Pick<ChatImages, "projector" | "inputs" | "readMarkdown">>;
+  readonly images: ChatMedia;
   readonly binary: string;
   readonly owner: string;
   readonly teleteBinDir?: string;

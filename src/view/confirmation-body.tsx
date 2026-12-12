@@ -1,8 +1,15 @@
 import type { ChatConfirmation } from "./chat-commands";
+import type { ChatImage } from "#src/shared/rpc";
 import { DeleteChatDetails } from "./delete-chat-details";
 import React from "react";
+import { VideoPreview } from "./video-preview";
 import { hasText } from "#src/shared/text";
 import { labels } from "./labels";
+
+const attachmentLabel = (image: ChatImage): React.ReactNode => {
+  if (image.video) { return <VideoPreview image={image} video={image.video} />; }
+  return image.name;
+};
 
 const ConfirmationBody = ({ dialog, busy, dialogError }: { readonly dialog: ChatConfirmation; readonly busy: boolean; readonly dialogError: string | null }): React.ReactNode => {
   const selectName = React.useCallback((event: React.FocusEvent<HTMLInputElement>) => { event.target.select(); }, []);
@@ -20,8 +27,11 @@ const ConfirmationBody = ({ dialog, busy, dialogError }: { readonly dialog: Chat
   </>;
   const branchChatNoticeContent = confirmation.type === "branch" && <>
     <p>{labels.branchChatNotice}</p>
-    {confirmation.images && confirmation.images.length > 0 && <ul aria-label="Attached images">{confirmation.images.map((image, index) =>
-      <li key={`${image.id}-${String(index)}`}>{image.name}</li>)}</ul>}
+    {confirmation.images && confirmation.images.length > 0 && <ul aria-label="Attached files">{confirmation.images.map((image, index) =>
+      <li key={`${image.id}-${String(index)}`}>
+        {attachmentLabel(image)}
+      </li>)}</ul>}
+    {confirmation.images?.some(image => image.video) === true && <p>{labels.videoNotice}</p>}
     {confirmation.regenerate !== true && <>
       <label htmlFor="dialog-value">{labels.message}</label>
       <textarea id="dialog-value" value={dialogValue} rows={5} maxLength={65_536}
