@@ -1,3 +1,4 @@
+import type { JsonObject, RequestSignal } from "./rpc-requests";
 import { RpcRequests, isObject } from "./rpc-requests";
 import { spawnServer, stopServer, waitForExit } from "./server-process";
 import { ActiveTurns } from "./active-turns";
@@ -6,7 +7,6 @@ import { CodexConnectionError } from "./connection-error";
 import { CodexFrames } from "./frames";
 import type { CodexJobs } from "#src/shared/active-jobs";
 import type { DeepReadonly } from "#src/shared/readonly";
-import type { JsonObject } from "./rpc-requests";
 import type { Methods } from "./rpc-methods";
 import type { RequestId } from "./generated/RequestId";
 import type { TurnOrigin } from "./active-turns";
@@ -148,6 +148,23 @@ class CodexTransport {
     }
     await connection.ready;
     return this.sendRequest(connection, method, params);
+  }
+
+  public async namingRequest<Method extends "thread/read" | "thread/name/set">(
+    method: Method, params: Methods[Method][0], signal: RequestSignal,
+  ): Promise<Methods[Method][1]> {
+    const { connection } = this;
+    if (!connection) {
+      throw new CodexConnectionError("Codex is offline.");
+    }
+    await connection.ready;
+    this.nextRequestId += 1;
+    const id = `principia-${this.nextRequestId}`;
+    const result = await connection.pending.startCancelable(id, () => {
+      this.write(connection, { id, method, params });
+    }, signal);
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The request ID selects the pinned method contract.
+    return result as Methods[Method][1];
   }
 
   public async close(): Promise<void> {

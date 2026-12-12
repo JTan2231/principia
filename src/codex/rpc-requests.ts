@@ -31,6 +31,8 @@ const writeError = (error: unknown): Error => {
   return new CodexConnectionError("Could not write to Codex.");
 };
 
+type RequestSignal = Readonly<Pick<AbortSignal, "aborted" | "addEventListener" | "removeEventListener" | "throwIfAborted">>;
+
 class RpcRequests {
   private readonly pending = new Map<RequestId, Pending>();
 
@@ -48,6 +50,17 @@ class RpcRequests {
       throw writeError(error);
     }
     return promise;
+  }
+
+  public async startCancelable(id: RequestId, send: () => void, signal: RequestSignal): Promise<unknown> {
+    signal.throwIfAborted();
+    const abort = (): void => { this.reject(id, new Error("Codex request canceled.")); };
+    signal.addEventListener("abort", abort, { once: true });
+    try {
+      return await this.start(id, send, abort);
+    } finally {
+      signal.removeEventListener("abort", abort);
+    }
   }
 
   public receive(id: RequestId, message: JsonObject): boolean {
@@ -88,4 +101,4 @@ class RpcRequests {
   }
 }
 
-export { type JsonObject, RpcRequests, isObject };
+export { type JsonObject, type RequestSignal, RpcRequests, isObject };

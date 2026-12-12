@@ -30,9 +30,23 @@ Codex executable. See [Build and install Principia](../../ci/docs/build.md).
 The main process starts `codex app-server --listen stdio://` as a child
 process. It sends one JSON-RPC message per line. The `initialize` request and
 `initialized` notification come before other requests. The transport allows
-128 pending requests. If a quota request exceeds 30 seconds, the transport
-rejects that request and keeps the connection open. If any other request
-exceeds 30 seconds, the transport disconnects and rejects pending requests.
+128 pending requests. A timeout for a quota request or an automatic chat
+name read or write affects only that request. The connection stays open.
+For other requests, the transport disconnects after 30 seconds without a
+reply and rejects pending requests.
+
+### Chat naming
+
+For each [automatic chat name](conversations.md#automatic-chat-names),
+Principia starts a separate Codex App Server with the verified executable
+and the current sign-in. It uses `gpt-6-luna` in a temporary, read-only
+thread in the profile workspace. Principia disables project instructions,
+tools, MCP servers, and delegation for this request.
+
+Principia closes the temporary connection when the request ends. It uses
+the main connection to read the original thread name and save the title
+if the chat is still unnamed. The full operation has a 30-second limit.
+Sign-out, disconnection, and shutdown cancel pending requests.
 
 ## Profile
 

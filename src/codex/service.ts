@@ -102,7 +102,10 @@ class CodexService implements Omit<
   }
 
   public async logout(): Promise<AppState> {
-    return this.session.mutate(ACCOUNT_OPERATION, async () => this.session.account.logout());
+    return this.session.mutate(ACCOUNT_OPERATION, async () => {
+      this.session.names.cancelAll();
+      return this.session.account.logout();
+    });
   }
 
   public async listModels(): Promise<ModelOption[]> {

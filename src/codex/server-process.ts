@@ -8,6 +8,7 @@ interface ChildOptions {
   readonly binary: string;
   readonly owner: string;
   readonly teleteBinDir?: string;
+  readonly namingHelper?: boolean;
   readonly onJobsChanged: () => void;
   readonly codexHome: string;
   readonly cwd: string;
@@ -43,11 +44,26 @@ const waitForExit = async (child: Readonly<Pick<ChildProcessWithoutNullStreams, 
   await promise;
 };
 
-const spawnServer = (options: ChildOptions): ChildProcessWithoutNullStreams => spawn(
-  options.binary,
-  ["app-server", "--listen", "stdio://"],
-  { cwd: options.cwd, env: childEnvironment(options), stdio: ["pipe", "pipe", "pipe"] },
-);
+const namingHelpers = new Set<number>();
+const isNamingHelper = (pid: number): boolean => namingHelpers.has(pid);
+
+const spawnServer = (options: ChildOptions): ChildProcessWithoutNullStreams => {
+  const overrides: string[] = [];
+  if (options.namingHelper === true) { overrides.push("-c", "mcp_servers.principia.enabled=false"); }
+  const child = spawn(
+    options.binary,
+    [...overrides, "app-server", "--listen", "stdio://"],
+    { cwd: options.cwd, env: childEnvironment(options), stdio: ["pipe", "pipe", "pipe"] },
+  );
+  const { pid } = child;
+  if (options.namingHelper === true && isDefined(pid)) {
+    namingHelpers.add(pid);
+    child.once("close", () => {
+      namingHelpers.delete(pid);
+    });
+  }
+  return child;
+};
 
 const stopServer = (child: DeepReadonly<Pick<ChildProcessWithoutNullStreams, "stdin" | "kill" | "signalCode" | "exitCode">>, terminate: boolean): void => {
   child.stdin.end();
@@ -56,4 +72,4 @@ const stopServer = (child: DeepReadonly<Pick<ChildProcessWithoutNullStreams, "st
   }
 };
 
-export { type ChildOptions, spawnServer, stopServer, waitForExit };
+export { type ChildOptions, isNamingHelper, spawnServer, stopServer, waitForExit };

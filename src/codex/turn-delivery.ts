@@ -163,7 +163,11 @@ class TurnDelivery {
     submission.transcript = new LiveTranscript(context.mode, {
       discussion, projectImage: this.options.settings.images.projector(threadId, worktree ?? context.cwd),
     });
-    submission.pendingSettings = { speed: dispatch.speed, startingSettings: dispatch.startingSettings };
+    submission.pendingStart = {
+      speed: dispatch.speed, startingSettings: dispatch.startingSettings,
+      ...(context.mode === "chat" && !hasText(context.input.threadId) && !discussion && !context.discussionContinuation &&
+        { nameInput: context.input.text }),
+    };
     const { turn } = await this.sendTurn(context, submission, dispatch);
     if (this.options.conversation.submissions.get(context.clientId) === submission) {
       await this.options.handleTurn(threadId, turn);

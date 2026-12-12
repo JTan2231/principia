@@ -2,6 +2,7 @@ import type { AgentProcess, ProcessObservation } from "#src/shared/active-jobs";
 import { agentLabels, codexNames, sampleProcesses } from "./macos-processes";
 import type { ProcessSample } from "./macos-processes";
 import { isDefined } from "#src/shared/optional";
+import { isNamingHelper } from "#src/codex/server-process";
 
 interface JobProcessRoot {
   readonly pid: number;
@@ -169,7 +170,8 @@ class OwnedProcesses {
     const ordered = processOrder(await sampleProcesses());
     const server = ordered.find((sample) => sample.pid === serverPid && sample.ppid === process.pid && codexNames.has(sample.name));
     const traced = traceProcesses(ordered, this.origins, { jobs: new Map(roots.map((root) => [root.pid, root])), server });
-    const samples = traced.filter((entry) => entry.process.id !== server?.id).map((entry) => entry.process);
+    const samples = traced.map((entry) => entry.process)
+      .filter(({ id, pid, ppid }) => id !== server?.id && !(ppid === process.pid && isNamingHelper(pid)));
     const labels = await agentLabels(samples);
     const { agents, parents } = visibleAgents(traced, { labels, previousParents: this.parents, server });
     this.origins = new Map(traced.map((entry) => [entry.process.id, entry.origin]));

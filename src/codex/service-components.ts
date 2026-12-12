@@ -4,6 +4,7 @@ import { CodexProjects, resolveDirectory, verifyProjectCwd } from "./projects";
 import { TurnSubmission, errorMessage } from "./turn-submission";
 import { AshtrayApprovals } from "./ashtray-approvals";
 import { AshtrayRevisions } from "./ashtray-revisions";
+import { AutomaticChatNames } from "./automatic-chat-names";
 import { ChatHistory } from "./chat-history";
 import { CodexAccount } from "./account";
 import type { CodexServiceOptions } from "./service-types";
@@ -18,6 +19,7 @@ import { requireDraftReview } from "./draft-implementation";
 
 class ServiceComponents {
   public readonly transport: CodexTransport;
+  public readonly names: AutomaticChatNames;
   public readonly projects: CodexProjects;
   public readonly history: ChatHistory;
   public readonly turnEvents: TurnEvents;
@@ -52,12 +54,14 @@ class ServiceComponents {
         onDisconnect(error);
       },
     );
+    this.names = new AutomaticChatNames(options, this.transport, (id, title) => { this.history.publishName(id, title); });
     this.jobReports = new JobReports(this.transport, options.cwd);
     this.account = new CodexAccount({
       openSignInUrl: options.openSignInUrl,
       state: (): AppState => this.conversation.snapshot,
       transport: this.transport,
       update: (change): void => {
+        if (change.account === "signedOut") { this.names.cancelAll(); }
         this.conversation.update(change);
       },
     });
@@ -78,6 +82,7 @@ class ServiceComponents {
         this.conversation.drafts.complete(threadId, attempt, options),
       conversation: this.conversation,
       draftSaves: this.conversation.drafts.pending,
+      names: this.names,
       projects: this.projects,
       settings: this.options,
       transport: this.transport,
@@ -107,6 +112,7 @@ class ServiceComponents {
   private createTurnEvents(emit: AppEventListener): TurnEvents {
     return new TurnEvents({
       ashtrayApprovals: this.ashtrayApprovals,
+      cancelNaming: (id, title): void => { this.names.cancel(id, title); },
       completeDraft: async (threadId, attempt, options): Promise<AshtrayChat> =>
         this.conversation.drafts.complete(threadId, attempt, options),
       conversation: this.conversation,
@@ -115,6 +121,13 @@ class ServiceComponents {
         this.options.managedCi?.finish(threadId, clientId, completed),
       interrupt: async (clientId): Promise<void> => this.interrupt(clientId),
       interruptDelegate: async (threadId, turnId): Promise<void> => this.interruptDelegate(threadId, turnId),
+      nameChat: (id, text): void => {
+        const { account, connection } = this.conversation.snapshot;
+        const fresh = this.conversation.fresh.get(id);
+        if (account === "signedIn" && connection === "ready" && fresh && !hasText(fresh.chat.name)) {
+          this.names.start(id, text);
+        }
+      },
       notifyAccount: (method, params): boolean => this.account.notifyAccount(method, params),
       rememberSpeed: async (threadId, speed): Promise<void> => this.history.rememberSpeed(threadId, speed),
       rememberStartingSettings: async (id, settings) => this.history.rememberStartingSettings(id, settings),
