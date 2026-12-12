@@ -1,7 +1,8 @@
 import type { AshtrayObservation, AshtrayObservationConnection } from "#src/shared/ashtray";
 import {
-  AshtrayOutputError, CELL_PAIR_LENGTH, FIRST_ENTRY_ID, isName, isNameList, isObject, lineControl, nameSchema, parseJson,
+  AshtrayOutputError, CELL_PAIR_LENGTH, FIRST_ENTRY_ID, isNameList, isObject, nameSchema, parseJson,
 } from "./ashtray-schema";
+import { isName, validText } from "#ashtray/core/model";
 import type { JsonValue } from "./generated/serde_json/JsonValue";
 import { recordName } from "#src/profile/locations";
 
@@ -34,8 +35,7 @@ const readConnection = (
 ): AshtrayObservationConnection => {
   if (!isObject(value) || !isNameList(value.pair) || value.pair.length !== CELL_PAIR_LENGTH ||
     !value.pair.every(system => systems.includes(system)) || typeof value.layer !== "string" ||
-    !layers.includes(value.layer) || typeof value.description !== "string" || !value.description.isWellFormed() ||
-    !/[^\p{White_Space}]/u.test(value.description) || lineControl.test(value.description)) {
+    !layers.includes(value.layer) || !validText(value.description)) {
     throw new AshtrayOutputError(`Codex returned an invalid Ashtray observation connection at position ${id}.`);
   }
   const [first, second] = value.pair.toSorted();

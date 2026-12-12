@@ -453,12 +453,12 @@ class ChatHistory extends TurnHistory {
   }
 
   public async resumeIdle(threadId: string, cwd: string | undefined, {
-    discussion, developerInstructions, instructions, linked,
+    ashtrayWrite, discussion, developerInstructions, instructions, linked,
   }: DeepReadonly<{
-    discussion?: DiscussionRecord; developerInstructions?: string; instructions: ProjectInstructions | null; linked: boolean;
+    ashtrayWrite?: boolean; discussion?: DiscussionRecord; developerInstructions?: string; instructions: ProjectInstructions | null; linked: boolean;
   }>): Promise<FreshChat> {
     const fresh = this.options.conversation.fresh.get(threadId);
-    if (fresh && !this.projectThreads.requiresReload(threadId, instructions)) {
+    if (fresh && !this.projectThreads.requiresReload(threadId, instructions, ashtrayWrite)) {
       return fresh;
     }
     let workflow = developerInstructions;
@@ -466,19 +466,19 @@ class ChatHistory extends TurnHistory {
       workflow = discussionInstructions(discussion.type);
     }
     const speed = await this.options.settings.chatSpeeds?.read(threadId) ?? fresh?.chat.speed;
-    const resumed = await this.projectThreads.resume(threadId, { cwd, fresh: fresh?.chat, instructions, linked, speed, workflow });
-    return this.resumedChat(resumed, { discussion, fresh, instructions });
+    const resumed = await this.projectThreads.resume(threadId, { ashtrayWrite, cwd, fresh: fresh?.chat, instructions, linked, speed, workflow });
+    return this.resumedChat(resumed, { ashtrayWrite, discussion, fresh, instructions });
   }
 
   private async resumedChat(
     // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Use the pinned mutable Thread type with existing summary helpers.
     { thread, cwd, model, reasoningEffort, serviceTier }: Awaited<ReturnType<ProjectThreads["resume"]>>,
-    { discussion, fresh, instructions }: DeepReadonly<{ discussion?: DiscussionRecord; fresh?: FreshChat; instructions: ProjectInstructions | null }>,
+    { ashtrayWrite, discussion, fresh, instructions }: DeepReadonly<{ ashtrayWrite?: boolean; discussion?: DiscussionRecord; fresh?: FreshChat; instructions: ProjectInstructions | null }>,
   ): Promise<FreshChat> {
     if (thread.status.type === "active") {
       throw new Error("This chat already has an active turn.");
     }
-    this.projectThreads.remember(thread.id, instructions);
+    this.projectThreads.remember(thread.id, instructions, ashtrayWrite);
     const chat = fresh?.chat ?? summarize(chatThread(thread, discussion));
     const current = { chat: { ...chat, model, reasoningEffort, speed: speedFromTier(serviceTier) }, cwd };
     if (fresh) {

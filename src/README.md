@@ -1,7 +1,7 @@
 # Desktop application
 
 Principia runs on Apple silicon Macs. The desktop application owns the chat
-interface, the connection to Codex App Server, and the local Framebook editor.
+interface, the connection to Codex App Server, and the local Ashtray and Framebook apps.
 
 The renderer sends requests to the main process through native Electrobun
 RPC. The main process communicates with Codex App Server over standard input
@@ -32,5 +32,6 @@ follow [Run from source](../ci/docs/build.md#run-from-source).
 - [Framebook workspaces and exports](docs/framebook.md)
 - [Tabs, chats, projects, and permissions](docs/conversations.md)
 - [Ashtray drafts and observations](docs/ashtray.md)
+- [Ashtray CLI and MCP tools](../apps/ashtray/README.md)
 - [Managed CI](docs/managed-ci/README.md)
 - [Active jobs](docs/telete-activity/README.md)

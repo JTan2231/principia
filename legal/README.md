@@ -2,6 +2,7 @@
 
 | Component | Source and notices |
 | --- | --- |
+| Ashtray Unicode 16.0.0 data | Re-encoded character ranges, aliases, and simple case folds from [regex-syntax 0.8.12](https://docs.rs/crate/regex-syntax/0.8.12/source/src/unicode_tables/). [Unicode license](ashtray/LICENSE-UNICODE), [MIT license](ashtray/LICENSE-MIT). |
 | Codex and generated App Server types | Apache-2.0. [Codex 0.177.3 source](https://github.com/openai/codex/tree/58a34cdec07973026e933ce8ee6d436df11d22b9), [generated types source](https://github.com/openai/codex/tree/2d42293d1d32079068f1e4ed8aa70fdbf146ec01/codex-rs/app-server-protocol), [license](codex/LICENSE), [notice](codex/NOTICE). The notice includes the Ratatui attribution. |
 | Telete and its native workflow dependencies | The pinned [Telete source](https://github.com/JTan2231/telete) declares MIT in `Cargo.toml`. The bundle preserves that declaration and the applicable crate and native dependency license records under `telete/licenses`. |
 | Rusty V8 152.2.0 and V8 15.2.124.1 | [Rusty V8 license](codex/RUSTY-V8.LICENSE), [V8 license](codex/V8.LICENSE), [Codex release assets](https://github.com/openai/codex/releases/tag/rusty-v8-v152.2.0). |

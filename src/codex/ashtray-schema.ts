@@ -1,9 +1,9 @@
-import type { AshtrayChange, AshtrayChangeKind, AshtrayDraft } from "#src/shared/ashtray";
-import { namePattern, recordName, threadDigest } from "#src/profile/locations";
+import type { AshtrayChange, AshtrayDraft } from "#src/shared/ashtray";
+import { isKind, isName, kinds, namePattern, validReferences, validText } from "#ashtray/core/model";
+import { recordName, threadDigest } from "#src/profile/locations";
 import type { JsonValue } from "./generated/serde_json/JsonValue";
 
 const FIRST_ENTRY_ID = 1;
-const kinds: AshtrayChangeKind[] = ["addition", "modification", "removal"];
 const CELL_PAIR_LENGTH = 2;
 const JSON_INDENT = 2;
 // Ashtray serializes these fields in declaration order. Saved draft retries compare the same bytes.
@@ -21,8 +21,6 @@ const draftFields = [
   "references",
 ];
 const nameSchema = { pattern: namePattern, type: "string" };
-const nameRegex = new RegExp(namePattern, "u");
-const lineControl = /[\p{Cc}\u2028\u2029]/u;
 
 const ashtrayOutputSchema = {
   additionalProperties: false,
@@ -31,7 +29,7 @@ const ashtrayOutputSchema = {
       items: {
         additionalProperties: false,
         properties: {
-          kind: { enum: kinds, type: "string" },
+          kind: { enum: kinds.toReversed(), type: "string" },
           layer: nameSchema,
           pair: { items: nameSchema, maxItems: 2, minItems: 2, type: "array" },
           references: { type: "string" },
@@ -57,12 +55,8 @@ class AshtrayOutputError extends Error {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const isName = (value: unknown): value is string => typeof value === "string" && nameRegex.test(value);
-
 const isNameList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((name: unknown) => isName(name));
-
-const isKind = (value: unknown): value is AshtrayChangeKind => kinds.some((kind) => kind === value);
 
 const parseJson = (text: string, kind: "draft" | "observation"): unknown => {
   try {
@@ -71,7 +65,6 @@ const parseJson = (text: string, kind: "draft" | "observation"): unknown => {
     throw new AshtrayOutputError(`Codex did not return Ashtray ${kind} JSON.`);
   }
 };
-
 const draftNameUsesThread = (name: string, threadId: string): boolean => name.endsWith(`-${threadDigest(threadId)}`);
 
 const parseDraft = (text: string, threadId: string): AshtrayDraft => {
@@ -98,11 +91,8 @@ const parseDraft = (text: string, threadId: string): AshtrayDraft => {
       !isKind(change.kind) ||
       typeof change.layer !== "string" ||
       !layers.includes(change.layer) ||
-      typeof change.text !== "string" ||
-      !/[^\p{White_Space}]/u.test(change.text) ||
-      lineControl.test(change.text) ||
-      typeof change.references !== "string" ||
-      lineControl.test(change.references.replaceAll("\n", ""))
+      !validText(change.text) ||
+      !validReferences(change.references)
     ) {
       throw new AshtrayOutputError(`Codex returned an invalid Ashtray change at position ${index + FIRST_ENTRY_ID}.`);
     }
@@ -122,5 +112,5 @@ const parseDraft = (text: string, threadId: string): AshtrayDraft => {
 
 export {
   AshtrayOutputError, CELL_PAIR_LENGTH, FIRST_ENTRY_ID, JSON_INDENT, ashtrayOutputSchema, draftFields, draftNameUsesThread,
-  isName, isNameList, isObject, lineControl, nameSchema, parseDraft, parseJson,
+  isNameList, isObject, nameSchema, parseDraft, parseJson,
 };

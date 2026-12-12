@@ -46,7 +46,7 @@ The first five rows use paths in the desktop profile.
 
 | Resource | Owner and mutation interface | Readers | Coordination and cleanup |
 | --- | --- | --- | --- |
-| `~/.ashtray/<name>.json`, `~/.ashtray/observations/<name>.json` | [Ashtray storage](../codex/ashtray-storage.ts) uses the Ashtray CLI to stage, rename and delete staging records. | Principia checks existing bytes. Search reads drafts. | Ashtray locks the store. Retry identical content. Keep published records after chat deletion. |
+| `~/.ashtray/<name>.json`, `~/.ashtray/observations/<name>.json` | The [Ashtray store](../../apps/ashtray/io/store.ts) publishes records for the desktop app, CLI and MCP server. | Ashtray reads records. Search reads drafts. | Ashtray locks each directory for writes. Desktop retries accept identical bytes. Keep published records after chat deletion. |
 | Selected workspace images and temporary `principia-images-*/<digest>` | [ImageCopies](../main/image-copies.ts) owns session copies. The user or Codex owns each source. | Chat Images | Read within the authorized workspace or artifact directory. Finish copy operations and remove the session directory on quit. |
 | Selected `.framebook`, its `workspace.json`, `frames/`, `exports/` and adjacent `.<package>-save-*` | [Framebook IO](../../apps/framebook/io/index.ts) opens and saves the package. | The [desktop bridge](../main/framebook-files.ts) grants access per tab. | Lock the package and check its revision. Follow [workspace recovery](../docs/framebook.md) for interrupted replacement. |
 | Selected `.swiftuicanvas`, source PNG and destination PNG | Framebook IO reads imports and publishes the selected export. | Framebook editor | Keep the input unchanged during import. Replace one PNG at the authorized output. |

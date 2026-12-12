@@ -44,6 +44,39 @@
   },
   "overrides": [
     {
+      // Bun runs the packaged app directly. Relative imports work outside the source checkout.
+      "files": ["apps/ashtray/**"],
+      "rules": {
+        "import/no-relative-parent-imports": "off",
+        "import/no-nodejs-modules": ["error", { "allow": ["node:fs/promises", "node:os", "node:path", "node:readline"] }],
+        "eslint/no-magic-numbers": ["error", { "ignore": [-1, 0, 1], "ignoreArrayIndexes": true, "ignoreTypeIndexes": true }]
+      }
+    },
+    {
+      // The scanner advances a shared cursor as it parses nested groups and sets.
+      "files": ["apps/ashtray/search/**"],
+      "rules": {
+        "typescript/prefer-readonly-parameter-types": ["error", { "allow": [
+          { "from": "file", "name": "Scanner", "path": "apps/ashtray/search/scanner.ts" }
+        ] }]
+      }
+    },
+    {
+      // The grammar uses single-letter escape names.
+      "files": ["apps/ashtray/search/classes.ts"],
+      "rules": { "eslint/id-length": ["error", { "exceptions": ["U", "u", "x", "a", "f", "n", "r", "t", "v", "d", "s", "w"] }] }
+    },
+    {
+      // Keep the Unicode data tables together with one range set per line.
+      "files": ["apps/ashtray/search/unicode-data.ts"],
+      "rules": { "eslint/max-lines": "off" }
+    },
+    {
+      // The CLI and MCP server own their stdio loops.
+      "files": ["apps/ashtray/cli/index.ts", "apps/ashtray/mcp/index.ts"],
+      "rules": { "node/no-top-level-await": "off" }
+    },
+    {
       // Bun runs these two ESM entry points directly. The promise rules require await here.
       "files": ["scripts/prepare-codex.ts", "scripts/verify-pin.ts"],
       "rules": { "node/no-top-level-await": "off" }
@@ -107,7 +140,7 @@
     },
     {
       // Promise-returning application and packaging functions must use async.
-      "files": ["apps/framebook/frontend/**", "apps/framebook/io/**", "src/filesystem/**", "src/profile/**", "src/main/**", "src/codex/*.ts", "src/view/**", "scripts/*.ts"],
+      "files": ["apps/ashtray/**", "apps/framebook/frontend/**", "apps/framebook/io/**", "src/filesystem/**", "src/profile/**", "src/main/**", "src/codex/*.ts", "src/view/**", "scripts/*.ts"],
       "rules": {
         "oxc/no-async-await": "off",
         // The TypeScript require-await rule recognizes returned promises in forwarding methods.

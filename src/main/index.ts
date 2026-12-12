@@ -75,6 +75,7 @@ const { activity, closeActivity, editor, managedCi, owner, teleteBinary } = desk
 });
 connection.activity = activity;
 const startup = {
+  appDirectory: nodePath.resolve(VIEWS_FOLDER, ".."),
   binaryDirectory: nodePath.resolve(VIEWS_FOLDER, "../codex"),
   dataDirectory: Utils.paths.userData,
   host: { guidelines, images, instructions, isClosing: (): boolean => closing },
@@ -87,7 +88,6 @@ const startup = {
   },
   owner,
   publish,
-  searchDirectory: nodePath.resolve(VIEWS_FOLDER, "../tools/search"),
   teleteBinDir: async (): Promise<string> => nodePath.dirname(await teleteBinary()),
 };
 

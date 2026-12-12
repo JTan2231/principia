@@ -6,9 +6,11 @@ of change. Approve a saved draft to start implementation in its source chat.
 An Ashtray observation records current connections between systems. Open a
 saved observation to read its matrices and discuss them.
 
-Codex generates drafts and observations. Principia saves them through the
-Ashtray command-line tool. Put the `ashtray` executable in a directory on
-the app's process path, in `~/.local/bin`, or in `~/.cargo/bin`.
+Codex generates drafts and observations. Principia saves them directly
+with the built-in [Ashtray app](../../apps/ashtray/README.md). It uses
+the [existing files](../../apps/ashtray/docs/storage.md) in your home
+directory. See [Ashtray MCP access](../../apps/ashtray/docs/mcp.md#use-ashtray-in-principia)
+for the tools available in each chat.
 
 You can [attach images and videos](conversations.md#attach-images-and-videos)
 to draft requests, observation requests, and discussion messages. Open the
@@ -203,9 +205,9 @@ status** during lookup or **CI status unavailable** if the lookup fails.
 
 ## Recover a draft save
 
-If Principia cannot find Ashtray, install it. Select **Retry saving draft**.
-Use the same action after you correct other save failures. It saves the
-completed Codex response without another drafting turn.
+Correct the reported [file or permission error](../../apps/ashtray/docs/storage.md#resolve-a-save-conflict).
+Select **Retry saving draft**. Principia saves the completed Codex response
+without another drafting turn.
 
 If Codex returns an invalid draft, send a new draft request. A failed save
 with **Retry saving draft** available must be resolved before the chat can
@@ -215,8 +217,8 @@ accept another message.
 
 Ashtray stores the draft at `~/.ashtray/<draft-name>.json`. Principia uses the
 draft name and the ID of the conversation that produced it to derive a stable
-file name. If that file already contains the same draft, Principia uses it.
-A file with different content causes the save to fail.
+file name. Principia reuses a file when its bytes match the expected JSON.
+Different content, including different spacing, causes a save conflict.
 
 Principia retains the current saved draft, its approval, and implementation
 state in its local chat metadata. Principia records the conversation and
@@ -261,7 +263,7 @@ to continue it or select **New discussion** to start another fork.
 
 Correct the save error. Select **Retry saving observation** to save the
 completed Codex response. Principia reuses any layer file that already
-contains the expected data. If a file with different content uses a matrix
+contains the expected JSON bytes. If a file with different content uses a matrix
 name, make that name available before you retry.
 
 If Codex returns an invalid observation, send a new request.

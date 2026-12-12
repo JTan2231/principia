@@ -61,9 +61,12 @@ as the default working directory. The app writes `codex/config.toml` when it
 sets up the profile. The configuration selects ChatGPT sign-in and the system
 credential store.
 
-The profile configuration registers the `principia` MCP server. Codex
-starts the server over standard input and output with the app's bundled Bun
-runtime. Chats and delegated agents can
+The profile configuration registers the `principia` and `ashtray` MCP
+servers. Codex starts both servers over standard input and output with
+the app's bundled Bun runtime. The [Ashtray server](../../apps/ashtray/docs/mcp.md#use-ashtray-in-principia)
+uses the chat permissions and workflow to select its tools.
+
+Chats and delegated agents can
 [search saved records](../../tools/search/docs/search.md#search-with-codex)
 and [read active jobs](../../tools/active-jobs/docs/active-jobs.md#ask-codex).
 

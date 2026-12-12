@@ -49,7 +49,7 @@ const isNamingHelper = (pid: number): boolean => namingHelpers.has(pid);
 
 const spawnServer = (options: ChildOptions): ChildProcessWithoutNullStreams => {
   const overrides: string[] = [];
-  if (options.namingHelper === true) { overrides.push("-c", "mcp_servers.principia.enabled=false"); }
+  if (options.namingHelper === true) { overrides.push("-c", "mcp_servers.principia.enabled=false", "-c", "mcp_servers.ashtray.enabled=false"); }
   const child = spawn(
     options.binary,
     [...overrides, "app-server", "--listen", "stdio://"],
