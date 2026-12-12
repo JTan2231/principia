@@ -29,6 +29,7 @@ const PROJECT_OPERATION = Symbol("project operation");
 
 class CodexService implements Omit<
   AppBridge,
+  | `framebook${string}`
   | "stageImage"
   | "readImage"
   | "subscribe"

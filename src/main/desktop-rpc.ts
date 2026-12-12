@@ -5,6 +5,7 @@ import { maxIdentifierLength, maxSettingLength, text, validateChatDefaults, vali
 import { ASHTRAY_GUIDELINES_MAX_LENGTH } from "#src/shared/ashtray";
 import type { DesktopRPC } from "#src/shared/rpc";
 import { chatLinkUrl } from "#src/shared/chat-link";
+import { framebookActions } from "./framebook-actions";
 import { isDefined } from "#src/shared/optional";
 import { isJsonObject } from "./private-json";
 
@@ -197,6 +198,7 @@ const desktopRpc = (host: RpcHost): ReturnType<typeof BrowserView.defineRPC<Desk
           }
           Utils.clipboardWriteText(params.text);
         },
+        ...framebookActions,
         ...chatActions(host),
         ...draftActions(host),
         ...imageActions(host),
@@ -210,6 +212,7 @@ const desktopRpc = (host: RpcHost): ReturnType<typeof BrowserView.defineRPC<Desk
         ...navigationActions(host),
       },
     },
+    maxRequestTime: Infinity,
   });
 
 export { desktopRpc };

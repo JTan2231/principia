@@ -2,7 +2,6 @@ import { Icon } from "./icon";
 import React from "react";
 import { SidebarBrand } from "./sidebar-brand";
 import type { SidebarProps } from "./chat-sidebar-types";
-import { hasText } from "#src/shared/text";
 import { labels } from "./labels";
 import { optionalAttribute } from "./optional-attribute";
 
@@ -10,11 +9,8 @@ const SidebarHeader = ({ navigation, projectId, openHistory }: Pick<SidebarProps
   readonly projectId?: string | null;
   readonly openHistory: () => void;
 }): React.ReactNode => {
-  const { newChat, openTelete, selectedId, surface } = navigation;
-  const newTab = React.useCallback(() => {
-    if (hasText(selectedId)) { newChat(projectId); }
-    else { newChat(); }
-  }, [newChat, projectId, selectedId]);
+  const { openChooser, openTelete, surface } = navigation;
+  const newTab = React.useCallback(() => { openChooser(projectId); }, [openChooser, projectId]);
   return <div className="sidebar-header">
     <div className="sidebar-brand-row">
       <SidebarBrand />

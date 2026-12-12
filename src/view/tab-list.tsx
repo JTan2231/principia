@@ -2,35 +2,43 @@ import type { ComposerView, WorkspaceTab } from "./workspace-tabs";
 import type { TabIndicator, TabLabel } from "./tab-row";
 import { displayName, generationFor } from "./conversation";
 import { labels, newChatTitles } from "./labels";
-import type { AppState } from "./snapshots";
 import { OpenDraftTab } from "./open-draft-tab";
 import React from "react";
 import type { SidebarProps } from "./chat-sidebar-types";
 import { TabRow } from "./tab-row";
+import { composerType } from "./workspace-tabs";
 import { hasText } from "#src/shared/text";
 import { isGenerating } from "./use-workspace-connection";
+import { tabTypes } from "./tab-types";
 
+type AppState = SidebarProps["connection"]["appState"];
 type TabProps = Pick<SidebarProps, "bridge" | "navigation" | "feeds" | "runList" | "sendingThreads"> & {
   readonly appState: AppState;
 };
 interface WorkspaceLabel extends TabLabel { readonly draftThreadId?: string; }
 const savedLabel = (summary: TabProps["feeds"]["activeChat"]): WorkspaceLabel => {
-  if (summary?.type === "ashtray") { return { draftThreadId: summary.id, icon: "matrix", title: displayName(summary) }; }
-  if (summary?.type === "ashtray-observation") { return { icon: "matrix", title: displayName(summary) }; }
-  return { icon: "message", title: displayName(summary) };
+  const { icon, label } = tabTypes[summary?.type ?? "chat"];
+  const title = [label, displayName(summary, "Untitled")].join(labels.separator);
+  if (summary?.type === "ashtray") { return { draftThreadId: summary.id, icon, title }; }
+  return { icon, title };
 };
 const composerLabel = (composer: ComposerView): TabLabel => {
-  const type = (composer.recoveredOptions ?? composer.options)?.type ?? "chat";
-  if (hasText(composer.projectId) && type !== "chat") { return { icon: "matrix", title: newChatTitles[type] }; }
-  return { icon: "message", title: newChatTitles.chat };
+  const type = composerType(composer);
+  return { icon: tabTypes[type].icon, title: newChatTitles[type] };
 };
 const tabLabel = ({ view }: WorkspaceTab, { activeChat, listedChats }: TabProps["feeds"]): WorkspaceLabel => {
-  if (view.kind === "telete") { return { icon: "monitor", title: labels.telete }; }
-  if (view.kind === "composer") { return composerLabel(view); }
-  if (view.kind === "first-send") { return composerLabel(view.composer); }
-  const { chat } = view;
-  if (activeChat?.id === chat.id) { return savedLabel(activeChat); }
-  return savedLabel(listedChats.get(chat.id) ?? chat.summary);
+  switch (view.kind) {
+    case "chooser": { return { icon: "plus", title: labels.newTab }; }
+    case "framebook": { return { icon: tabTypes.framebook.icon, title: view.title }; }
+    case "telete": { return { icon: "monitor", title: labels.telete }; }
+    case "composer": { return composerLabel(view); }
+    case "first-send": { return composerLabel(view.composer); }
+    case "chat": {
+      if (activeChat?.id === view.chat.id) { return savedLabel(activeChat); }
+      return savedLabel(listedChats.get(view.chat.id) ?? view.chat.summary);
+    }
+    default: { throw new Error("Unknown tab type."); }
+  }
 };
 
 const workingIndicator: TabIndicator = { icon: "gear", label: "Working", tone: "in-progress" };

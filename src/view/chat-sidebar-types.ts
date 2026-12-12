@@ -10,7 +10,7 @@ interface SidebarProps {
   readonly runList: RunList;
   readonly connection: Pick<ReturnType<typeof useWorkspaceConnection>, "appState" | "online" | "ready">;
   readonly navigation: Pick<ReturnType<typeof useWorkspaceNavigation>,
-    "newChat" | "openChat" | "openTelete" | "selectedId" | "sidebarOpen" | "setSidebarOpen" |
+    "openChooser" | "openChat" | "openTelete" | "selectedId" | "sidebarOpen" | "setSidebarOpen" |
     "tabs" | "activeTabId" | "selectTab" | "closeTab" | "surface">;
   readonly feeds: Pick<ReturnType<typeof useChatFeeds>,
     "folders" | "foldersById" | "history" | "historyCursor" | "chats" | "activeChat" | "projectId" |

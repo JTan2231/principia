@@ -23,7 +23,7 @@ interface ChatMenuResult {
   readonly showMenu: boolean;
 }
 
-type WorkspaceSurface = "chat" | "telete";
+type WorkspaceSurface = "chat" | "chooser" | "framebook" | "telete";
 
 type WorkspaceNavigationResult = ReturnType<typeof useNavigation> & {
   readonly openSourceChat: (threadId: string) => void;
@@ -151,7 +151,8 @@ const useWorkspaceSurface = (navigation: ReturnType<typeof useNavigation>, setSi
     focusWorkspace("telete");
   }, [setSidebarOpen, showTelete]);
   let surface: WorkspaceSurface = "chat";
-  if (navigation.view.kind === "telete") { surface = "telete"; }
+  const { kind } = navigation.view;
+  if (kind === "telete" || kind === "chooser" || kind === "framebook") { surface = kind; }
 
   return { openSourceChat, openTelete, surface };
 };

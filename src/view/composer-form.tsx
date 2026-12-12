@@ -24,21 +24,25 @@ const placeholderFor = (
   if ((discussionSourceId ?? "") !== "") { return "Ask about the draft"; }
   return composerPlaceholders[conversation.chatType];
 };
+const projectRequired = ({ navigation, conversation }: Pick<ChatWorkspace, "navigation" | "conversation">): boolean =>
+  conversation.isNewChat && conversation.isAshtray && (navigation.composerProjectId ?? "") === "";
+
 const ComposerForm = ({ workspace, observationDiscussion = false }: {
   readonly workspace: ChatWorkspace;
   readonly observationDiscussion?: boolean;
 }): React.ReactNode => {
-  const { conversation, viewport } = workspace;
+  const { conversation: { canCompose, isAshtray, generating, sendingDraft }, viewport } = workspace;
   const inputId = React.useId();
-  const { canCompose, isAshtray, generating, sendingDraft } = conversation;
+  const needsProject = projectRequired(workspace);
   const { draft, attach, remove, supportsImages } = useComposerImages(workspace);
   const incompatible = Boolean(draft.images?.length) && !supportsImages;
-  const canSend = hasDraftContent(draft) && draft.staging !== true && !incompatible;
+  const canSend = !needsProject && hasDraftContent(draft) && draft.staging !== true && !incompatible;
   const { change, keyDown, submit } = useComposerInput(workspace, draft, canSend);
   const inputDisabled = !canCompose || sendingDraft || (isAshtray && generating);
   const imageEvents = useImageEvents(attach, inputDisabled);
   // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The form accepts dropped files and the attach button provides keyboard access.
   return <form className="composer" onSubmit={submit} onPaste={imageEvents.handlePaste} onDrop={imageEvents.handleDrop} onDragOver={imageEvents.handleDragOver}>
+    {needsProject && <output className="composer-project-prompt">{labels.composerProjectPrompt}</output>}
     <DraftImages images={draft.images} remove={remove} busy={draft.staging === true || inputDisabled} />
     {draft.staging === true && <output className="composer-image-status">{labels.preparingImages}</output>}
     {incompatible && <p className="composer-image-status" role="alert">{labels.selectImageModel}</p>}

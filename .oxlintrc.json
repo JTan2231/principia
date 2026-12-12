@@ -143,7 +143,7 @@
       "files": [
         "src/codex/chat-history.ts", "src/codex/generated/v2/ThreadItem.ts", "src/codex/rpc-methods.ts",
         "src/codex/service-components.ts", "src/codex/service-session.ts", "src/codex/turn-events.ts", "src/codex/turn-submission.ts",
-        "src/main/index.ts", "src/main/managed-ci.ts", "src/main/managed-jobs.ts", "src/main/managed-worktree.ts"
+        "src/shared/rpc.ts", "src/main/index.ts", "src/main/managed-ci.ts", "src/main/managed-jobs.ts", "src/main/managed-worktree.ts"
       ],
       "rules": { "import/max-dependencies": ["error", { "ignoreTypeImports": true }] }
     },

@@ -103,7 +103,7 @@ const useWorkspaceSettings = ({
     bridge,
     composerKey: optionalAttribute(navigation.view.kind === "composer", navigation.draftKey),
     composerOptions: navigation.composerOptions,
-    composerProjectId: navigation.composerProjectId,
+    composerType: navigation.composerType,
     discussion: Boolean(discussionSourceId),
     ready: connection.ready,
     recoveredOptions: navigation.recoveredOptions,

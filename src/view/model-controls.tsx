@@ -10,6 +10,9 @@ const effortLabel = (effort: string): string => {
   return words.replace(/^./u, first => first.toUpperCase());
 };
 
+const effortTitle = "Reasoning effort";
+const speedTitle = "Speed";
+const permissionsTitle = "Permissions";
 const speedLabels: Record<ModelSpeed, string> = { fast: "Fast", normal: "Normal", ultra: "Ultra" };
 
 const ModelControls = ({ settings, selectedId, disabled }: { readonly settings: ChatWorkspace["settings"]; readonly selectedId?: string; readonly disabled: boolean }): React.ReactNode => {
@@ -22,23 +25,24 @@ const ModelControls = ({ settings, selectedId, disabled }: { readonly settings: 
 
   const handleReasoningEffort = React.useCallback((event: React.ChangeEvent<HTMLSelectElement>) => { updateChatSettings({ effort: event.target.value }); }, [updateChatSettings]);
 
+  const effortPicker = <select className="settings-picker" value={effortValue}
+    disabled={disabled || efforts.length === 0} onChange={handleReasoningEffort}>
+    {!efforts.includes(effortValue) && <option value={effortValue}>{effortLabel(effortValue) || effortTitle}</option>}
+    {efforts.map(effort => <option key={effort} value={effort}>{effortLabel(effort)}</option>)}
+  </select>;
+  const speedPicker = <select className="settings-picker" value={speedValue}
+    disabled={disabled || !selectedModel || selectedModel.speeds.every(speed => speed === "normal")} onChange={handleSpeed}>
+    {(selectedModel?.speeds ?? [speedValue]).map(speed => <option key={speed} value={speed}>{speedLabels[speed]}</option>)}
+  </select>;
+  const permissionPicker = <select className="settings-picker" value={permissionValue}
+    disabled={disabled || permissionsLocked} onChange={handlePermissions}>
+    {Object.entries(permissionLabels).map(([value, label]: readonly [string, string]) => <option key={value} value={value}>{label}</option>)}
+  </select>;
   return <>
     <ModelPicker settings={settings} selectedId={selectedId} disabled={disabled} />
-    <select className="settings-picker" aria-label="Reasoning effort" title="Reasoning effort" value={effortValue}
-      disabled={disabled || efforts.length === 0}
-      onChange={handleReasoningEffort}>
-      {!efforts.includes(effortValue) &&
-        <option value={effortValue}>{effortLabel(effortValue) || "Reasoning effort"}</option>}
-      {efforts.map(effort => <option key={effort} value={effort}>{effortLabel(effort)}</option>)}
-    </select>
-    <select className="settings-picker" aria-label="Speed" title="Speed" value={speedValue}
-      disabled={disabled || !selectedModel || selectedModel.speeds.every(speed => speed === "normal")} onChange={handleSpeed}>
-      {(selectedModel?.speeds ?? [speedValue]).map(speed => <option key={speed} value={speed}>{speedLabels[speed]}</option>)}
-    </select>
-    <select className="settings-picker" aria-label="Permissions" title="Permissions" value={permissionValue}
-      disabled={disabled || permissionsLocked} onChange={handlePermissions}>
-      {Object.entries(permissionLabels).map(([value, label]: readonly [string, string]) => <option key={value} value={value}>{label}</option>)}
-    </select>
+    <label>{effortTitle}{effortPicker}</label>
+    <label>{speedTitle}{speedPicker}</label>
+    <label>{permissionsTitle}{permissionPicker}</label>
   </>;
 };
 

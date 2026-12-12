@@ -22,6 +22,7 @@ const ChatMain = ({
   statusText,
 }: ChatMainProps): React.ReactNode => {
   const { ashtrayObservation, hasSavedAshtray, isNewChat } = workspace.conversation;
+  const visible = workspace.navigation.surface === "chat";
   const showingDraft = hasSavedAshtray && !ashtrayObservation;
   const { resize, stage: stageRef } = useDraftSidebarLayout(hasSavedAshtray, showingDraft);
   let stageClass = "chat-stage";
@@ -33,14 +34,14 @@ const ChatMain = ({
   }
   return (
     <main className="workspace" id="chat-workspace" tabIndex={noTab}
-      aria-labelledby="chat-workspace-title" hidden={workspace.navigation.surface !== "chat"}>
-      <WorkspaceHeader workspace={workspace} openConfirmation={openConfirmation} addProjectFolder={addProjectFolder}
-        openProjectInstructions={openProjectInstructions} openProjectConfiguration={openProjectConfiguration} />
-      <WorkspaceNotices workspace={workspace} />
+      aria-labelledby="chat-workspace-title" hidden={!visible}>
+      {visible && <WorkspaceHeader workspace={workspace} openConfirmation={openConfirmation} addProjectFolder={addProjectFolder}
+        openProjectInstructions={openProjectInstructions} openProjectConfiguration={openProjectConfiguration} />}
+      {visible && <WorkspaceNotices workspace={workspace} />}
       <div className={stageClass} data-draft={showingDraft} data-orientation={resize.orientation} ref={stageRef}>
         <SavedAshtrayRecord workspace={workspace} />
         <ChatTranscript workspace={workspace} openConfirmation={openConfirmation} resize={resize} />
-        <ChatComposer workspace={workspace} accountAction={accountAction} statusText={statusText} />
+        {visible && <ChatComposer workspace={workspace} accountAction={accountAction} statusText={statusText} />}
       </div>
     </main>
   );

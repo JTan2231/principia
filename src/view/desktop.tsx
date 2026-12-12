@@ -1,4 +1,5 @@
 import type { AppBridge, AppEvent, AppEventListener, DesktopRPC } from "#src/shared/rpc";
+import { confirmFramebookClose, framebookCommand } from "./framebook-sessions";
 import { App } from "./app";
 import { ClipboardBridge } from "./clipboard-bridge";
 import type { DeepReadonly } from "#src/shared/readonly";
@@ -14,7 +15,9 @@ const { rpc } = new Electroview({
         appEvent: (event: DeepReadonly<AppEvent>) => {
           for (const listener of listeners) { listener(event); }
         },
+        framebookCommand,
       },
+      requests: { confirmFramebookClose },
     },
     maxRequestTime: 60_000,
   }),
@@ -32,6 +35,17 @@ const bridge: AppBridge = {
   closeTeleteActivity: request.closeTeleteActivity,
   copyMessageText: request.copyMessageText,
   deleteChat: async (params) => request.deleteChat(params, { maxRequestTime: Infinity }),
+  framebookAdd: async params => request.framebookAdd(params, { maxRequestTime: Infinity }),
+  framebookExport: async params => request.framebookExport(params, { maxRequestTime: Infinity }),
+  framebookFocus: request.framebookFocus,
+  framebookMenu: request.framebookMenu,
+  framebookOpen: async params => request.framebookOpen(params, { maxRequestTime: Infinity }),
+  framebookRead: request.framebookRead,
+  framebookRelease: request.framebookRelease,
+  framebookReveal: request.framebookReveal,
+  framebookSave: async params => request.framebookSave(params, { maxRequestTime: Infinity }),
+  framebookStart: request.framebookStart,
+  framebookWrite: request.framebookWrite,
   getAshtrayGuidelines: request.getAshtrayGuidelines,
   getManagedCiOptions: request.getManagedCiOptions,
   getNewChatDefaults: request.getNewChatDefaults,
