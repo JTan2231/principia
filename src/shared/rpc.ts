@@ -71,6 +71,7 @@ interface DraftDiscussion {
 
 interface ChatSummary {
   id: string;
+  path: string | null;
   recordName?: string;
   name: string | null;
   preview: string;

@@ -311,8 +311,10 @@ p, h1, h2 { margin: 0; }
   font-weight: 680;
 }
 
-.workspace-heading > svg { color: var(--quiet); }
+.workspace-heading > svg { flex: none; color: var(--quiet); }
 .workspace-heading > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-heading .icon-button { width: 28px; height: 28px; }
+.workspace-heading .copy-status { order: 1; overflow-wrap: anywhere; }
 
 .telete-dashboard-content {
   display: grid;

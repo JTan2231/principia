@@ -113,8 +113,11 @@ class ChatHistory extends TurnHistory {
     const fresh = this.options.conversation.fresh.get(thread.id)?.chat;
     const ashtray = await this.options.settings.ashtray?.read(thread.id);
     const chat = summarize(thread, fresh?.type);
-    if (fresh && !chat.preview) {
-      return this.withChatMetadata({ ...fresh, name: chat.name ?? fresh.name }, ashtray);
+    if (fresh) {
+      chat.path ??= fresh.path;
+      if (!chat.preview) {
+        return this.withChatMetadata({ ...fresh, name: chat.name ?? fresh.name, path: chat.path }, ashtray);
+      }
     }
     return this.withChatMetadata(chat, ashtray);
   }
@@ -479,7 +482,7 @@ class ChatHistory extends TurnHistory {
     }
     this.projectThreads.remember(thread.id, settings);
     const chat = fresh?.chat ?? summarize(chatThread(thread, discussion));
-    const current = { chat: { ...chat, model, reasoningEffort, speed: speedFromTier(serviceTier) }, cwd };
+    const current = { chat: { ...chat, model, path: thread.path ?? chat.path, reasoningEffort, speed: speedFromTier(serviceTier) }, cwd };
     if (fresh) {
       this.options.conversation.fresh.set(thread.id, current);
     }

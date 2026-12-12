@@ -21,6 +21,7 @@ const summarize = (thread: Thread, type?: ChatType): ChatSummary => ({
   id: thread.id,
   model: nullable(thread.model),
   name: thread.name,
+  path: nullable(thread.path),
   preview: thread.preview,
   projectId: nullable(thread.projectId),
   reasoningEffort: nullable(thread.reasoningEffort),

@@ -3,7 +3,7 @@ import type React from "react";
 type IconName = "brand" | "play" | "plus" | "message" | "matrix" | "chevron" | "more" | "eye" | "framebook" |
   "history" | "monitor" | "edit" | "trash" | "arrow-up" | "stop" | "branch" | "revert" |
   "regenerate" | "sidebar" | "close" | "account" | "alert" | "folder" | "settings" | "copy" |
-  "clock" | "gear" | "check" | "circle-check" | "shield-check";
+  "clock" | "gear" | "check" | "circle-check" | "shield-check" | "link";
 
 const iconPaths: Record<IconName, React.ReactNode> = {
   account: <><circle cx="12" cy="8" r="3.5" /><path d="M5 20v-1a7 7 0 0 1 14 0v1" /></>,
@@ -23,6 +23,7 @@ const iconPaths: Record<IconName, React.ReactNode> = {
   framebook: <><rect x="3" y="7" width="15" height="14" rx="2" /><path d="M7 4h12a2 2 0 0 1 2 2v11M3 18l5-5 4 4 2-2 4 4" /><circle cx="13.5" cy="11" r="1" /></>,
   gear: <><path d="m10 3-.6 2.3-1.7 1-2.3-.6-2 3.5 1.7 1.7v2.2l-1.7 1.7 2 3.5 2.3-.6 1.7 1L10 21h4l.6-2.3 1.7-1 2.3.6 2-3.5-1.7-1.7v-2.2l1.7-1.7-2-3.5-2.3.6-1.7-1L14 3z" /><circle cx="12" cy="12" r="3" /></>,
   history: <><path d="M3 5v5h5M3.5 10a8.5 8.5 0 1 1 .8 6" /><path d="M12 7v5l3 2" /></>,
+  link: <path d="m10 7 3-3a5 5 0 0 1 7 7l-3 3m-3 3-3 3a5 5 0 0 1-7-7l3-3m2 5 6-6" />,
   matrix: <><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M4 10h16M10 4v16" /></>,
   message: <path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.5-3A7.5 7.5 0 0 1 12.5 4h.5a7 7 0 0 1 7 7z" />,
   monitor: <><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M12 17v3m-4 0h8" /></>,

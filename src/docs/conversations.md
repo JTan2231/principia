@@ -81,6 +81,13 @@ For a message with attachments and no text, Principia uses the first
 filename as the initial preview. Existing chats, branches, and Ashtray chats keep
 their usual names.
 
+## Copy a chat file path
+
+Select **Copy chat file path** beside the chat title. The button appears
+when Codex supplies a file path for the open chat. Principia copies the
+full path to the clipboard as plain text and shows **Copied**. If the
+copy fails, select the button again.
+
 ## Copy a message or a code block
 
 Select **Copy message** on a user message, Codex reply, or Codex update

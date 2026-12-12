@@ -32,6 +32,7 @@ const labels = {
   connectionCommentsLimit: "Connection comments can contain up to 65,536 characters in total.",
   connectionsBySystem: "Connections by system pair in ",
   copied: "Copied",
+  copyChatFilePath: "Copy chat file path",
   copyCode: "Copy code",
   copyFailed: "Could not copy.",
   copyMessage: "Copy message",

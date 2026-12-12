@@ -13,10 +13,11 @@ const feedbackFor = (status: CopyStatus): string => {
   return "";
 };
 
-const CopyButton = ({ text, copyMessageText, label }: {
+const CopyButton = ({ text, copyMessageText, label, icon = "copy" }: {
   readonly text: string;
   readonly copyMessageText: AppBridge["copyMessageText"];
   readonly label: string;
+  readonly icon?: "copy" | "link";
 }): React.ReactNode => {
   const [status, setStatus] = React.useState<CopyStatus>("ready");
   React.useEffect(() => {
@@ -40,7 +41,7 @@ const CopyButton = ({ text, copyMessageText, label }: {
     <output className="copy-status" data-failed={typeof status === "object"}>{feedbackFor(status)}</output>
     <button type="button" className="icon-button" aria-label={label} title={label}
       aria-disabled={status === "copying"} onClick={handleCopy}>
-      <Icon name="copy" size={16} />
+      <Icon name={icon} size={16} />
     </button>
   </>;
 };
