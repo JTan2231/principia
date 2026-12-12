@@ -57,10 +57,11 @@ const codex = (): CodexService => {
   return session.service;
 };
 
-const { activity, editor, managedCi, owner, teleteBinary } = desktopTelete({
+const { activity, closeActivity, editor, managedCi, owner, teleteBinary } = desktopTelete({
   bundledDirectory: nodePath.resolve(VIEWS_FOLDER, "../telete"),
   codex: () => {
     const jobs = session.service?.activeJobs() ?? { turns: [] };
+    if (state.connection === "connecting") { return { ...jobs, connecting: true }; }
     if (state.connection === "offline") {
       return { ...jobs, error: state.error ?? "Codex App Server is offline." };
     }
@@ -155,14 +156,14 @@ type AppQuit = ReturnType<typeof Electrobun.events.events.app.beforeQuit>;
 let checkingEditors = false;
 const closeServices = async (): Promise<void> => {
   closing = true;
-  activity.close();
+  const jobsClosed = closeActivity();
   const reportsClosed = managedCi.close();
   try {
     await editor.close();
     await session.service?.close();
     await reportsClosed;
   } finally {
-    await Promise.allSettled([defaults.flush(), guidelines.flush(), instructions.flush(), images.close()]);
+    await Promise.allSettled([jobsClosed, defaults.flush(), guidelines.flush(), instructions.flush(), images.close()]);
     canQuit = true;
     Utils.quit();
   }

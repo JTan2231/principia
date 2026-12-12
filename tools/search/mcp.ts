@@ -1,5 +1,6 @@
 import { isAbsolute } from "node:path";
 import { createInterface } from "node:readline";
+import { activeJobs } from "../active-jobs/client";
 import { object } from "./codex-items";
 import { defaultLimit, kinds, searchProfile } from "./query";
 
@@ -7,7 +8,7 @@ const serverName = "principia";
 const minimumLimit = 1;
 const maximumLimit = 100;
 const protocolVersion = "2025-11-25";
-const tool = {
+const searchTool = {
   name: "search",
   description: "Find saved chats, Ashtray drafts, and agent activity in the active Principia profile. Matches a literal phrase without regard to case and returns excerpts, newest first.",
   inputSchema: {
@@ -22,16 +23,34 @@ const tool = {
   },
   annotations: { readOnlyHint: true, openWorldHint: false },
 };
+const activeJobsTool = {
+  name: "active_jobs",
+  description: "View the running Principia desktop's active Codex turns, delegated agents, agent processes, and running or waiting Telete jobs for this profile. The monitor can miss short-lived processes. Check complete, stale flags, and source errors before concluding that work has finished.",
+  inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  annotations: { readOnlyHint: true, openWorldHint: false },
+};
 
 type RequestId = string | number;
 
 const textContent = (text: string) => [{ type: "text", text }];
 const toolError = (message: string) => ({ isError: true, content: textContent(message) });
+const toolResult = (structuredContent: object) => ({ structuredContent, content: textContent(JSON.stringify(structuredContent)) });
+
+const listActiveJobs = async (profile: string, input: unknown = {}) => {
+  if (typeof input !== "object" || input === null || Array.isArray(input) || Object.keys(input).length > 0) {
+    return toolError("Call active_jobs with an empty argument object.");
+  }
+  try {
+    return toolResult(await activeJobs(profile));
+  } catch (error) {
+    return toolError(`Could not read active jobs: ${error instanceof Error ? error.message : String(error)}`);
+  }
+};
 
 const search = async (profile: string, input: unknown) => {
   const args = object(input);
   const { phrase, type, limit = defaultLimit } = args;
-  if (Object.keys(args).some(key => !Object.hasOwn(tool.inputSchema.properties, key))) {
+  if (Object.keys(args).some(key => !Object.hasOwn(searchTool.inputSchema.properties, key))) {
     return toolError("Use only the phrase, type, and limit arguments.");
   }
   if (typeof phrase !== "string" || !phrase.trim()) {
@@ -45,8 +64,7 @@ const search = async (profile: string, input: unknown) => {
     return toolError(`Limit must be an integer from ${minimumLimit} to ${maximumLimit}.`);
   }
   try {
-    const structuredContent = { results: await searchProfile(profile, phrase, kind, limit) };
-    return { structuredContent, content: textContent(JSON.stringify(structuredContent)) };
+    return toolResult({ results: await searchProfile(profile, phrase, kind, limit) });
   } catch (error) {
     return toolError(`Could not search Principia: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -95,13 +113,16 @@ const receive = async (profile: string, line: string): Promise<void> => {
     case "ping":
       return reply(requestId, { result: {} });
     case "tools/list":
-      return reply(requestId, { result: { tools: [tool] } });
+      return reply(requestId, { result: { tools: [searchTool, activeJobsTool] } });
     case "tools/call": {
       const call = object(params);
-      if (call.name !== tool.name) {
-        return rpcError(requestId, -32602, "Unknown tool");
+      if (call.name === searchTool.name) {
+        return reply(requestId, { result: await search(profile, call.arguments) });
       }
-      return reply(requestId, { result: await search(profile, call.arguments) });
+      if (call.name === activeJobsTool.name) {
+        return reply(requestId, { result: await listActiveJobs(profile, call.arguments) });
+      }
+      return rpcError(requestId, -32602, "Unknown tool");
     }
     default:
       return rpcError(requestId, -32601, "Method not found");

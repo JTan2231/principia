@@ -13,6 +13,7 @@ const discussionSource = "principia-ashtray-discussion";
 const backgroundSources = new Set(["principia-ashtray-revision", "principia-telete-report"]);
 const desktopSources = new Set(["vscode", "appServer", "app_server"]);
 const millisecondsPerSecond = 1000;
+const previewLength = 200;
 
 interface ThreadRow {
   readonly id: string;
@@ -77,14 +78,18 @@ const openDatabase = (path: string): Database | undefined => {
 
 export const openCodexState = (profile: string): Database | undefined => openDatabase(join(profile, "codex", stateFile));
 
-const threadRows = (database: Database): Iterable<ThreadRow> => {
+const threadColumns = (database: Database, names: readonly string[]): string => {
   const columns = new Set(database.query<{ name: string }, []>("PRAGMA table_info(threads)").all().map(({ name }) => name));
+  return names.map(name => columns.has(name) ? name : `NULL AS ${name}`).join(", ");
+};
+
+const threadRows = (database: Database): Iterable<ThreadRow> => {
   const optionalColumns = [
     "name", "title", "rollout_path", "thread_source", "agent_path", "agent_nickname", "agent_role",
     "attached_thread_parent_id", "history_mode", "updated_at_ms", "updated_at",
   ];
-  const projection = optionalColumns.map(name => columns.has(name) ? name : `NULL AS ${name}`);
-  return database.query<ThreadRow, []>(`SELECT id, source, ${projection.join(", ")} FROM threads`).iterate();
+  const projection = threadColumns(database, optionalColumns);
+  return database.query<ThreadRow, []>(`SELECT id, source, ${projection} FROM threads`).iterate();
 };
 
 const parents = (database: Database): ReadonlyMap<string, string> => {
@@ -130,9 +135,48 @@ const discussions = (profile: string): ReadonlyMap<string, Discussion> => {
   return records;
 };
 
-const ashtrayPresentation = (profile: string, threadId: string): Pick<SearchThread, "implementationClientIds" | "hideStructuredFinals"> => {
+const savedChat = (profile: string, threadId: string): Fields => {
   const digest = createHash("sha256").update(threadId).digest("hex");
-  const saved = object(readJson(join(profile, "ashtray-chats", `${digest}.json`)));
+  return object(readJson(join(profile, "ashtray-chats", `${digest}.json`)));
+};
+
+// Title lookup is optional. A missing thread or a busy database must leave the live work visible.
+export const chatTitles = (profile: string, ids: ReadonlySet<string>): ReadonlyMap<string, string> => {
+  const titles = new Map<string, string>();
+  if (ids.size === 0) { return titles; }
+  try {
+    using state = openCodexState(profile);
+    if (!state) { return titles; }
+    const columns = threadColumns(state, ["name", "title", "thread_source"]);
+    const query = state.query<Pick<ThreadRow, "name" | "title" | "thread_source">, [string]>(
+      `SELECT ${columns} FROM threads WHERE id = ?`,
+    );
+    let savedDiscussions: ReadonlyMap<string, Discussion> | undefined;
+    for (const id of ids) {
+      const row = query.get(id);
+      if (!row) { continue; }
+      let title = row.name?.trim();
+      if (!title) {
+        try {
+          const saved = savedChat(profile, id);
+          if (row.thread_source === discussionSource) { savedDiscussions ??= discussions(profile); }
+          const question = savedDiscussions?.get(id)?.question.trim().slice(0, previewLength).toWellFormed();
+          title = strings(object(saved.draft).name, object(saved.observation).name, question)[0];
+        } catch {
+          // The saved Codex title is still available.
+        }
+      }
+      title ||= row.title?.trim().slice(0, previewLength).toWellFormed();
+      if (title) { titles.set(id, title); }
+    }
+  } catch {
+    // Keep titles that were available before the read failed.
+  }
+  return titles;
+};
+
+const ashtrayPresentation = (profile: string, threadId: string): Pick<SearchThread, "implementationClientIds" | "hideStructuredFinals"> => {
+  const saved = savedChat(profile, threadId);
   return {
     hideStructuredFinals: Object.hasOwn(saved, "draft"),
     implementationClientIds: new Set(strings(...list(saved.implementationClientIds))),

@@ -18,6 +18,7 @@ export = {
       "src/view/framebook.html": "views/framebook/index.html",
       "src/view/index.html": "views/main/index.html",
       "src/view/styles.css": "views/main/styles.css",
+      "tools/active-jobs": "active-jobs",
       "tools/search": "search",
     },
     mac: {

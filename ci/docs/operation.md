@@ -56,12 +56,15 @@ Electrobun, and runs type-aware Oxlint and TypeScript. It prepares the
 Codex and Telete packages and [builds the signed app](build.md#check-and-build).
 A check-only job ends after the signed build.
 
-During the check stage, CI typechecks and bundles the search CLI and MCP
-server when the Git diff includes paths under `tools/search/`. CI compares
-the checked commit with its merge base on `master`. For a commit in `master`,
-CI compares the commit with its first parent. The diff includes files that
-move into or out of the directory. Run `bun run check:search` to check both
-entry points directly.
+During the check stage, CI checks the types and builds the bundles for the
+search CLI, the active jobs CLI, and the Principia MCP server. CI runs these
+checks when the Git diff includes paths under `tools/search/` or
+`tools/active-jobs/`. Run `bun run check:search` to check all three entry points
+directly.
+
+CI compares the checked commit with its merge base on `master`. For a commit
+in `master`, CI compares the commit with its first parent. The diff includes
+files that move into or out of either directory.
 
 ### Installation batches
 

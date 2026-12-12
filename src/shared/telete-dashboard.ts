@@ -1,4 +1,4 @@
-import type { CodexJobs, ProcessObservation } from "./active-jobs";
+import type { ActiveTurn, CodexJobs, ProcessObservation } from "./active-jobs";
 
 interface ActivityAction {
   kind: string;
@@ -89,6 +89,27 @@ interface TeleteDashboardSnapshot {
   queues: readonly ActivityQueue[];
 }
 
+interface TeleteJob extends Pick<ActivityJob, "id" | "phase" | "stage" | "updatedAt" | "reason" | "threadId"> {
+  readonly title?: string;
+}
+
+interface ActiveQueue extends Pick<ActivityQueue, "id" | "stateRoot" | "repository" | "observedAt" | "lastSuccessAt" | "error"> {
+  readonly stale: boolean;
+  readonly running: readonly TeleteJob[];
+  readonly waiting: readonly TeleteJob[];
+}
+
+interface ActiveJobsSnapshot {
+  readonly capturedAt: number;
+  readonly complete: boolean;
+  readonly codex: Omit<CodexJobs, "turns"> & {
+    readonly stale: boolean;
+    readonly turns: readonly (ActiveTurn & { readonly title?: string })[];
+  };
+  readonly processes: ProcessObservation & { readonly stale: boolean };
+  readonly telete: Pick<ActivityStatus, "phase" | "errors"> & { readonly queues: readonly ActiveQueue[] };
+}
+
 interface TeleteDashboardUpdate {
   codex?: CodexJobs;
   processes?: ProcessObservation;
@@ -100,5 +121,5 @@ interface TeleteDashboardUpdate {
 
 export type {
   ActivityAction, ActivityJob, ActivityQueue, ActivityQueueData, ActivityReason, ActivityRelease, ActivitySlot,
-  ActivityStatus, ActivityTiming, TeleteDashboardSnapshot, TeleteDashboardUpdate,
+  ActivityStatus, ActivityTiming, ActiveJobsSnapshot, ActiveQueue, TeleteDashboardSnapshot, TeleteDashboardUpdate, TeleteJob,
 };

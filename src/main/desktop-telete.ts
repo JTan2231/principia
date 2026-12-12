@@ -8,6 +8,7 @@ import { TeleteDashboard } from "./telete-dashboard";
 import { TeleteEditor } from "./telete-editor";
 import { profileRuntime } from "./profile-owner";
 import { readProjectSeeds } from "./managed-dashboard";
+import { serveActiveJobs } from "./active-jobs-server";
 
 interface DesktopTeleteOptions {
   readonly dataDirectory: string;
@@ -20,6 +21,7 @@ interface DesktopTeleteOptions {
 }
 
 const desktopTelete = ({ dataDirectory, bundledDirectory, codex, project, projects, publish, reportCodex }: DesktopTeleteOptions): {
+  closeActivity: () => Promise<void>;
   owner: string; teleteBinary: () => Promise<string>; activity: TeleteDashboard; editor: TeleteEditor; managedCi: ManagedCi;
 } => {
   const { owner, binary } = profileRuntime(dataDirectory, bundledDirectory);
@@ -50,7 +52,13 @@ const desktopTelete = ({ dataDirectory, bundledDirectory, codex, project, projec
     project,
     publish: (run): void => { publish({ run, type: "teleteDryRunChanged" }); },
   });
-  return { activity, editor, managedCi, owner, teleteBinary: binary };
+  const server = serveActiveJobs(dataDirectory, () => activity.snapshot());
+  const closeActivity = async (): Promise<void> => {
+    activity.close();
+    const stop = await server;
+    await stop?.();
+  };
+  return { activity, closeActivity, editor, managedCi, owner, teleteBinary: binary };
 };
 
 export { desktopTelete };

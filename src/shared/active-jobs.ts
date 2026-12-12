@@ -9,6 +9,7 @@ interface ActiveTurn {
 }
 
 interface CodexJobs {
+  readonly connecting?: boolean;
   readonly error?: string;
   readonly pid?: number;
   readonly turns: readonly ActiveTurn[];
