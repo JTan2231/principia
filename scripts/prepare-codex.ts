@@ -15,7 +15,7 @@ const localDirectory = (): string => {
 const local = localDirectory();
 const destination = path.join(local, "codex");
 const archiveUrl = `https://github.com/openai/codex/releases/download/rust-v${CODEX_VERSION}/codex-package-${CODEX_TARGET}.tar.gz`;
-const archiveDigest = "60613f4f92d319ffc3065b8c07bb1339069eaec7b8e29050c69aed1f59224ef5";
+const archiveDigest = "5cd7fc4752b7f9043fcbbf006ebe3bc733c7171ee5cdbf116fd43df1949b9736";
 
 const downloadPackage = async (archive: string): Promise<void> => {
   const download = Bun.spawn(

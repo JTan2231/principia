@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { isJsonObject } from "./private-json";
 import nodePath from "node:path";
 
-const CODEX_VERSION = "0.174.0";
+const CODEX_VERSION = "0.177.3";
 const CODEX_TARGET = "aarch64-apple-darwin";
 
 const sha256File = async (path: string): Promise<string> => {
