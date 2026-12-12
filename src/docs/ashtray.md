@@ -43,12 +43,17 @@ guidelines edits.
 Review permissions before you send a draft request. The [chat permission
 modes](conversations.md#permissions) also apply to drafting.
 
-After the draft saves, the matrix appears below the chat header. The
-navigation buttons, change type tabs, layer tabs, and **Show references**
-are below the matrix.
+Each saved draft opens in **Matrix** mode. Select **Slides** or **Matrix**
+beside **Show references** to switch views. The selected layer stays active.
+
+Turn on **Show references** to see references below each change. The switch
+starts off when you open a draft. The setting applies to both views, all
+layers, and all change types.
 
 The **Chat log** sidebar is to the right of the draft. In a narrow window,
 the sidebar is below the draft.
+
+### Read the matrix
 
 Select a layer. Select **Add**, **Modify**, or **Remove** to see that type of
 change. The matrix includes only system rows and data columns that have
@@ -71,16 +76,41 @@ Scroll inside a cell to read a long change or its references. When you reach
 the edge of the cell's content, continue to scroll in the same direction to
 see more rows if they are available.
 
-Turn on **Show references** to see references below each connection. The
-toggle starts off when you open a draft. The setting applies to all layers
-and types of change in that draft.
+### Read the slides
+
+Select **Slides** to open the first slide of the selected layer. Each slide
+shows one system pair. The heading shows the saved names in matrix order,
+**row → column**. Ashtray stores each pair in alphabetical order. A change
+within one system shows the same name on both sides of the arrow.
+
+Each slide lists the next available change of each type in a vertical stack.
+Principia shows each change once, in ascending ID order for its type.
+For example, a pair with three additions, one modification, and two
+deletions has three slides.
+
+| Slide | Add | Modify | Delete |
+| --- | --- | --- | --- |
+| 1 | First addition | First modification | First deletion |
+| 2 | Second addition | — | Second deletion |
+| 3 | Third addition | — | — |
+
+Select **Next slide** or scroll down over the slide to move forward.
+Select **Previous slide** or scroll up to go back. Scroll through long
+changes, references, or comments first. At the end of the content, continue
+to scroll in the same direction to change slides.
+
+Slides follow matrix row and column order within each layer. As you move
+between layers, the selected layer tab changes automatically. Navigation
+follows the tabs in alphabetical order and skips empty layers. Select a
+layer tab to open its first slide. If the draft has systems and the layer
+is empty, the panel shows **No changes**.
 
 ## Resize the chat sidebar
 
-Drag the divider between the matrix and the sidebar. To use the keyboard,
+Drag the divider between the main pane and the sidebar. To use the keyboard,
 focus the divider. Press **Left Arrow** or **Right Arrow** when the sidebar
-is beside the matrix. Press **Up Arrow** or **Down Arrow** when the sidebar
-is below the matrix.
+is beside the main pane. Press **Up Arrow** or **Down Arrow** when the sidebar
+is below the main pane.
 
 The **Chat log** and the discussion panel share the sidebar. Principia keeps
 your selected width and height for the current app session.
@@ -89,7 +119,7 @@ your selected width and height for the current app session.
 
 1. Open a saved draft. Select **Discuss draft** in the **Chat log** sidebar.
 2. Enter a question and select **Send message**. Principia starts a separate
-   chat in the draft's project. The matrix stays visible.
+   chat in the draft's project. The draft stays visible.
 3. Select **Chat log** to return to the source conversation.
 
 When you send the first question, Principia forks the conversation through
@@ -110,14 +140,15 @@ activity.
 
 ## Revise a draft
 
-1. Open a draft and select the layer and type of change.
+1. Open a draft. Find the change in **Matrix** or **Slides**.
 2. Select a connection or its comment icon to open its comment field.
 3. Enter a comment. Repeat for each connection that you want to revise.
 4. Select **Revise** at the bottom of the **Chat log** sidebar to send the
    comments to Codex together.
 5. Review the new draft after it saves. Repeat these steps to make more changes.
 
-Principia keeps connection comments in memory while the app is open. Clear a
+Each comment stays with its change when you move between slides or switch
+views. Principia keeps comments in memory while the app is open. Clear a
 field to remove its comment. You can send up to 65,536 characters across all
 comments. Select **Revise** to send the current draft and the comments in a
 fork of the original conversation. The fork uses **Read-only** access.
