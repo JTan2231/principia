@@ -13,7 +13,7 @@ for asset in index.html index.js styles.css; do
     fi
 done
 cmp src/view/framebook.html "$view/index.html"
-cmp vendor/framebook/frontend/styles.css "$view/styles.css"
+cmp apps/framebook/frontend/styles.css "$view/styles.css"
 cmp legal/runtime/canvas.LICENSE "$modules/canvas/LICENSE"
 cmp node_modules/@napi-rs/canvas/index.js "$modules/canvas/index.js"
 cmp node_modules/@napi-rs/canvas-darwin-arm64/skia.darwin-arm64.node "$native"

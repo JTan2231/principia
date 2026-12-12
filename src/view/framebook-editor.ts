@@ -1,4 +1,4 @@
-import type { EditorCommand, EditorHost } from "#framebook/shared/editorHost";
+import type { EditorCommand, EditorHost } from "#framebook/shared/editor-host";
 import type { EditorPort, HostPort } from "#src/shared/framebook";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { Frame } from "#framebook/core/model";

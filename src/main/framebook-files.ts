@@ -1,4 +1,4 @@
-import type { OpenDocument, SaveResult } from "#framebook/shared/editorHost";
+import type { OpenDocument, SaveResult } from "#framebook/shared/editor-host";
 import { destination, source } from "./framebook-dialogs";
 import { directory, exists } from "#framebook/io/files";
 import { exportFrame, exportPrompt, importFrame, openWorkspaceWithRevision, saveWorkspaceWithRevision } from "#framebook/io/index";

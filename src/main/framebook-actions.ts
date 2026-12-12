@@ -1,11 +1,11 @@
 import Electrobun, { Utils } from "electrobun/main";
 import { maxIdentifierLength, text } from "./rpc-validation";
 import type { DeepReadonly } from "#src/shared/readonly";
-import type { EditorCommand } from "#framebook/shared/editorHost";
+import type { EditorCommand } from "#framebook/shared/editor-host";
 import { FramebookFiles } from "./framebook-files";
 import type { FramebookRequests } from "#src/shared/framebook";
 import type { RequestHandlers } from "./rpc-host";
-import { editorCommands } from "#framebook/shared/editorHost";
+import { editorCommands } from "#framebook/shared/editor-host";
 import { installMenu } from "./framebook-menu";
 
 interface Editor {

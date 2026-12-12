@@ -1,4 +1,4 @@
-import type { EditorCommand, OpenDocument, SaveResult } from "#framebook/shared/editorHost";
+import type { EditorCommand, OpenDocument, SaveResult } from "#framebook/shared/editor-host";
 import type { DeepReadonly } from "./readonly";
 import type { Frame } from "#framebook/core/model";
 import type { RPCSchema } from "electrobun/view";

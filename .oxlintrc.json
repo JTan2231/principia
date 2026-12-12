@@ -95,7 +95,7 @@
     {
       // The application shares named ESM exports across its typed process boundary.
       // The companion rules prohibit default and CommonJS exports.
-      "files": ["src/**/*.ts", "src/**/*.tsx"],
+      "files": ["apps/**/*.ts", "apps/**/*.tsx", "src/**/*.ts", "src/**/*.tsx"],
       "rules": {
         "import/no-named-export": "off",
         "import/prefer-default-export": "off",
@@ -107,7 +107,7 @@
     },
     {
       // Promise-returning application and packaging functions must use async.
-      "files": ["src/main/**", "src/codex/*.ts", "src/view/**", "scripts/*.ts"],
+      "files": ["apps/framebook/frontend/**", "apps/framebook/io/**", "src/main/**", "src/codex/*.ts", "src/view/**", "scripts/*.ts"],
       "rules": {
         "oxc/no-async-await": "off",
         // The TypeScript require-await rule recognizes returned promises in forwarding methods.
@@ -141,6 +141,7 @@
     {
       // Count runtime dependencies at protocol and desktop integration boundaries.
       "files": [
+        "apps/framebook/frontend/App.tsx",
         "src/codex/chat-history.ts", "src/codex/generated/v2/ThreadItem.ts", "src/codex/rpc-methods.ts",
         "src/codex/service-components.ts", "src/codex/service-session.ts", "src/codex/turn-events.ts", "src/codex/turn-submission.ts",
         "src/shared/rpc.ts", "src/main/index.ts", "src/main/managed-ci.ts", "src/main/managed-jobs.ts", "src/main/managed-worktree.ts"
@@ -149,7 +150,7 @@
     },
     {
       // The host and packaging scripts use Bun's Node-compatible system APIs.
-      "files": ["src/main/**", "src/codex/*.ts", "scripts/*.ts"],
+      "files": ["apps/framebook/io/**", "src/main/**", "src/codex/*.ts", "scripts/*.ts"],
       "rules": {
         "import/no-nodejs-modules": ["error", { "allow": ["node:child_process", "node:crypto", "node:fs", "node:fs/promises", "node:os", "node:path"] }]
       }
@@ -169,7 +170,7 @@
       }
     },
     {
-      "files": ["src/view/**"],
+      "files": ["apps/framebook/frontend/**", "src/view/**"],
       "env": { "browser": true, "node": false },
       "globals": { "Bun": "off" },
       "rules": {
@@ -181,6 +182,35 @@
         "react/jsx-filename-extension": ["error", { "extensions": [".tsx"] }],
         "react/function-component-definition": ["error", { "namedComponents": "arrow-function" }]
       }
+    },
+    {
+      // Framebook edits model objects in place on a copy of the selected frame.
+      "files": ["apps/framebook/**"],
+      "rules": {
+        "typescript/prefer-readonly-parameter-types": ["error", { "allow": [
+          { "from": "file", "path": "apps/framebook/core/model.ts", "name": [
+            "Frame", "CaptureNode", "CaptureLayer", "LayerState", "Manifest", "Drawing", "Edits", "Point", "Size", "Rect"
+          ] },
+          { "from": "file", "path": "apps/framebook/frontend/workspace.ts", "name": ["Editor", "Snapshot"] },
+          { "from": "file", "path": "apps/framebook/shared/editor-host.ts", "name": "OpenDocument" },
+          { "from": "file", "path": "apps/framebook/core/clipboard.ts", "name": "ItemClipboard" },
+          { "from": "lib", "name": ["ReadonlyMap", "ReadonlySet"] },
+          { "from": "package", "package": "react", "name": ["ReactNode", "RefObject", "FocusEvent", "SyntheticEvent", "MouseEvent", "ChangeEvent", "KeyboardEvent", "SubmitEvent", "PointerEvent", "DragEvent"] }
+        ] }],
+        // Coordinates use the same names as the workspace format.
+        "eslint/id-length": ["error", { "exceptions": ["x", "y"] }]
+      }
+    },
+    {
+      // Version one packages and one-based positions use literal indices.
+      "files": ["apps/framebook/core/**"],
+      "rules": {
+        "eslint/no-magic-numbers": ["error", { "ignore": [-1, 0, 1], "ignoreArrayIndexes": true, "ignoreTypeIndexes": true }]
+      }
+    },
+    {
+      "files": ["apps/framebook/frontend/App.tsx", "apps/framebook/frontend/Artboard.tsx", "apps/framebook/frontend/Panels.tsx"],
+      "rules": { "unicorn/filename-case": ["error", { "cases": { "pascalCase": true } }] }
     }
   ]
 }

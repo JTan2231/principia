@@ -11,6 +11,7 @@ export = {
     copy: {
       ".local/codex": "codex",
       ".local/telete": "telete",
+      "apps/framebook/frontend/styles.css": "views/framebook/styles.css",
       legal: "legal",
       "node_modules/@napi-rs/canvas": "node_modules/@napi-rs/canvas",
       "node_modules/@napi-rs/canvas-darwin-arm64": "node_modules/@napi-rs/canvas-darwin-arm64",
@@ -18,7 +19,6 @@ export = {
       "src/view/index.html": "views/main/index.html",
       "src/view/styles.css": "views/main/styles.css",
       "tools/search": "search",
-      "vendor/framebook/frontend/styles.css": "views/framebook/styles.css",
     },
     mac: {
       bundleMode: "expanded",

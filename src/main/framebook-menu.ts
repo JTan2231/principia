@@ -1,6 +1,6 @@
 import { ApplicationMenu } from "electrobun/main";
 import type { ApplicationMenuItemConfig } from "electrobun/main";
-import type { EditorCommand } from "#framebook/shared/editorHost";
+import type { EditorCommand } from "#framebook/shared/editor-host";
 
 const installMenu = (id = "", enabled: readonly EditorCommand[] = []): void => {
   const item = (action: EditorCommand, label: string, accelerator?: string): ApplicationMenuItemConfig => ({

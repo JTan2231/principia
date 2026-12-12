@@ -10,7 +10,7 @@
     "desktop:prepare": "electrobun prepare",
     "dev": "bun scripts/verify-pin.ts && ./scripts/verify-telete.sh && electrobun dev",
     "build": "bun scripts/verify-pin.ts && ./scripts/verify-telete.sh && electrobun build && bun scripts/verify-pin.ts build/dev-macos-arm64/Principia-dev.app/Contents/Resources/app/codex && ./scripts/verify-telete.sh build/dev-macos-arm64/Principia-dev.app/Contents/Resources/app/telete && ./scripts/sign-framebook.sh build/dev-macos-arm64/Principia-dev.app && codesign --force --sign - build/dev-macos-arm64/Principia-dev.app && codesign --verify --deep --strict build/dev-macos-arm64/Principia-dev.app",
-    "lint": "oxlint src scripts *.config.ts",
+    "lint": "oxlint apps src scripts *.config.ts",
     "typecheck": "tsc --noEmit",
     "check:search": "tsc --project tools/search/tsconfig.json && bun build --target=bun tools/search/index.ts > /dev/null && bun build --target=bun tools/search/mcp.ts > /dev/null"
   },

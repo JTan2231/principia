@@ -53,34 +53,20 @@ toolchain and Cargo lock file. It signs the executable and records its
 SHA-256 digest in the package manifest. The package includes the Telete
 manual and [license records](../../legal/README.md#distribution).
 
-## Update Framebook
+## Build Framebook
 
-The repository includes the Framebook source at the
-[pinned commit](../../vendor/framebook/COMMIT). The build and installed
-app use this copy. You only need a Framebook checkout to update the pin.
+Edit the [Framebook source](../../apps/framebook/README.md) in
+`apps/framebook/`. Commit the changes with the related desktop changes
+in Principia. The editor uses the root `package.json` and `bun.lock`.
 
-1. Select the new commit in the Framebook checkout.
-2. Run these commands from the Principia repository root. Use the full
-   commit ID in place of `COMMIT_ID`.
+Run [Check and build](#check-and-build) from the Principia repository root.
+Principia CI runs the same lint, type check, and build commands for the
+desktop app and Framebook.
 
-   ```sh
-   source_dir="$HOME/ts/framebook"
-   revision=$(git -C "$source_dir" rev-parse --verify 'COMMIT_ID^{commit}')
-   git -C "$source_dir" archive "$revision" src/core src/frontend src/io src/shared |
-     tar -xf - -C vendor/framebook --strip-components 1
-   printf '%s\n' "$revision" > vendor/framebook/COMMIT
-   git -C "$source_dir" ls-tree -r --name-only "$revision" src/core src/frontend src/io src/shared
-   ```
-
-3. Compare the list with the four directories in `vendor/framebook`.
-   Remove obsolete files. Keep the upstream source unchanged.
-4. Update the Principia host for changes to `shared/editorHost.ts` and
-   the file operations. Check the editor title indicator and menu commands.
-5. Match the canvas dependency in `package.json` to the pinned source.
-   Update `bun.lock`, the [license records](../../legal/README.md), and
-   the native module paths if necessary.
-6. Run [Check and build](#check-and-build). Commit the snapshot and pin
-   with the integration changes.
+Electrobun builds the editor from
+[`src/view/framebook-editor.ts`](../../src/view/framebook-editor.ts).
+It copies [the stylesheet](../../apps/framebook/frontend/styles.css) to
+`views/framebook/styles.css` in the app.
 
 ## Check and build
 
