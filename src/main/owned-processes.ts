@@ -94,8 +94,7 @@ const launchParent = (entry: TracedProcess, state: ProcessLabels, parents: Looku
   }
   const label = state.labels.get(entry.parent);
   if (isDefined(label)) {
-    const [pid] = entry.parent.split("@");
-    return { id: entry.parent, label: `${label} · PID ${pid}` };
+    return { id: entry.parent, label };
   }
   if (prior && !isDefined(state.labels.get(prior.id))) {
     return prior;
@@ -116,7 +115,7 @@ const parentContext = (parent: AgentParent | undefined, entry: TracedProcess, st
   if (isDefined(server) && server.id === state.server?.id) {
     context.serverPid = server.pid;
   } else if (!parent && isDefined(server) && server.id !== entry.process.id) {
-    context.parentLabel = `Codex App Server · PID ${server.pid}`;
+    context.parentLabel = "Codex App Server";
   }
   return context;
 };

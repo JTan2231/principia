@@ -7,7 +7,7 @@ import { hasText } from "#src/shared/text";
 import { isDefined } from "#src/shared/optional";
 import { jobRow } from "./telete-rows";
 
-interface JobNode {
+interface JobNode extends Pick<ActiveTurn, "activity" | "message"> {
   readonly id: string;
   readonly title: string;
   readonly type: string;
@@ -26,19 +26,19 @@ const processKey = (id: string): string => `process/${id}`;
 const serverKey = (pid: number): string => `server/${pid}`;
 
 const turnNode = (turn: ActiveTurn, codex: CodexJobs, stale: boolean): JobNode => {
-  const details = [`Turn ID · ${turn.turnId}`];
+  const details = [];
   let parent = serverKey(codex.pid ?? 0);
   if (hasText(turn.parentTurnId)) {
     const ancestor = codex.turns.find(active => active.turnId === turn.parentTurnId && active.threadId === turn.parentThreadId);
     if (ancestor) {
       parent = turnKey(ancestor.threadId, ancestor.turnId);
-    } else {
-      details.push(`Parent · ${turn.parentLabel ?? "Turn"} · ${turn.parentTurnId}`);
+    } else if (hasText(turn.parentLabel)) {
+      details.push(`Parent · ${turn.parentLabel}`);
     }
   }
   return {
-    chatId: turn.chatId, children: [], details, id: turnKey(turn.threadId, turn.turnId),
-    parent, stale, title: displayName(), type: turn.label,
+    activity: turn.activity, chatId: turn.chatId, children: [], details, id: turnKey(turn.threadId, turn.turnId),
+    message: turn.message, parent, stale, title: displayName(), type: turn.label,
   };
 };
 
@@ -50,7 +50,7 @@ const serverNodes = (codex: CodexJobs, stale: boolean): JobNode[] => {
   let unit = "turns";
   if (turns.length === singleTurn) { unit = "turn"; }
   return [
-    { children: [], details: [`PID ${codex.pid}`], id, stale, status: `${turns.length} active ${unit}`, title: "Codex App Server", type: "Server" },
+    { children: [], details: [], id, stale, status: `${turns.length} active ${unit}`, title: "Codex App Server", type: "Server" },
     ...turns.map(turn => turnNode(turn, codex, stale)),
   ];
 };
@@ -62,7 +62,7 @@ const queueNodes = (queue: DeepReadonly<ActivityQueue>, stale: boolean): JobNode
   return [...data.running, ...data.waiting].map(job => {
     const row = jobRow(job, data.attention);
     return {
-      chatId: row.threadId, children: [], details: [repository, `Job ID · ${job.id}`, ...row.notes], id: jobKey(stateRoot, job.id),
+      chatId: row.threadId, children: [], details: [repository, ...row.notes], id: jobKey(stateRoot, job.id),
       stale: stale || hasText(queue.error), status: row.status, title: repositoryName, tone: row.tone, type: "Telete job",
     };
   });
@@ -74,11 +74,11 @@ const parentDetails = (agent: AgentProcess): string[] => {
 };
 
 const processNode = (agent: AgentProcess, ids: ReadonlySet<string>, stale: boolean): JobNode => {
-  const details = [`PID ${agent.pid}`, ...parentDetails(agent)];
+  const details = parentDetails(agent);
   let parent = "";
   if (hasText(agent.jobId) && hasText(agent.stateRoot)) {
     parent = jobKey(agent.stateRoot, agent.jobId);
-    if (!ids.has(parent)) { details.push(`Telete job ${agent.jobId} · ${agent.stateRoot}`); }
+    if (!ids.has(parent)) { details.push(`Telete job · ${agent.stateRoot}`); }
   } else if (isDefined(agent.serverPid)) {
     parent = serverKey(agent.serverPid);
   }

@@ -331,7 +331,7 @@ p, h1, h2 { margin: 0; }
 }
 .telete-job-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 150px) auto;
+  grid-template-columns: minmax(0, 1fr) fit-content(150px) auto;
   align-items: start;
   gap: 8px 14px;
   width: 100%;
@@ -356,6 +356,14 @@ p, h1, h2 { margin: 0; }
   font-weight: 600;
 }
 .telete-job-identity > span { color: var(--muted); font-size: 12px; }
+.telete-job-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 1.4;
+}
+.telete-job-preview strong { font-weight: 600; }
 .telete-job-stale { color: var(--danger); font-size: 12px; }
 .telete-job-link {
   display: flex;

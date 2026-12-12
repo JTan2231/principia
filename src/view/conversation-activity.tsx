@@ -1,17 +1,9 @@
+import { activityStatus, labels } from "./labels";
 import type { ActivityMessage } from "./snapshots";
 import type { AppBridge } from "#src/shared/rpc";
 import { CopyButton } from "./copy-button";
 import { MessageImages } from "./message-images";
 import type React from "react";
-import { labels } from "./labels";
-
-const activityStatus = {
-  completed: "Completed",
-  declined: "Declined",
-  failed: "Failed",
-  interrupted: "Stopped",
-  running: "In progress",
-};
 
 const ActivityRow = ({ message, copyMessageText }: {
   readonly message: ActivityMessage;

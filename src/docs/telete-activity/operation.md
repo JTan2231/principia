@@ -1,19 +1,35 @@
 # Use Active jobs
 
 1. Select **Active jobs** in the sidebar.
-2. Check **Codex App Server** for the process ID and the active turn count.
+2. Check **Codex App Server** for the active turn count.
    An idle server shows zero turns.
 3. Find linked work by its chat title. Read the tag beside the title to identify
    the type of work, such as **Approved implementation** or **Telete job**.
-4. Check the item details for identifiers. A Telete job also shows its
-   repository and its stage or wait reason. If the chat title is unavailable,
-   the repository name appears as the job title.
-5. Select **Open chat** on a linked entry to open its originating chat. For a
+4. Read **Activity** for the latest command or subagent interaction and its
+   status. Read **Message** for the latest message the model sent, including
+   progress updates.
+5. Check each Telete job for its repository and its stage or wait reason.
+   If the chat title is unavailable, the repository name appears as the job title.
+6. Select **Open chat** on a linked entry to open its originating chat. For a
    managed submission, use [CI status](../managed-ci/operation.md#apply-a-job-action)
    to act on the job.
 
 To read the same work from a chat or the command line, use the
 [Active jobs tool](../../../tools/active-jobs/docs/active-jobs.md).
+
+## Model updates
+
+Each active Codex turn has its own previews. This includes each delegated
+agent. The server, Telete jobs, and separate agent processes show only their
+operating details.
+
+Each preview appears after its first update. A new command leaves the last
+message in place. A message appears when the model finishes sending it.
+For turns that return structured data to Principia, **Message** shows only
+progress updates.
+
+The monitor shortens long previews with an ellipsis. Previews stay current
+while the tab is closed and disappear when the turn ends.
 
 ## Ownership
 

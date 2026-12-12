@@ -85,7 +85,8 @@ class CodexTransport {
       throw new CodexConnectionError("Codex is offline.");
     }
     await connection.ready;
-    return connection.turns.start(params.threadId, origin, async () => this.sendRequest(connection, "turn/start", params));
+    const structured = isDefined(params.outputSchema) && params.outputSchema !== null;
+    return connection.turns.start(params.threadId, { origin, structured }, async () => this.sendRequest(connection, "turn/start", params));
   }
 
   private startChild(): Connection {
