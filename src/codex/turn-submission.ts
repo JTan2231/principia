@@ -56,7 +56,7 @@ class TurnSubmission {
     return this.submitTurn(await this.requests.approval(input));
   }
 
-  private async context({ input, ashtray, ciScope, discussion, discussionContinuation, imageInputs }: DeepReadonly<Request>): Promise<Context> {
+  private async context({ input, ashtray, ciScope, discussion, discussionContinuation, attachments }: DeepReadonly<Request>): Promise<Context> {
     const { projectId, clientId = crypto.randomUUID() } = input;
     const [folder, instructions] = await Promise.all([
       this.requireFolder(projectId), this.options.history.projectThreads.instructions(projectId),
@@ -69,6 +69,7 @@ class TurnSubmission {
     }
     const permissions = input.permissions ?? "read-only";
     return {
+      attachments,
       attempt: draftAttempt(ashtray, { clientId, permissions, projectId: folder?.id }),
       ciScope,
       clientId,
@@ -77,7 +78,6 @@ class TurnSubmission {
       discussionContinuation,
       draftingInstructions,
       folder,
-      imageInputs,
       input,
       instructions,
       mode,
@@ -123,11 +123,11 @@ class TurnSubmission {
         seed: context.discussion,
       });
       this.publishFreshChat(thread.threadId, context);
-      return { ...thread, discussion, imageInputs: context.imageInputs };
+      return { ...thread, attachments: context.attachments, discussion };
     }
     this.publishFreshChat(thread.threadId, context);
     const outputSchema = await this.prepareDispatch(thread.threadId, context);
-    return { ...thread, imageInputs: context.imageInputs, outputSchema };
+    return { ...thread, attachments: context.attachments, outputSchema };
   }
 
   private async startDraft(

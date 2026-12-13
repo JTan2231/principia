@@ -1,7 +1,7 @@
+import type { AttachmentInput, DraftTurn } from "./ashtray-input";
 import type { DiscussedRecord, DiscussionFork } from "./draft-discussion";
-import type { DraftTurn, ImageInput } from "./ashtray-input";
 import { access, constants } from "node:fs/promises";
-import { originalDraftImages, originalRequest } from "./ashtray-input";
+import { draftInputs, hasTurnFiles, originalRequest } from "./ashtray-input";
 import { CodexConnectionError } from "./connection-error";
 import type { Options } from "./turn-options";
 import type { Thread } from "./generated/v2/Thread";
@@ -17,12 +17,12 @@ interface DiscussionSource {
   readonly thread: DiscussionThread;
   readonly fork?: DiscussionFork;
   readonly original?: string;
-  readonly originalImages: readonly ImageInput[];
+  readonly originalAttachments: readonly AttachmentInput[];
   readonly inheritedImages?: boolean;
 }
 
 interface SourceOptions {
-  readonly settings: Pick<Options["settings"], "ashtray" | "draftDiscussions">;
+  readonly settings: Pick<Options["settings"], "ashtray" | "draftDiscussions" | "images">;
   readonly history: Readonly<Pick<Options["history"], "completedDraftTurn" | "findTurn">>;
   readonly transport: Readonly<Pick<Options["transport"], "request">>;
 }
@@ -36,7 +36,8 @@ const hasTurnImages = (turn: DraftTurn): boolean => turn.items.some((item) =>
   item.type === "userMessage" && item.content.some((part) => part.type === "image" || part.type === "localImage"),
 );
 
-const availableImage = async (image: Readonly<ImageInput>): Promise<boolean> => {
+const availableAttachment = async (image: Readonly<AttachmentInput>): Promise<boolean> => {
+  if (image.type === "video") { return true; }
   if (image.type === "image") {
     return ("url" in image && hasText(image.url)) || ("fileId" in image && hasText(image.fileId));
   }
@@ -50,22 +51,23 @@ const availableImage = async (image: Readonly<ImageInput>): Promise<boolean> => 
 
 const forkedSource = async ({
   clientId,
+  attachments,
   originalTurn,
   producingTurn,
   thread,
   turnId,
-}: Readonly<{ clientId: string; originalTurn?: DraftTurn; producingTurn: DraftTurn; thread: DiscussionThread; turnId: string }>): Promise<DiscussionSource> => {
-  const images = originalDraftImages(originalTurn, clientId, thread.cwd);
-  const restore = compacted(producingTurn) || (compacted(originalTurn) && !hasTurnImages(producingTurn));
-  let originalImages: readonly ImageInput[] = [];
-  if (restore) {
-    const available = await Promise.all(images.map(async (image: Readonly<ImageInput>) => availableImage(image)));
-    originalImages = images.filter((_image: Readonly<ImageInput>, index) => available[index]);
-  }
+}: Readonly<{
+  clientId: string; attachments: readonly Readonly<AttachmentInput>[]; originalTurn?: DraftTurn;
+  producingTurn: DraftTurn; thread: DiscussionThread; turnId: string;
+}>): Promise<DiscussionSource> => {
+  const restoreFiles = compacted(producingTurn) || (compacted(originalTurn) && !hasTurnFiles(producingTurn, attachments));
+  const restoreImages = compacted(producingTurn) || (compacted(originalTurn) && !hasTurnImages(producingTurn));
+  const restored = attachments.filter(part => (part.type === "video" && restoreFiles) || (part.type !== "video" && restoreImages));
+  const available = await Promise.all(restored.map(async part => availableAttachment(part)));
   return {
-    fork: { cwd: thread.cwd, threadId: thread.id, turnId },
-    inheritedImages: images.length > 0 && !restore,
-    originalImages,
+    fork: { clientId, cwd: thread.cwd, threadId: thread.id, turnId },
+    inheritedImages: attachments.some(part => part.type !== "video") && !restoreImages,
+    originalAttachments: restored.filter((_part, index) => available[index]),
     thread,
   };
 };
@@ -138,20 +140,21 @@ const discussionSource = async (options: SourceOptions, threadId: string): Promi
   readonly source: DiscussionSource;
   readonly record: DiscussedRecord;
 }> => {
-  const saved = await readSavedDiscussionRecord(options.settings, threadId);
-  const { clientId, draftSource, record } = saved;
+  const { clientId, draftSource, record } = await readSavedDiscussionRecord(options.settings, threadId);
   const { thread, originalTurn, producingTurn, revisionMissing } = await readDiscussionHistory(
     options, { clientId, draftSource, threadId, type: record.type },
   );
+  const source = { clientId, cwd: thread.cwd, threadId, turn: originalTurn };
   if (record.type !== "ashtray-observation" && (revisionMissing === true || (!draftSource && !draftNameUsesThread(record.draft.name, threadId)))) {
-    const { original, imageInputs: originalImages } = originalRequest(originalTurn, clientId, thread.cwd);
-    return { record, source: { original, originalImages, thread } };
+    const { original, attachments: originalAttachments } = await originalRequest(source, options.settings.images.videos);
+    return { record, source: { original, originalAttachments, thread } };
   }
   if (producingTurn?.status !== "completed" || thread.id !== (draftSource?.threadId ?? threadId) || thread.ephemeral ||
     (draftSource && producingTurn.id !== draftSource.turnId)) {
     throw new Error(missingSource(record.type));
   }
-  return { record, source: await forkedSource({ clientId, originalTurn, producingTurn, thread, turnId: producingTurn.id }) };
+  const { attachments } = await draftInputs(source, options.settings.images.videos);
+  return { record, source: await forkedSource({ attachments, clientId, originalTurn, producingTurn, thread, turnId: producingTurn.id }) };
 };
 
 export { type DiscussionSource, discussionSource };

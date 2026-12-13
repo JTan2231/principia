@@ -214,7 +214,7 @@ const completeAshtrayDraft = async (
   }
 };
 
-export { type ImageInput, type OriginalRequest, checkImageLimits, checkedConnectionComments, originalRequest } from "./ashtray-input";
+export { type AttachmentInput, type OriginalRequest, checkAttachmentLimits, checkedConnectionComments, originalRequest, verifyVideos } from "./ashtray-input";
 export { type DiscussionContinuation, type DiscussionRecord, type DiscussionSeed, ashtrayRecordLabel, discussionInstructions, discussionPreview, discussionSeed, forkDiscussion } from "./draft-discussion";
 export { type DiscussionSource, discussionSource } from "./discussion-source";
 export { readDraftTabStatus } from "./draft-tab-status";

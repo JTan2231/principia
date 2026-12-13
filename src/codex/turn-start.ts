@@ -1,15 +1,16 @@
 import type { ChatStartingSettings, ModelSpeed, PermissionMode } from "#src/shared/rpc";
+import type { AttachmentInput } from "./ashtray-input";
 import type { CollaborationMode } from "./generated/CollaborationMode";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { DiscussionRecord } from "./draft-discussion";
-import type { ImageInput } from "./ashtray-input";
 import type { Methods } from "./rpc-methods";
 import type { SandboxPolicy } from "./generated/v2/SandboxPolicy";
-import type { UserInput } from "./generated/v2/UserInput";
 import { hasText } from "#src/shared/text";
 import { tierFromSpeed } from "#src/shared/model-speed";
+import { videoContext } from "#src/profile/video-context";
 
 type StartParams = Methods["turn/start"][0];
+type UserInput = StartParams["input"][number];
 type OutputSchema = StartParams["outputSchema"];
 
 interface Dispatch {
@@ -17,7 +18,7 @@ interface Dispatch {
   readonly speed?: ModelSpeed;
   readonly startingSettings?: ChatStartingSettings;
   readonly collaborationMode?: DeepReadonly<CollaborationMode>;
-  readonly imageInputs?: readonly ImageInput[];
+  readonly attachments?: readonly AttachmentInput[];
   readonly worktree?: string;
   readonly outputSchema?: OutputSchema;
   readonly discussion?: DiscussionRecord;
@@ -39,7 +40,7 @@ const sandboxPolicyFor = (permissions: PermissionMode, cwd: string): SandboxPoli
   return { networkAccess: false, type: "readOnly" };
 };
 
-const turnInput = (text: string, images: DeepReadonly<Dispatch["imageInputs"]>, context?: string): UserInput[] => {
+const turnInput = (text: string, attachments: DeepReadonly<Dispatch["attachments"]> = [], context?: string): UserInput[] => {
   const parts: UserInput[] = [];
   if (text.trim()) {
     parts.push({ text, text_elements: [], type: "text" });
@@ -47,7 +48,11 @@ const turnInput = (text: string, images: DeepReadonly<Dispatch["imageInputs"]>, 
   if (hasText(context)) {
     parts.push({ text: context, text_elements: [], type: "text" });
   }
-  return [...parts, ...(images ?? [])];
+  const files = videoContext(attachments.filter(part => part.type === "video"));
+  if (files) {
+    parts.push({ text: files, text_elements: [], type: "text" });
+  }
+  return [...parts, ...attachments.filter(part => part.type !== "video")];
 };
 
 const startParams = (
@@ -65,7 +70,7 @@ const startParams = (
     discussion?: { text: string };
   }>,
   // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Forward the pinned recursive JSON schema to the transport.
-  { threadId, collaborationMode, worktree, outputSchema, imageInputs, speed }: Dispatch,
+  { threadId, collaborationMode, worktree, outputSchema, attachments, speed }: Dispatch,
 ): StartParams => ({
   approvalPolicy: "never",
   ...(permissions === "ask" && { approvalPolicy: "on-request", approvalsReviewer: "user" }),
@@ -73,7 +78,7 @@ const startParams = (
   collaborationMode,
   cwd: worktree,
   ...(!collaborationMode && { effort: input.effort }),
-  input: turnInput(input.text, imageInputs, discussion?.text),
+  input: turnInput(input.text, attachments, discussion?.text),
   ...(!collaborationMode && hasText(input.threadId) && { model: input.model }),
   outputSchema,
   sandboxPolicy: sandboxPolicyFor(permissions, worktree ?? cwd),
@@ -84,4 +89,4 @@ const startParams = (
 
 type StartedTurn = Methods["turn/start"][1];
 
-export { type Dispatch, type StartedTurn, startParams };
+export { type Dispatch, type StartedTurn, startParams, turnInput };

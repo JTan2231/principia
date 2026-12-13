@@ -1,5 +1,5 @@
 import { containsFile, sameIdentity } from "#src/filesystem/paths";
-import { imageTypes, maxImagePixels } from "#src/shared/image-limits";
+import { imageTypes, maxImageDataLength, maxImagePixels } from "#src/shared/image-limits";
 import { realpath, stat } from "node:fs/promises";
 import type { DeepReadonly } from "#src/shared/readonly";
 import nodePath from "node:path";
@@ -69,4 +69,7 @@ const readScopedImage = async (root: string, path: string): Promise<string> => {
   return dataUrl(bytes);
 };
 
-export { dataUrl, imageBytes, imageMime, maxBase64Length, readScopedImage, unpackImage };
+const readPickedImage = async (path: string): Promise<Buffer> =>
+  readRegular(path, { maxBytes: maxImageDataLength, message: "Choose a smaller image." });
+
+export { dataUrl, imageBytes, imageMime, maxBase64Length, readPickedImage, readScopedImage, unpackImage };

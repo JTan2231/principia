@@ -31,7 +31,7 @@ const ConfirmationBody = ({ dialog, busy, dialogError }: { readonly dialog: Chat
       <li key={`${image.id}-${String(index)}`}>
         {attachmentLabel(image)}
       </li>)}</ul>}
-    {confirmation.images?.some(image => image.video) === true && <p>{labels.videoNotice}</p>}
+    {confirmation.images?.some(image => Boolean(image.video) && image.video?.file !== true) === true && <p>{labels.legacyVideoNotice}</p>}
     {confirmation.regenerate !== true && <>
       <label htmlFor="dialog-value">{labels.message}</label>
       <textarea id="dialog-value" value={dialogValue} rows={5} maxLength={65_536}

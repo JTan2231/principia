@@ -1,3 +1,4 @@
+import { authoredText, type VideoReference } from "../../src/profile/video-context";
 import type { SearchKind, SearchRecord } from "./search";
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -13,6 +14,7 @@ interface SearchThread {
   readonly forkedDiscussion?: boolean;
   readonly hideUserMessages?: boolean;
   readonly hideStructuredFinals?: boolean;
+  readonly videos?: (clientId: string) => readonly VideoReference[];
   readonly implementationClientIds?: ReadonlySet<string>;
 }
 
@@ -106,13 +108,15 @@ const itemRecord = (item: Fields, thread: SearchThread, location: ItemLocation, 
         return;
       }
       const clientId = item.clientId ?? item.client_id;
+      const files = typeof clientId === "string" ? thread.videos?.(clientId) ?? [] : [];
+      const filenames = files.map(file => file.name);
       if ((typeof clientId === "string" && clientId === thread.firstClientId) ||
         (typeof clientId !== "string" && location.turnId !== undefined && location.turnId === thread.firstTurnId)) {
-        fields = strings(thread.question);
+        fields = strings(thread.question, ...filenames);
       } else if (typeof clientId === "string" && thread.implementationClientIds?.has(clientId)) {
         fields = ["Approved Ashtray draft."];
       } else {
-        fields = strings(textParts(item.content).join("\n"));
+        fields = strings(authoredText(textParts(item.content).join("\n"), files), ...filenames);
       }
       break;
     }

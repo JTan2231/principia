@@ -65,6 +65,8 @@ const bridge: AppBridge = {
   managedCiAction: request.managedCiAction,
   openChatLink: request.openChatLink,
   openTeleteActivity: request.openTeleteActivity,
+  // oxlint-disable-next-line eslint/no-undefined -- The native file chooser can remain open indefinitely.
+  pickAttachments: async () => request.pickAttachments(undefined, { maxRequestTime: Infinity }),
   previewChatDeletion: async (params) => request.previewChatDeletion(params, { maxRequestTime: Infinity }),
   readChat: request.readChat,
   readChatSummary: request.readChatSummary,

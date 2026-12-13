@@ -3,9 +3,8 @@ import { dataUrlFor, validateFiles, videoMime } from "./attachment-file";
 import type { AttachmentFile } from "./attachment-file";
 import type { MessageDraft } from "./message-draft";
 import { videoChunkBytes } from "#src/shared/image-limits";
-import { videoFrames } from "./video-frames";
 
-type StageBridge = Pick<AppBridge, "stageImage" | "beginVideo" | "appendVideo" | "finishVideo" | "releaseVideo">;
+type StageBridge = Pick<AppBridge, "pickAttachments" | "stageImage" | "beginVideo" | "appendVideo" | "finishVideo" | "releaseVideo">;
 interface StageOptions {
   readonly bridge: StageBridge;
   readonly progress: (message: string) => void;
@@ -28,11 +27,10 @@ const copyVideo = async ({ bridge, progress }: StageOptions, id: string, file: A
 const stageVideo = async (options: StageOptions, file: AttachmentFile, mime: string): Promise<ChatImage> => {
   const { bridge } = options;
   const { name, size } = file;
-  const frames = await videoFrames(URL.createObjectURL(file.slice(0, size, mime)), name);
   const id = await bridge.beginVideo({ mime, name, size });
   try {
     await copyVideo(options, id, file);
-    return await bridge.finishVideo({ ...frames, id });
+    return await bridge.finishVideo({ id });
   } catch (error) {
     await Promise.allSettled([bridge.releaseVideo({ id })]);
     throw error;
@@ -52,16 +50,29 @@ const releaseVideos = async (bridge: StageBridge, images: readonly ChatImage[]):
   }));
 };
 
-const stageImages = async (
-  options: StageOptions, draft: MessageDraft, files: readonly AttachmentFile[],
-): Promise<readonly ChatImage[]> => {
+const stageBatch = async (
+  options: StageOptions, { draft, files }: { readonly draft: MessageDraft; readonly files: readonly AttachmentFile[] },
+  // oxlint-disable-next-line typescript/prefer-readonly-parameter-types -- Release all completed files if a later file fails.
+  images: ChatImage[],
+): Promise<void> => {
   validateFiles(draft.images ?? [], files);
+  for (const file of files) {
+    options.progress(`Preparing file ${String(images.length + firstFile)} of ${String(files.length)}…`);
+    // oxlint-disable-next-line eslint/no-await-in-loop -- Stage one file at a time to preserve selection order and bound memory use.
+    images.push(await stageFile(options, file));
+  }
+};
+
+const stageImages = async (
+  options: StageOptions, draft: MessageDraft, files?: readonly AttachmentFile[],
+): Promise<readonly ChatImage[]> => {
   const images: ChatImage[] = [];
   try {
-    for (const file of files) {
-      options.progress(`Preparing file ${String(images.length + firstFile)} of ${String(files.length)}…`);
-      // oxlint-disable-next-line eslint/no-await-in-loop -- Stage one file at a time to preserve selection order and bound memory use.
-      images.push(await stageFile(options, file));
+    if (files) {
+      await stageBatch(options, { draft, files }, images);
+    } else {
+      options.progress("Preparing attachments…");
+      images.push(...await options.bridge.pickAttachments());
     }
     validateFiles([...draft.images ?? [], ...images], []);
     return images;

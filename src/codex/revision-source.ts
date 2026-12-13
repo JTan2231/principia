@@ -6,14 +6,15 @@ import { ashtrayDeveloperInstructions, ashtrayOutputSchema, checkedConnectionCom
 import { instructionMode, projectTurnInstructions } from "./project-instructions";
 import { nullable, optional } from "./protocol-fields";
 import { speedFromTier, tierFromSpeed } from "#src/shared/model-speed";
+import type { AttachmentInput } from "./ashtray";
 import type { CodexTransport } from "./transport";
 import type { DeepReadonly } from "#src/shared/readonly";
-import type { ImageInput } from "./ashtray";
 import type { Methods } from "./rpc-methods";
 import type { Thread } from "./generated/v2/Thread";
 import type { Turn } from "./generated/v2/Turn";
 import { hasText } from "#src/shared/text";
 import { projectThreadOverrides } from "./project-thread";
+import { turnInput } from "./turn-start";
 
 const revisionThreadSource = "principia-ashtray-revision";
 interface ForkContext {
@@ -23,13 +24,13 @@ interface ForkContext {
   readonly lastTurnId: string;
   readonly speed?: ModelSpeed;
   readonly instructions: Readonly<ProjectInstructions> | null;
-  readonly imageInputs: DeepReadonly<readonly ImageInput[]>;
+  readonly attachments: DeepReadonly<readonly AttachmentInput[]>;
 }
 const JSON_INDENT = 2;
 type RevisionRequest = DeepReadonly<AppRequests["reviseAshtrayDraft"]["params"]>;
 interface RevisionOptions {
   readonly transport: CodexTransport;
-  readonly images: Pick<CodexServiceOptions["images"], "projector">;
+  readonly images: Pick<CodexServiceOptions["images"], "projector" | "videos">;
   readonly discardChat: (threadId: string) => Promise<void>;
   readonly rememberSpeed: (threadId: string, speed: ModelSpeed) => Promise<void>;
   readonly chatSpeeds?: CodexServiceOptions["chatSpeeds"];
@@ -81,15 +82,23 @@ class RevisionForks {
     if (turn?.status !== "completed") {
       throw new Error("Could not find the original Ashtray drafting turn.");
     }
-    // A fork ends at the drafting turn. Compaction inside that turn can remove the source pixels.
-    let imageInputs: readonly ImageInput[] = [];
-    if (turn.items.some((item) => item.type === "contextCompaction")) {
-      ({ imageInputs } = originalRequest(turn, sourceClientId, thread.cwd));
-    }
-    const [cwd, settings] = await Promise.all([
+    const [cwd, settings, attachments] = await Promise.all([
       this.options.checkCwd(thread), this.projectSettings(thread.projectId),
+      this.revisionAttachments(thread, sourceClientId, turn),
     ]);
-    return { ...settings, cwd, imageInputs, lastTurnId: turn.id, source: thread, speed };
+    return { ...settings, attachments, cwd, lastTurnId: turn.id, source: thread, speed };
+  }
+  private async revisionAttachments(
+    { cwd, id }: Readonly<Pick<Thread, "cwd" | "id">>, clientId: string, turn: Turn,
+  ): Promise<readonly AttachmentInput[]> {
+    // The fork already includes the original files unless the drafting turn compacted them.
+    const { videos } = this.options.images;
+    const compacted = turn.items.some(item => item.type === "contextCompaction");
+    if (compacted || videos.hasVideos(id)) {
+      const original = await originalRequest({ clientId, cwd, threadId: id, turn }, videos);
+      if (compacted) { return original.attachments; }
+    }
+    return [];
   }
   private async projectSettings(projectId: string | null): Promise<Pick<ForkContext, "draftingInstructions" | "instructions">> {
     if (!hasText(projectId)) {
@@ -124,9 +133,13 @@ class RevisionForks {
   }
   public async start(
     target: Readonly<{ forkId: string; clientId: string; model: string; reasoningEffort: string | null }>,
-    { source, draftingInstructions, imageInputs, instructions }: ForkContext,
-    { draft, comments }: RevisionSource,
+    { source, draftingInstructions, attachments, instructions }: ForkContext,
+    { draft, comments, sourceClientId }: RevisionSource,
   ): Promise<Turn> {
+    const { videos } = this.options.images;
+    if (videos.hasVideos(source.id)) {
+      await videos.fork(source.id, target.forkId, [sourceClientId]);
+    }
     const prompt = [
       "Revise the Ashtray draft using the connection comments below.",
       "Match each comment's connectionId to the id of a change in the current draft.",
@@ -141,7 +154,7 @@ class RevisionForks {
       approvalPolicy: "never",
       clientUserMessageId: target.clientId,
       collaborationMode: instructionMode(target.model, source.reasoningEffort ?? target.reasoningEffort, turnInstructions),
-      input: [{ text: prompt, text_elements: [], type: "text" }, ...imageInputs],
+      input: turnInput(prompt, attachments),
       outputSchema: ashtrayOutputSchema,
       sandboxPolicy: { networkAccess: false, type: "readOnly" },
       summary: "auto",

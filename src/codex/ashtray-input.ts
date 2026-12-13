@@ -1,35 +1,60 @@
 import type { AshtrayConnectionComment, AshtrayDraft } from "#src/shared/ashtray";
-import { maxChatImages, maxImageDataLength } from "#src/shared/image-limits";
+import { authoredText, videoContext } from "#src/profile/video-context";
+import { maxChatImages, maxImageDataLength, maxVideoBytes } from "#src/shared/image-limits";
+import type { CodexServiceOptions } from "./service-types";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
-import type { Turn } from "./generated/v2/Turn";
 import type { UserInput } from "./generated/v2/UserInput";
 import nodePath from "node:path";
 
 type ImageInput = Extract<UserInput, { type: "image" | "localImage" }>;
 
+interface VideoInput {
+  readonly type: "video";
+  readonly id: string;
+  readonly name: string;
+  readonly path: string;
+  readonly size: number;
+}
+type AttachmentInput = ImageInput | VideoInput;
+type VideoStore = CodexServiceOptions["images"]["videos"];
+type VideoEntries = DeepReadonly<ReturnType<VideoStore["entries"]>>;
+
 interface OriginalRequest {
   readonly original: string;
-  readonly imageInputs: readonly ImageInput[];
+  readonly attachments: readonly AttachmentInput[];
 }
 
-const checkImageLimits = (
-  images: DeepReadonly<readonly ImageInput[]>,
+const checkAttachmentLimits = (
+  attachments: DeepReadonly<readonly AttachmentInput[]>,
   message = "The saved request exceeds the attachment limit. Start a draft with fewer or smaller attachments.",
 ): void => {
   let encodedLength = 0;
-  for (const part of images) {
+  let videoBytes = 0;
+  for (const part of attachments) {
     if ("url" in part) {
       encodedLength += part.url.length;
+    } else if (part.type === "video") {
+      videoBytes += part.size;
     }
   }
-  if (images.length > maxChatImages || encodedLength > maxImageDataLength) {
+  if (attachments.length > maxChatImages || encodedLength > maxImageDataLength || videoBytes > maxVideoBytes) {
     throw new Error(message);
   }
 };
 
-const imageInputs = (content: DeepReadonly<readonly UserInput[]>, cwd: string): ImageInput[] => {
-  const inputs: ImageInput[] = [];
+const verifyVideos = async (
+  videos: Pick<VideoStore, "path">, attachments: DeepReadonly<readonly AttachmentInput[]>,
+): Promise<void> => {
+  await Promise.all(attachments.filter(part => part.type === "video").map(async ({ id, path }) => {
+    if (await videos.path(id) !== path) {
+      throw new Error("The video changed. Attach it again.");
+    }
+  }));
+};
+
+const attachmentInputs = (content: DeepReadonly<readonly UserInput[]>, cwd: string, files: VideoEntries): AttachmentInput[] => {
+  const inputs: AttachmentInput[] = [];
   for (const part of content) {
     if (part.type === "image") {
       inputs.push(part);
@@ -37,7 +62,10 @@ const imageInputs = (content: DeepReadonly<readonly UserInput[]>, cwd: string): 
       inputs.push({ ...part, path: nodePath.resolve(cwd, part.path) });
     }
   }
-  checkImageLimits(inputs);
+  for (const { position, video, name, path } of files) {
+    inputs.splice(position, 0, { id: video.id, name, path, size: video.size, type: "video" });
+  }
+  checkAttachmentLimits(inputs);
   return inputs;
 };
 
@@ -50,21 +78,34 @@ type DraftTurn = Readonly<{ items: readonly (RequestItem | Readonly<{ type: Excl
 const originalMessage = (turn: DraftTurn | undefined, clientId: string): RequestItem | undefined =>
   turn?.items.find((item): item is RequestItem => item.type === "userMessage" && item.clientId === clientId);
 
-const originalDraftImages = (turn: DraftTurn | undefined, clientId: string, cwd: string): ImageInput[] =>
-  imageInputs(originalMessage(turn, clientId)?.content ?? [], cwd);
+interface DraftSource {
+  readonly turn?: DraftTurn;
+  readonly clientId: string;
+  readonly threadId: string;
+  readonly cwd: string;
+}
 
-const originalRequest = (turn: Turn | undefined, clientId: string, cwd: string): OriginalRequest => {
-  const request = originalMessage(turn, clientId);
-  if (!request) {
-    throw new Error("Could not find the original Ashtray request.");
-  }
-  const images = imageInputs(request.content, cwd);
-  const original = textContent(request.content);
+const hasTurnFiles = (turn: DraftTurn, attachments: DeepReadonly<AttachmentInput[]>): boolean => {
+  const files = videoContext(attachments.filter(part => part.type === "video"));
+  return Boolean(files) && turn.items.some(item => item.type === "userMessage" && textContent(item.content).endsWith(files));
+};
+
+const draftInputs = async ({ turn, threadId, clientId, cwd }: DraftSource, videos: VideoStore): Promise<OriginalRequest> => {
+  const content = originalMessage(turn, clientId)?.content;
+  if (!content) { return { attachments: [], original: "" }; }
+  const files = videos.entries(threadId, clientId);
+  const attachments = attachmentInputs(content, cwd, files);
+  await verifyVideos(videos, attachments);
+  return { attachments, original: authoredText(textContent(content), files) };
+};
+
+const originalRequest = async (source: DraftSource, videos: VideoStore): Promise<OriginalRequest> => {
+  const { attachments, original } = await draftInputs(source, videos);
   if (original.trim()) {
-    return { imageInputs: images, original };
+    return { attachments, original };
   }
-  if (images.length > 0) {
-    return { imageInputs: images, original: "Use the attached images from the original request." };
+  if (attachments.length > 0) {
+    return { attachments, original: "Use the attachments from the original request." };
   }
   throw new Error("Could not find the original Ashtray request.");
 };
@@ -97,4 +138,7 @@ const checkedConnectionComments = (
   });
 };
 
-export { type DraftTurn, type ImageInput, type OriginalRequest, checkImageLimits, checkedConnectionComments, originalDraftImages, originalRequest };
+export {
+  type AttachmentInput, type DraftTurn, type OriginalRequest, checkAttachmentLimits,
+  checkedConnectionComments, draftInputs, hasTurnFiles, originalRequest, verifyVideos,
+};

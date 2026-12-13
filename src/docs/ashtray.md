@@ -14,8 +14,9 @@ for the tools available in each chat.
 
 You can [attach images and videos](conversations.md#attach-images-and-videos)
 to draft requests, observation requests, and discussion messages. Open the
-**Chat log** to play a video from the request. Codex uses the saved contact
-sheets as images when it discusses, revises, or implements a draft.
+**Chat log** to play a video from the request. Discussions, revisions and
+approved implementations keep the original attachment format. Keep each
+selected video available at its original path.
 
 ## Set drafting guidelines
 
@@ -140,7 +141,7 @@ When you send the first question, Principia forks the conversation through
 the turn that produced the latest saved draft. Codex uses that history and
 the saved draft as context. **Draft discussion** shows the questions and
 replies. For older revisions saved from temporary conversations, Codex uses
-the saved revision, the original request, and its images and video contact sheets.
+the saved revision, the original request and its attachments.
 Codex uses the same context if deletion removes the revision chat and the
 original draft chat remains.
 

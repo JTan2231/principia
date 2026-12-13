@@ -10,7 +10,7 @@ and output. It uses the bundled Telete executable for managed CI.
 | Data | Owner |
 | --- | --- |
 | Projects, chat history, names, and archive state | Codex stores these records in the Principia profile. |
-| Chat videos, poster frames, contact sheets, and links to saved messages | Principia stores private copies in the application data directory. Codex keeps the sampled frames with chat history. |
+| [Chat videos](docs/conversations.md#attach-images-and-videos) | Principia tracks selected files and owns private copies for drops and pastes. Codex keeps file references in chat history. |
 | Composer defaults, starting model settings, chat speeds and permissions, draft status, and observation records | Principia stores these records in its application data directory. |
 | Project instructions and Ashtray guidelines | Principia stores these settings for each project in its private application data. |
 | Managed CI approval records and last observed job results | Principia stores these records in its application data directory. |

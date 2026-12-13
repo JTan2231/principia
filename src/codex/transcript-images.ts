@@ -1,11 +1,14 @@
-import type { ActivityMessage, ChatImage, Message } from "#src/shared/rpc";
+import type { ActivityMessage, ChatImage, ChatVideo, Message } from "#src/shared/rpc";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
 import type { UserInput } from "./generated/v2/UserInput";
+import { authoredText } from "#src/profile/video-context";
+import { hasText } from "#src/shared/text";
 import { isObject } from "./rpc-requests";
 import { optional } from "./protocol-fields";
 
 interface TranscriptImageSource {
+  readonly video?: ChatVideo;
   readonly clientId?: string;
   readonly name?: string;
   readonly path?: string;
@@ -16,7 +19,17 @@ interface TranscriptImageSource {
   readonly generated?: boolean;
 }
 
-type ProjectImage = (itemId: string, index: number, source: TranscriptImageSource) => ChatImage;
+interface TranscriptVideo {
+  readonly position: number;
+  readonly name: string;
+  readonly path: string;
+  readonly video: ChatVideo;
+}
+
+interface ProjectImage {
+  readonly files: (clientId: string) => readonly TranscriptVideo[];
+  readonly image: (itemId: string, index: number, source: TranscriptImageSource) => ChatImage;
+}
 
 const userSources = (content: DeepReadonly<readonly UserInput[]>, clientId?: string): TranscriptImageSource[] =>
   content.flatMap((part): TranscriptImageSource[] => {
@@ -140,25 +153,36 @@ const toolSources = (item: ThreadItem): TranscriptImageSource[] => {
   return [];
 };
 
-const imageSources = (item: ThreadItem): TranscriptImageSource[] => {
-  if (item.type === "userMessage") {
-    return userSources(item.content, optional(item.clientId));
-  }
+const projectSources = (
+  itemId: string, sources: readonly TranscriptImageSource[], projectImage?: ProjectImage,
+): Pick<Message, "images"> => {
+  if (!projectImage || sources.length === 0) { return {}; }
+  return { images: sources.map((source, index) => projectImage.image(itemId, index, source)) };
+};
+
+const projectItemImages = (item: ThreadItem, projectImage?: ProjectImage): Pick<Message, "images"> => {
   if (item.type === "imageGeneration") {
-    return [generationSource(item)];
+    return projectSources(item.id, [generationSource(item)], projectImage);
   }
-  return toolSources(item);
+  return projectSources(item.id, toolSources(item), projectImage);
 };
 
-const projectItemImages = (item: ThreadItem, projectImage?: ProjectImage, count?: number): Pick<Message, "images"> => {
-  if (!projectImage) {
-    return {};
+const projectUserMessage = (
+  item: DeepReadonly<Extract<ThreadItem, { type: "userMessage" }>>, projectImage?: ProjectImage,
+  discussion?: Readonly<{ question: string; imageCount: number }>,
+): Pick<Message, "text" | "images"> => {
+  const sources = userSources(item.content, optional(item.clientId));
+  let files: readonly TranscriptVideo[] = [];
+  if (hasText(item.clientId) && projectImage) { files = projectImage.files(item.clientId); }
+  // Only image parts occupy slots in Codex history. Restore files before limiting a discussion to its question.
+  for (const { name, position, video } of files) {
+    sources.splice(position, 0, { name, video });
   }
-  const images = imageSources(item).slice(0, count).map((source, index) => projectImage(item.id, index, source));
-  if (images.length > 0) {
-    return { images };
-  }
-  return {};
+  const text = item.content.filter(part => part.type === "text").map(part => part.text).join("\n");
+  return {
+    text: discussion?.question ?? authoredText(text, files),
+    ...projectSources(item.id, sources.slice(0, discussion?.imageCount), projectImage),
+  };
 };
 
-export { type ProjectImage, type TranscriptImageSource, generationStatus, projectItemImages };
+export { type ProjectImage, type TranscriptImageSource, generationStatus, projectItemImages, projectUserMessage };

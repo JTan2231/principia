@@ -30,14 +30,10 @@ const PROJECT_OPERATION = Symbol("project operation");
 class CodexService implements Omit<
   AppBridge,
   | `framebook${string}`
-  | "stageImage"
-  | "readImage"
-  | "beginVideo"
-  | "appendVideo"
-  | "finishVideo"
-  | "holdVideo"
-  | "releaseVideo"
-  | "readVideo"
+  | "pickAttachments"
+  | "stageImage" | "readImage"
+  | "beginVideo" | "appendVideo" | "finishVideo"
+  | "holdVideo" | "releaseVideo" | "readVideo"
   | "subscribe"
   | "addProjectFolder"
   | "openChatLink"

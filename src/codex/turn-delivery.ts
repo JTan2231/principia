@@ -1,5 +1,6 @@
-import type { DiscussionRecord, DiscussionSeed } from "./draft-discussion";
+import type { DiscussionRecord, DiscussionSeed } from "./ashtray";
 import type { Dispatch, StartedTurn } from "./turn-start";
+import { discussionPreview, verifyVideos } from "./ashtray";
 import { nullable, optional } from "./protocol-fields";
 import { CodexConnectionError } from "./connection-error";
 import type { Context } from "./submission-context";
@@ -7,13 +8,13 @@ import type { DeepReadonly } from "#src/shared/readonly";
 import { LiveTranscript } from "./transcript";
 import type { Options } from "./turn-options";
 import type { Submission } from "./service-types";
-import { discussionPreview } from "./draft-discussion";
 import { hasText } from "#src/shared/text";
 import { startParams } from "./turn-start";
 
 type DeliveryOptions = Pick<Options, "conversation" | "handleTurn" | "history" | "settings" | "transport">;
 
-const includesVideo = ({ input }: DeepReadonly<Context>): boolean => input.images?.some((image) => Boolean(image.video)) === true;
+const includesVideo = ({ attachments, input }: DeepReadonly<Context>): boolean =>
+  attachments?.some(part => part.type === "video") === true || input.images?.some(image => Boolean(image.video)) === true;
 
 const turnLabel = (context: DeepReadonly<Context>): string => {
   if (context.discussion || context.discussionContinuation) {
@@ -75,13 +76,22 @@ class TurnDelivery {
     try {
       await this.options.settings.draftDiscussions?.write(record);
       if (fork) {
-        await this.setDiscussionName(record);
+        await this.prepareDiscussionFork(record, fork.clientId);
       }
     } catch (error) {
       await discardDiscussion(this.options, threadId, clientId);
       throw error;
     }
     return record;
+  }
+
+  private async prepareDiscussionFork(record: DiscussionRecord, sourceClientId: string): Promise<void> {
+    const { sourceThreadId, threadId } = record;
+    const { videos } = this.options.settings.images;
+    if (videos.hasVideos(sourceThreadId)) {
+      await videos.fork(sourceThreadId, threadId, [sourceClientId]);
+    }
+    await this.setDiscussionName(record);
   }
 
   private async setDiscussionName(record: DiscussionRecord): Promise<void> {
@@ -118,17 +128,18 @@ class TurnDelivery {
     return { threadId };
   }
 
-  private initialFilename(threadId: string, text: string, discussion: boolean): string {
-    if (text.trim() || discussion) { return ""; }
-    return this.options.conversation.fresh.get(threadId)?.chat.preview ?? "";
-  }
-
-  private async bindVideos({ clientId, input, discussion }: DeepReadonly<Context>, threadId: string, submission: Submission): Promise<void> {
+  private async bindVideos(
+    { attachments = [], clientId, input, discussion }: DeepReadonly<Context>, threadId: string, submission: Submission,
+  ): Promise<void> {
     const { videos } = this.options.settings.images;
     try {
-      // Save the mapping before Codex can echo the contact sheets or the connection can drop.
-      const preview = this.initialFilename(threadId, input.text, Boolean(discussion));
-      await videos.bind({ clientId, images: input.images ?? [], preview, threadId });
+      // Bind the ordered media before Codex can echo the turn or the connection can drop.
+      await verifyVideos(videos, attachments);
+      const images = attachments.map((part, index) => {
+        if (part.type === "video") { return { video: { file: true as const, id: part.id } }; }
+        return { video: input.images?.[index]?.video };
+      });
+      await videos.bind({ clientId, images, preview: this.options.conversation.fresh.get(threadId)?.chat.preview ?? "", threadId });
     } catch (error) {
       if (discussion) {
         await discardDiscussion(this.options, threadId, clientId);

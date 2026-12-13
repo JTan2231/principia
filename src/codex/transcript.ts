@@ -8,7 +8,7 @@ import type { ThreadItem } from "./generated/v2/ThreadItem";
 import type { Turn } from "./generated/v2/Turn";
 import { TurnActivity } from "./activity";
 import { hasText } from "#src/shared/text";
-import { projectItemImages } from "./transcript-images";
+import { projectUserMessage } from "./transcript-images";
 
 type AgentMessage = Extract<ThreadItem, { type: "agentMessage" }>;
 
@@ -42,14 +42,17 @@ interface Presentation {
   readonly discussion?: DiscussionQuestion;
 }
 
-const userText = (content: DeepReadonly<Extract<ThreadItem, { type: "userMessage" }>["content"]>, mode: TranscriptMode): string => {
+const displayUser = (
+  item: DeepReadonly<Extract<ThreadItem, { type: "userMessage" }>>, mode: TranscriptMode,
+  { discussion, projectImage }: Presentation,
+): Message => {
+  const user = { id: item.id, kind: "user" as const, ...(hasText(item.clientId) && { clientId: item.clientId }) };
   if (mode === "implementing") {
-    return ASHTRAY_APPROVAL_LABEL;
+    return { ...user, text: ASHTRAY_APPROVAL_LABEL };
   }
-  return content
-    .filter((item) => item.type === "text")
-    .map((item) => item.text)
-    .join("\n");
+  let question = optional<DiscussionQuestion>();
+  if (discussion?.firstClientId === item.clientId) { question = discussion; }
+  return { ...user, ...projectUserMessage(item, projectImage, question) };
 };
 
 const displayMessage = (
@@ -64,17 +67,7 @@ const displayMessage = (
     return { id: item.id, kind: "assistant", ...(item.phase && { phase: item.phase }), text: item.text };
   }
   if (item.type === "userMessage") {
-    let firstQuestion = optional<DiscussionQuestion>();
-    if (discussion?.firstClientId === item.clientId) {
-      firstQuestion = discussion;
-    }
-    return {
-      id: item.id,
-      kind: "user",
-      text: firstQuestion?.question ?? userText(item.content, mode),
-      ...(mode !== "implementing" && projectItemImages(item, projectImage, firstQuestion?.imageCount)),
-      ...(hasText(item.clientId) && { clientId: item.clientId }),
-    };
+    return displayUser(item, mode, { discussion, projectImage });
   }
   return displayActivity(item, true, projectImage);
 };

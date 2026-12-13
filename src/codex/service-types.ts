@@ -19,7 +19,7 @@ interface ChatPreference<Value> {
 }
 
 interface ChatMedia extends Readonly<Pick<ChatImages, "projector" | "inputs" | "readMarkdown">> {
-  readonly videos: Readonly<Pick<ChatImages["videos"], "bind" | "confirm" | "pending" | "unbind" | "hasVideos" | "preview" | "fork" | "retain" | "forget">>;
+  readonly videos: Readonly<Pick<ChatImages["videos"], "entries" | "path" | "bind" | "confirm" | "pending" | "unbind" | "hasVideos" | "preview" | "fork" | "retain" | "forget">>;
 }
 
 interface CodexServiceOptions {

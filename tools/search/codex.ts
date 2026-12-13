@@ -1,3 +1,5 @@
+import { videoFileEntriesSql, videoPreviewSql } from "../../src/profile/video-entries";
+import type { VideoReference } from "../../src/profile/video-context";
 import { Database } from "bun:sqlite";
 import { ashtrayChatPath, codexDirectory, discussionsPath } from "../../src/profile/locations";
 import { readFileSync, statSync } from "node:fs";
@@ -77,6 +79,16 @@ const openDatabase = (path: string): Database | undefined => {
 };
 
 const openCodexState = (profile: string): Database | undefined => openDatabase(join(codexDirectory(profile), stateFile));
+
+// The video index is optional. Profiles that only have legacy sheets lack video_files.
+const openVideos = (profile: string): Database | undefined => {
+  const database = openDatabase(join(profile, "chat-videos", "index.sqlite"));
+  if (database?.query("SELECT 1 FROM sqlite_master WHERE name = 'video_files'").get()) return database;
+  database?.close();
+};
+
+const preview = (videos: Database | undefined, id: string): string | undefined =>
+  videos?.query<{ preview: string }, [string]>(videoPreviewSql).get(id)?.preview;
 
 const threadColumns = (database: Database, names: readonly string[]): string => {
   const columns = new Set(database.query<{ name: string }, []>("PRAGMA table_info(threads)").all().map(({ name }) => name));
@@ -159,6 +171,7 @@ export const chatTitles = (profile: string, ids: ReadonlySet<string>): ReadonlyM
   try {
     using state = openCodexState(profile);
     if (!state) { return titles; }
+    using videos = openVideos(profile);
     const columns = threadColumns(state, ["name", "title", "thread_source"]);
     const query = state.query<Pick<ThreadRow, "name" | "title" | "thread_source">, [string]>(
       `SELECT ${columns} FROM threads WHERE id = ?`,
@@ -172,13 +185,14 @@ export const chatTitles = (profile: string, ids: ReadonlySet<string>): ReadonlyM
         try {
           const saved = savedChat(profile, id);
           if (row.thread_source === discussionSource) { savedDiscussions ??= discussions(profile); }
-          const question = savedDiscussions?.get(id)?.question.trim().slice(0, previewLength).toWellFormed();
+          const discussion = savedDiscussions?.get(id);
+          const question = discussion && (discussion.question.trim().slice(0, previewLength).toWellFormed() || "Discussion");
           title = strings(object(saved.draft).name, object(saved.observation).name, question)[0];
         } catch {
           // The saved Codex title is still available.
         }
       }
-      title ||= row.title?.trim().slice(0, previewLength).toWellFormed();
+      title ||= (preview(videos, id) ?? row.title)?.trim().slice(0, previewLength).toWellFormed();
       if (title) { titles.set(id, title); }
     }
   } catch {
@@ -257,6 +271,9 @@ export const searchCodex = async (profile: string, kinds: ReadonlySet<SearchKind
   }
   const historyPath = join(codexHome, historyFile);
   using history = openDatabase(historyPath);
+  using videos = openVideos(profile);
+  const files = videos?.query<VideoReference, [string, string]>(videoFileEntriesSql);
+  const videoThreads = new Set(videos?.query<{ threadId: string }, []>("SELECT DISTINCT threadId FROM messages").all().map(row => row.threadId));
   const parentIds = parents(state);
   const savedDiscussions = discussions(profile);
   const filteredOffer: Offer = record => {
@@ -271,14 +288,15 @@ export const searchCodex = async (profile: string, kinds: ReadonlySet<SearchKind
       continue;
     }
     const timestamp = row.updated_at_ms ?? (row.updated_at ?? 0) * millisecondsPerSecond;
+    const media = videoThreads.has(row.id) ? videos : undefined;
     const fields = current.kind === "chat"
-      ? strings(row.name, discussion?.question ?? row.title)
+      ? strings(row.name, discussion?.question ?? preview(media, row.id) ?? row.title)
       : strings(row.agent_path, row.agent_nickname, row.agent_role, row.thread_source);
     if (fields.length > 0) {
       filteredOffer({ fields, id: row.id, kind: current.kind, parentThreadId: current.parentThreadId, path: join(codexHome, stateFile), threadId: row.id, timestamp });
     }
-    const presentation = current.kind === "chat" && kinds.has("chat")
-      ? { ...current, ...ashtrayPresentation(profile, row.id) }
+    const presentation: SearchThread = current.kind === "chat" && kinds.has("chat")
+      ? { ...current, ...ashtrayPresentation(profile, row.id), videos: media && files && (clientId => files.all(row.id, clientId)) }
       : current;
     if (row.history_mode === "paginated") {
       if (!history) {

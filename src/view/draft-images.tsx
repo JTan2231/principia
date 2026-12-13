@@ -11,7 +11,7 @@ const DraftImages = ({ images, remove, busy }: {
     <div className="composer-attachments" aria-label="Attached files">
       {images.map((image, index) => <DraftImage key={`${image.id}-${String(index)}`} image={image} index={index} busy={busy} remove={remove} />)}
     </div>
-    {images.some(image => image.video) && <span className="composer-image-status">{labels.videoNotice}</span>}
+    {images.some(image => Boolean(image.video) && image.video?.file !== true) && <span className="composer-image-status">{labels.legacyVideoNotice}</span>}
   </>;
 };
 

@@ -340,7 +340,7 @@ class ChatHistory extends TurnHistory {
     const [chat, speed] = await Promise.all([
       this.chatDetails(summary, ashtray, discussion), this.options.settings.chatSpeeds?.read(summary.id),
     ]);
-    const preview = this.options.settings.images.videos.preview(summary.id) ?? chat.preview;
+    const preview = (chat.draftDiscussion && chat.preview) ?? this.options.settings.images.videos.preview(summary.id) ?? chat.preview;
     return { ...chat, preview, speed: speed ?? summary.speed ?? "normal" };
   }
 

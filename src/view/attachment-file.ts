@@ -1,13 +1,7 @@
-import { imageTypes, maxChatImages, maxImageDataLength, maxVideoBytes, videoTypes } from "#src/shared/image-limits";
+import { encodedImageLength, imageTypes, maxChatImages, maxImageDataLength, maxVideoBytes, videoExtensions, videoTypes } from "#src/shared/image-limits";
 import type { ChatImage } from "#src/shared/rpc";
 
 type AttachmentFile = Readonly<Pick<File, "name" | "type" | "size" | "slice">>;
-const videoExtensions = new Map([
-  ["mp4", "video/mp4"], ["mov", "video/quicktime"], ["m4v", "video/x-m4v"], ["webm", "video/webm"],
-]);
-
-const bytesPerGroup = 3;
-const charactersPerGroup = 4;
 const lastExtension = -1;
 
 const videoMime = (file: AttachmentFile): string => {
@@ -20,7 +14,7 @@ const videoMime = (file: AttachmentFile): string => {
 
 const checkEncodedLength = (length: number): void => {
   if (length > maxImageDataLength) {
-    throw new Error("Choose fewer or smaller files. Encoded images and video frames can use up to 12 MiB per message.");
+    throw new Error("Use up to 12 MiB of encoded images per message.");
   }
 };
 
@@ -28,7 +22,7 @@ const imageLength = (file: AttachmentFile): number => {
   if (!imageTypes.includes(file.type)) {
     throw new Error(`Choose a PNG, JPEG, WebP, GIF, MP4, MOV, M4V, or WebM file. Could not attach ${file.name}.`);
   }
-  return `data:${file.type};base64,`.length + Math.ceil(file.size / bytesPerGroup) * charactersPerGroup;
+  return encodedImageLength(file.type, file.size);
 };
 
 const validateFiles = (images: readonly ChatImage[], files: readonly AttachmentFile[]): void => {
@@ -40,7 +34,7 @@ const validateFiles = (images: readonly ChatImage[], files: readonly AttachmentF
   const videoBytes = images.reduce((total, image) => total + (image.video?.size ?? 0), 0) +
     files.filter(file => Boolean(videoMime(file))).reduce((total, file) => total + file.size, 0);
   if (videoBytes > maxVideoBytes) { throw new Error("Attach up to 100 MiB of video per message."); }
-  const encodedLength = images.reduce((total, image) => total + (image.encodedLength ?? 0), 0) +
+  const encodedLength = images.filter(image => image.video?.file !== true).reduce((total, image) => total + (image.encodedLength ?? 0), 0) +
     files.filter(file => !videoMime(file)).reduce((total, file) => total + imageLength(file), 0);
   checkEncodedLength(encodedLength);
 };

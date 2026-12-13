@@ -1547,6 +1547,7 @@ p, h1, h2 { margin: 0; }
 }
 .video-details { display: grid; justify-items: start; gap: 4px; min-width: 0; max-width: 164px; }
 .video-details > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.video-details small { font-size: 12px; color: var(--muted); }
 .video-details .text-button { margin-left: -5px; padding: 4px 5px; }
 .video-frames { display: block; }
 .image-dialog video { display: block; width: min(78vw, 1080px); max-height: 78vh; background: black; }

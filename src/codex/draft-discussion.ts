@@ -54,6 +54,7 @@ interface DiscussionContinuation {
 }
 
 interface DiscussionFork {
+  readonly clientId: string;
   readonly threadId: string;
   readonly turnId: string;
   readonly cwd: string;

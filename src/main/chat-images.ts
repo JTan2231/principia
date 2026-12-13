@@ -1,27 +1,33 @@
 import type { AppRequests, ChatImage } from "#src/shared/rpc";
 import type { ProjectImage, TranscriptImageSource } from "#src/codex/transcript-images";
 import { createHash, randomUUID } from "node:crypto";
-import { dataUrl, imageBytes, imageMime, maxBase64Length, readScopedImage, unpackImage } from "./image-content";
-import { maxChatImages, maxImageDataLength, maxVideoBytes } from "#src/shared/image-limits";
+import { dataUrl, imageBytes, imageMime, maxBase64Length, readPickedImage, readScopedImage, unpackImage } from "./image-content";
+import { encodedImageLength, maxChatImages, maxImageDataLength, maxVideoBytes } from "#src/shared/image-limits";
+import type { AttachmentInput } from "#src/codex/ashtray-input";
 import { ChatVideos } from "./chat-videos";
+import type { DeepReadonly } from "#src/shared/readonly";
 import { ImageCopies } from "./image-copies";
 import type { ImageCopy } from "./image-copies";
 import { containsFile } from "#src/filesystem/paths";
 import { hasText } from "#src/shared/text";
 import nodePath from "node:path";
 import { realpath } from "node:fs/promises";
-
-interface ImagePart { type: "image"; url: string; }
+import { videoMimeForPath } from "./video-content";
 
 interface ImageEntry {
   readonly image: ChatImage;
-  readonly load: () => Promise<string>;
+  readonly load?: () => Promise<string>;
 }
 
 const posterPrefix = "poster-";
 const dataHeaderAllowance = 64;
 const firstImageNumber = 1;
 const unavailable = "This image is unavailable in local chat history.";
+
+const encodedLength = (part: Readonly<AttachmentInput>): number => {
+  if ("url" in part) { return part.url.length; }
+  return 0;
+};
 
 class ChatImages {
   private readonly codexHome: string;
@@ -41,45 +47,91 @@ class ChatImages {
       throw new Error("Use up to 12 MiB of encoded images per message.");
     }
     const { bytes, mime } = unpackImage(url);
-    await imageMime(bytes, mime);
+    return this.saveImage(name, bytes, mime);
+  }
+
+  private async saveImage(name: string, bytes: DeepReadonly<Buffer>, type?: string): Promise<ChatImage> {
+    const mime = await imageMime(bytes, type);
+    const length = encodedImageLength(mime, bytes.length);
+    if (length > maxImageDataLength) { throw new Error("Use up to 12 MiB of encoded images per message."); }
     const copy = await this.copies.save(bytes);
     if (!copy) {
       throw new Error("Could not keep the selected image. Attach it again.");
     }
-    const image = { encodedLength: url.length, id: randomUUID(), name: nodePath.basename(name).trim() || "Image" };
+    const image = { encodedLength: length, id: randomUUID(), name: nodePath.basename(name).trim() || "Image" };
     this.entries.set(image.id, { image, load: async () => dataUrl(await copy()) });
     return image;
   }
 
+  public async select(paths: readonly string[]): Promise<ChatImage[]> {
+    if (paths.length > maxChatImages) { throw new Error("Attach up to 16 files per message."); }
+    const images: ChatImage[] = [];
+    try {
+      for (const path of paths) {
+        // oxlint-disable-next-line eslint/no-await-in-loop -- Keep only one selected file in memory.
+        images.push(await this.selectFile(path));
+        this.checkAttachments(images);
+      }
+      return images;
+    } catch (error) {
+      await this.discardSelection(images);
+      throw error;
+    }
+  }
+
+  private async discardSelection(images: readonly ChatImage[]): Promise<void> {
+    await Promise.allSettled(images.map(async ({ id, video }) => {
+      this.entries.delete(id);
+      if (video) { await this.videos.release(video.id); }
+    }));
+  }
+
+  private async selectFile(path: string): Promise<ChatImage> {
+    if (hasText(videoMimeForPath(path))) {
+      const image = await this.videos.select(path);
+      this.entries.set(image.id, { image });
+      return image;
+    }
+    return this.saveImage(path, await readPickedImage(path));
+  }
+
   public async finishVideo(input: Readonly<AppRequests["finishVideo"]["params"]>): Promise<ChatImage> {
     const image = await this.videos.finish(input);
-    const { id } = input;
-    this.entries.set(image.id, { image, load: async () => this.videos.sheet(id) });
+    this.entries.set(image.id, { image });
     return image;
   }
 
   public projector(threadId: string, cwd?: string): ProjectImage {
-    return (itemId, index, source) => {
-      const raw = source.url ?? source.base64 ?? "";
-      const key = createHash("sha256").update(JSON.stringify([threadId, itemId, index, cwd, source.path, source.fileId]))
-        .update(raw).digest("hex");
-      const existing = this.entries.get(key);
-      if (existing) {
-        return existing.image;
-      }
-      const video = hasText(source.clientId) && this.videos.project(threadId, source.clientId, index);
-      const image = {
-        ...(source.url?.startsWith("data:") === true && { encodedLength: source.url.length }),
-        id: key,
-        name: source.name ?? `Image ${index + firstImageNumber}`,
-        ...video,
-      };
-      this.entries.set(key, { image, load: this.loader(threadId, cwd, source) });
-      return image;
+    return {
+      files: clientId => this.videos.entries(threadId, clientId),
+      image: (itemId, index, source) => this.projectImage({ cwd, index, itemId, threadId }, source),
     };
   }
 
-  private loader(threadId: string, cwd: string | undefined, source: TranscriptImageSource): ImageEntry["load"] {
+  private projectImage(
+    { threadId, itemId, index, cwd }: Readonly<{ threadId: string; itemId: string; index: number; cwd?: string }>,
+    source: TranscriptImageSource,
+  ): ChatImage {
+    const raw = source.url ?? source.base64 ?? "";
+    const key = createHash("sha256").update(JSON.stringify([threadId, itemId, index, cwd, source.path, source.fileId, source.video?.id]))
+      .update(raw).digest("hex");
+    const existing = this.entries.get(key);
+    if (existing) {
+      return existing.image;
+    }
+    const legacy = !source.video && hasText(source.clientId) && this.videos.project(threadId, source.clientId, index);
+    const image = {
+      ...(source.url?.startsWith("data:") === true && { encodedLength: source.url.length }),
+      id: key,
+      name: source.name ?? `Image ${index + firstImageNumber}`,
+      ...(source.video && { video: source.video }),
+      ...legacy,
+    };
+    this.entries.set(key, { image, ...(!source.video && { load: this.loader(threadId, cwd, source) }) });
+    return image;
+  }
+
+  private loader(threadId: string, cwd: string | undefined, source: TranscriptImageSource): NonNullable<ImageEntry["load"]> {
     const copy = this.inlineCopy(source);
     const path = source.path ?? "";
     const generated = source.generated === true;
@@ -130,7 +182,7 @@ class ChatImages {
   public async read(id: string): Promise<string> {
     if (id.startsWith(posterPrefix)) { return this.videos.poster(id.slice(posterPrefix.length)); }
     const entry = this.entries.get(id);
-    if (!entry) {
+    if (!entry?.load) {
       throw new Error(unavailable);
     }
     try {
@@ -142,30 +194,44 @@ class ChatImages {
     }
   }
 
-  public async inputs(images: readonly ChatImage[]): Promise<ImagePart[]> {
+  private async input(image: ChatImage): Promise<AttachmentInput> {
+    if (image.video?.file) {
+      const { id, size } = image.video;
+      const path = await this.videos.path(id);
+      return { id, name: image.name, path, size, type: "video" };
+    }
+    return { type: "image", url: await this.read(image.id) };
+  }
+
+  public async inputs(images: readonly ChatImage[]): Promise<AttachmentInput[]> {
     this.checkAttachments(images);
     let total = 0;
-    const inputs: ImagePart[] = [];
+    const inputs: AttachmentInput[] = [];
     for (const image of images) {
-      // oxlint-disable-next-line eslint/no-await-in-loop -- Stop loading pixels as soon as the combined message reaches its limit.
-      const url = await this.read(image.id);
-      total += url.length;
-      if (total > maxImageDataLength) {
-        throw new Error("Use up to 12 MiB of encoded images per message.");
-      }
-      inputs.push({ type: "image", url });
+      // oxlint-disable-next-line eslint/no-await-in-loop -- Stop reading as soon as the combined message reaches its limit.
+      const input = await this.input(image);
+      total += encodedLength(input);
+      if (total > maxImageDataLength) { throw new Error("Use up to 12 MiB of encoded images per message."); }
+      inputs.push(input);
     }
     return inputs;
   }
 
+  private registered(image: ChatImage): ChatImage {
+    const saved = this.entries.get(image.id)?.image;
+    if (!saved || saved.video?.id !== image.video?.id || saved.video?.file !== image.video?.file ||
+        saved.video?.size !== image.video?.size || saved.name !== image.name) {
+      throw new Error("Attach the file again.");
+    }
+    return saved;
+  }
+
   private checkAttachments(images: readonly ChatImage[]): void {
     if (images.length > maxChatImages) { throw new Error("Attach up to 16 files per message."); }
-    let bytes = 0;
-    for (const image of images) {
-      const saved = this.entries.get(image.id)?.image;
-      if (!saved || saved.video?.id !== image.video?.id) { throw new Error("Attach the file again."); }
-      bytes += saved.video?.size ?? 0;
-    }
+    const registered = images.map(image => this.registered(image));
+    const bytes = registered.reduce((sum, image) => sum + (image.video?.size ?? 0), 0);
+    const encoded = registered.reduce((sum, image) => sum + (image.encodedLength ?? 0), 0);
+    if (encoded > maxImageDataLength) { throw new Error("Use up to 12 MiB of encoded images per message."); }
     if (bytes > maxVideoBytes) { throw new Error("Choose up to 100 MiB of video per message."); }
   }
 

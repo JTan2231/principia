@@ -1,5 +1,4 @@
-import { imageMime, unpackImage } from "./image-content";
-import { maxImageDataLength, maxVideoBytes, videoChunkBytes, videoTypes } from "#src/shared/image-limits";
+import { maxVideoBytes, videoChunkBytes, videoExtensions, videoTypes } from "#src/shared/image-limits";
 import type { DeepReadonly } from "#src/shared/readonly";
 import nodePath from "node:path";
 
@@ -8,6 +7,24 @@ interface VideoSource {
   readonly mime: string;
   readonly size: number;
 }
+
+interface VideoFile extends VideoSource {
+  readonly id: string;
+  readonly path: string;
+  readonly managed: boolean;
+  readonly identity?: string;
+}
+
+const skipDot = 1;
+const videoMimeForPath = (path: string): string | undefined => videoExtensions.get(nodePath.extname(path).slice(skipDot).toLowerCase());
+
+const videoExtension = ({ name, mime }: VideoSource): string => {
+  if (typeof videoMimeForPath(name) === "string") { return nodePath.extname(name); }
+  for (const [extension, type] of videoExtensions) {
+    if (mime === type) { return `.${extension}`; }
+  }
+  throw new Error("Choose an MP4, MOV, M4V, or WebM video.");
+};
 
 const bytesPerGroup = 3;
 const charactersPerGroup = 4;
@@ -25,7 +42,7 @@ const videoSource = ({ name, mime, size }: VideoSource): VideoSource => {
   if (!Number.isSafeInteger(size) || size <= 0 || size > maxVideoBytes) {
     throw new Error("Choose a video up to 100 MiB.");
   }
-  return { mime, name: nodePath.basename(name).trim() || "Video", size };
+  return { mime, name: nodePath.basename(name) || "Video", size };
 };
 
 const videoChunk = (base64: string): Buffer => {
@@ -39,7 +56,7 @@ const videoChunk = (base64: string): Buffer => {
   return bytes;
 };
 
-// WebKit decodes and seeks the clip. Check the declared container separately before storing its preview.
+// Check the declared container independently of local playback support.
 const verifyContainer = (header: DeepReadonly<Buffer>, mime: string): void => {
   const box = header.toString("latin1", boxTypeOffset, boxTypeEnd);
   const quickTime = mime === "video/quicktime" && ["moov", "mdat", "wide", "free"].includes(box);
@@ -52,13 +69,4 @@ const verifyContainer = (header: DeepReadonly<Buffer>, mime: string): void => {
   }
 };
 
-const previewJpeg = async (url: string): Promise<Buffer> => {
-  if (typeof url !== "string" || url.length > maxImageDataLength || !url.startsWith("data:image/jpeg;base64,")) {
-    throw new Error("Could not read the video preview. Attach the video again.");
-  }
-  const { bytes, mime } = unpackImage(url);
-  await imageMime(bytes, mime);
-  return bytes;
-};
-
-export { type VideoSource, previewJpeg, verifyContainer, videoChunk, videoSource };
+export { type VideoFile, type VideoSource, verifyContainer, videoChunk, videoExtension, videoMimeForPath, videoSource };

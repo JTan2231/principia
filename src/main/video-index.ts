@@ -1,6 +1,9 @@
-import type { ChatImage, ChatVideo } from "#src/shared/rpc";
+import type { RemovedVideo, VideoLocation } from "./video-files";
 import { mkdir, open, realpath } from "node:fs/promises";
+import { videoFileEntriesSql, videoPreviewSql } from "#src/profile/video-entries";
+import type { ChatVideo } from "#src/shared/rpc";
 import { Database } from "bun:sqlite";
+import type { VideoFile } from "./video-content";
 import nodePath from "node:path";
 
 const privateMode = 0o600;
@@ -12,18 +15,26 @@ interface VideoRow {
   readonly size: number;
   readonly duration: number;
 }
+interface FileRow extends Omit<VideoFile, "managed" | "identity"> {
+  readonly position: number;
+}
 interface PendingMessage {
   readonly threadId: string;
   readonly clientId: string;
 }
 interface VideoMessage extends PendingMessage {
-  readonly images: readonly ChatImage[];
+  readonly images: readonly { readonly video?: Pick<ChatVideo, "id" | "file"> }[];
   readonly preview: string;
 }
 
 interface Attachment {
   readonly name: string;
   readonly video: ChatVideo;
+}
+
+interface FileAttachment extends Attachment {
+  readonly position: number;
+  readonly path: string;
 }
 
 const alive = (pid: number): boolean => {
@@ -56,6 +67,9 @@ class VideoIndex {
     this.db.run(`CREATE TABLE IF NOT EXISTS clips (
       id TEXT PRIMARY KEY, name TEXT, mime TEXT, size INTEGER, duration REAL, removed INTEGER DEFAULT 0
     );
+    CREATE TABLE IF NOT EXISTS video_files (
+      id TEXT PRIMARY KEY REFERENCES clips(id) ON DELETE CASCADE, path TEXT NOT NULL, identity TEXT, managed INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS drafts (
       id TEXT REFERENCES clips(id), pid INTEGER, PRIMARY KEY(id, pid)
     );
@@ -69,9 +83,12 @@ class VideoIndex {
     }
   }
 
-  public stage(id: string): void {
+  public stage({ id, name, mime, size, path, identity, managed }: VideoFile): void {
     this.db.transaction(() => {
-      this.db.run("INSERT INTO clips (id) VALUES (?)", [id]);
+      this.db.run("INSERT INTO clips (id, name, mime, size) VALUES (?, ?, ?, ?)", [id, name, mime, size]);
+      // Native selections already have an identity. Record private destinations before writing the first chunk.
+      this.db.run("INSERT INTO video_files (id, path, identity, managed) VALUES (?, ?, NULLIF(?, ''), ?)",
+        [id, path, identity ?? "", Number(managed)]);
       this.hold(id);
     }).immediate();
   }
@@ -80,9 +97,10 @@ class VideoIndex {
     this.db.run("INSERT OR IGNORE INTO drafts SELECT id, ? FROM clips WHERE id = ? AND removed = 0", [process.pid, id]);
   }
 
-  public finish({ name, video }: Attachment): void {
-    const result = this.db.run("UPDATE clips SET name = ?, mime = ?, size = ?, duration = ? WHERE id = ? AND removed = 0",
-      [name, video.mime, video.size, video.duration, video.id]);
+  public finish({ id, identity }: VideoFile): void {
+    if (typeof identity !== "string") { throw new TypeError("Attach the video again."); }
+    const result = this.db.run(`UPDATE video_files SET identity = ? WHERE id = ? AND identity IS NULL
+      AND EXISTS (SELECT 1 FROM clips WHERE clips.id = video_files.id AND removed = 0)`, [identity, id]);
     if (!result.changes) { throw new Error("Attach the video again."); }
   }
 
@@ -94,20 +112,30 @@ class VideoIndex {
     this.db.run("DELETE FROM drafts WHERE pid = ?", [pid]);
   }
 
-  public unused(): string[] {
+  public unused(): RemovedVideo[] {
     this.db.run(`UPDATE clips SET removed = 1 WHERE removed = 0
       AND NOT EXISTS (SELECT 1 FROM drafts WHERE drafts.id = clips.id)
       AND NOT EXISTS (SELECT 1 FROM messages WHERE messages.id = clips.id)`);
-    return this.db.query<{ readonly id: string }, []>("SELECT id FROM clips WHERE removed = 1").all().map(({ id }) => id);
+    return this.db.query<RemovedVideo, []>("SELECT id, path, managed FROM clips LEFT JOIN video_files USING (id) WHERE removed = 1").all();
   }
 
   public cleaned(id: string): void {
     this.db.run("DELETE FROM clips WHERE id = ? AND removed = 1", [id]);
   }
 
+  public location(id: string): VideoLocation | null {
+    return this.db.query<VideoLocation, [string]>(`SELECT path, identity, name, mime, size FROM video_files JOIN clips USING (id)
+      WHERE id = ? AND removed = 0 AND identity IS NOT NULL`).get(id);
+  }
+
+  public entries(threadId: string, clientId: string): FileAttachment[] {
+    return this.db.query<FileRow, [string, string]>(videoFileEntriesSql).all(threadId, clientId)
+      .map(({ name, path, position, id, mime, size }) => ({ name, path, position, video: { file: true, id, mime, size } }));
+  }
+
   public attachment(threadId: string, clientId: string, position: number): Attachment | undefined {
     const row = this.db.query<VideoRow, [string, string, number]>(`SELECT clips.id, name, mime, size, duration
-      FROM messages JOIN clips USING (id) WHERE threadId = ? AND clientId = ? AND position = ?`).get(threadId, clientId, position);
+      FROM messages JOIN clips USING (id) WHERE threadId = ? AND clientId = ? AND position = ? AND duration IS NOT NULL`).get(threadId, clientId, position);
     if (row) {
       const { name, ...video } = row;
       return { name, video: { ...video, posterId: `poster-${video.id}` } };
@@ -121,7 +149,9 @@ class VideoIndex {
       for (const [position, { video }] of images.entries()) {
         if (video) {
           const result = this.db.run(`INSERT INTO messages SELECT ?, ?, ?, id, ?, ? FROM clips
-            WHERE id = ? AND removed = 0 AND duration IS NOT NULL`, [threadId, clientId, position, process.pid, preview, video.id]);
+            WHERE id = ? AND removed = 0 AND CASE WHEN ? THEN
+              EXISTS (SELECT 1 FROM video_files WHERE video_files.id = clips.id AND identity IS NOT NULL)
+              ELSE duration IS NOT NULL END`, [threadId, clientId, position, process.pid, preview, video.id, Number(video.file === true)]);
           if (!result.changes) { throw new Error("Attach the video again."); }
         }
       }
@@ -143,9 +173,7 @@ class VideoIndex {
   }
 
   public preview(threadId: string): string | undefined {
-    return this.db.query<{ preview: string }, [string]>(
-      "SELECT preview FROM messages WHERE threadId = ? AND pending = 0 AND preview <> '' LIMIT 1",
-    ).get(threadId)?.preview;
+    return this.db.query<{ preview: string }, [string]>(videoPreviewSql).get(threadId)?.preview;
   }
 
   public hasVideos(threadId: string): boolean {

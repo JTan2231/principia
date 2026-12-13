@@ -128,31 +128,34 @@ copy. If the copy fails, select the same button again.
 
 ## Attach images and videos
 
-1. Select a model that supports image input.
+1. Open a chat on the [execution device](devices.md#select-a-filesystem).
 2. Select **Attach files**. Choose one or more images or videos. You can
    also drop files on the composer or paste files or a screenshot.
-3. Wait for preparation to finish. Review the attachments in order.
-   Select the play button to watch a video. Select **View frames** to
-   see the exact image that Codex will receive for that video.
-4. Select the remove button beside each file that you want to omit.
-5. Add a question if necessary. Select **Send message**.
+3. Review the files in order. Select the remove button beside a file to
+   omit it. Select a model with image input if you attach images.
+4. Add a question if necessary. Select **Send message**.
 
-For each video, Principia samples up to nine frames at equal intervals.
-It puts the frames in time order on one JPEG contact sheet. Each frame
-has a timestamp. Codex receives this sheet. The original video and its
-audio stay on your Mac. To show a brief event that falls between samples,
-attach a shorter clip or a screenshot.
+For example, attach a recording and enter “Check the audio near the end.”
+Principia gives Codex the filename and absolute path of the complete video.
+The file includes all audio tracks. A model that accepts text can use the
+path. The chat permissions and available tools determine what Codex can
+read and analyze.
+
+**Attach files** uses the original video at its selected location. Keep the
+file there. For a drop or paste, Principia saves a private copy and uses its
+path. Codex keeps the path in the turn context. The current Codex connection
+has no cloud file upload. Use the host desktop for attachments.
 
 | Item | Supported formats and limits |
 | --- | --- |
 | Images | PNG, JPEG, WebP, and GIF. Each image can have up to 32 million pixels. |
-| Videos | MP4, MOV, M4V, and WebM files that the macOS webview can play and seek through. |
-| Message | Up to 16 files and 100 MiB of video in total. Each video counts as one file. |
-| Model input | Up to 12 MiB of encoded images and contact sheets in total. Each sheet counts as one image. |
+| Videos | MP4, MOV, M4V, and WebM. |
+| Message | Up to 16 files and 100 MiB of video in total. |
+| Image input | Up to 12 MiB of encoded images in total. |
 
 If preparation fails, your previous draft stays in the composer. Choose
-fewer files, resize an image, or trim a video. If the player cannot decode
-a video, export it as an MP4 with H.264 video and attach it again.
+fewer files, resize an image, or trim a video. If a selected file moves
+or changes, remove the attachment and attach the file again.
 
 ### Play a saved video
 
@@ -160,14 +163,18 @@ Open the chat in **Chat history**. Select the play button on the video.
 Use the player controls to pause, seek, adjust the volume, or enter full
 screen. Select **Close** to return to the chat.
 
-Principia keeps a private copy of each video, its poster, and its
-contact sheet in the application data directory. Branches can share the
-copy. Principia deletes the copy when you remove the last draft or saved
-message that uses it. The source file stays at its original location.
+Principia shows the filename and size. The webview adds a thumbnail and
+duration when it can decode the file. You can send a video even if the
+preview fails. For local playback, try an MP4 copy with H.264 video.
 
-If the local copy is unavailable, select **View frames** to see the saved
-contact sheet. Attach the source file again to restore playback in a new
-message.
+Branches can share a video. Principia deletes a private copy after you
+remove the last draft or saved message that uses it. Your original file
+stays at its selected location.
+
+Older messages with **View frames** sent a timestamped JPEG to Codex.
+Select **View frames** to see that image. Editing or regenerating the
+message uses the same image. Attach the video again in a new message
+to give Codex access to the complete recording.
 
 ### Receive images
 

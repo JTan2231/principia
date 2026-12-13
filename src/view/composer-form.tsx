@@ -34,8 +34,7 @@ const ComposerForm = ({ workspace, observationDiscussion = false }: {
   const { conversation: { canCompose, isAshtray, generating, sendingDraft }, viewport } = workspace;
   const inputId = React.useId();
   const needsProject = projectRequired(workspace);
-  const { draft, attach, remove, supportsImages } = useComposerImages(workspace);
-  const incompatible = Boolean(draft.images?.length) && !supportsImages;
+  const { draft, attach, incompatible, local, remove } = useComposerImages(workspace);
   const canSend = !needsProject && hasDraftContent(draft) && (draft.staging ?? "") === "" && !incompatible;
   const { change, keyDown, submit } = useComposerInput(workspace, draft, canSend);
   const inputDisabled = !canCompose || sendingDraft || (isAshtray && generating);
@@ -45,9 +44,9 @@ const ComposerForm = ({ workspace, observationDiscussion = false }: {
     {needsProject && <output className="composer-project-prompt">{labels.composerProjectPrompt}</output>}
     <DraftImages images={draft.images} remove={remove} busy={Boolean(draft.staging) || inputDisabled} />
     {Boolean(draft.staging) && <output className="composer-image-status">{draft.staging}</output>}
-    {incompatible && <p className="composer-image-status" role="alert">{labels.selectImageModel}</p>}
+    {Boolean(incompatible) && <p className="composer-image-status" role="alert">{incompatible}</p>}
     {Boolean(draft.imageError) && !incompatible && <p className="composer-image-status" role="alert">{draft.imageError}</p>}
-    <AttachmentPicker attach={attach} supportsImages={supportsImages} disabled={inputDisabled || Boolean(draft.staging) || !supportsImages} />
+    <AttachmentPicker attach={attach} local={local} disabled={inputDisabled || Boolean(draft.staging)} />
     <label className="visually-hidden" htmlFor={inputId}>{labels.messageCodex}</label>
     <textarea id={inputId} ref={viewport.composer} rows={1} value={draft.text} onKeyDown={keyDown} onChange={change}
       placeholder={placeholderFor(workspace, observationDiscussion)} disabled={inputDisabled} maxLength={65_536} />

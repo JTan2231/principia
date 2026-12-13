@@ -154,7 +154,7 @@ const projectInstructionActions = (host: RpcHost): RequestHandlers<"getProjectIn
   },
 });
 
-const navigationActions = (host: RpcHost): RequestHandlers<"addProjectFolder" | "listProjects" | "openChatLink"> => ({
+const navigationActions = (host: RpcHost): RequestHandlers<"addProjectFolder" | "listProjects" | "openChatLink" | "pickAttachments"> => ({
   addProjectFolder: async (): Reply<"addProjectFolder"> => {
     const client = host.codex();
     const paths = await Utils.openFileDialog({
@@ -181,6 +181,13 @@ const navigationActions = (host: RpcHost): RequestHandlers<"addProjectFolder" | 
     if (!Utils.openExternal(url)) {
       throw new Error("Could not open the default browser.");
     }
+  },
+  pickAttachments: async (): Reply<"pickAttachments"> => {
+    const paths = await Utils.openFileDialog({
+      allowedFileTypes: "png,jpg,jpeg,webp,gif,mp4,mov,m4v,webm",
+      allowsMultipleSelection: true, canChooseDirectory: false, canChooseFiles: true,
+    });
+    return host.images.select(paths);
   },
 });
 

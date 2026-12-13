@@ -1,6 +1,6 @@
 import type { AshtrayChat, ChatType, ModelOption, ModelSpeed, PermissionMode } from "#src/shared/rpc";
-import type { DiscussionContinuation, DiscussionRecord, DiscussionSeed, DiscussionSource, ImageInput, OriginalRequest } from "./ashtray";
-import { ashtrayApprovalPrompt, ashtrayRecordLabel, checkImageLimits, checkedConnectionComments, discussionSeed, discussionSource, finalDraftText, originalRequest } from "./ashtray";
+import type { AttachmentInput, DiscussionContinuation, DiscussionRecord, DiscussionSeed, DiscussionSource, OriginalRequest } from "./ashtray";
+import { ashtrayApprovalPrompt, ashtrayRecordLabel, checkAttachmentLimits, checkedConnectionComments, discussionSeed, discussionSource, finalDraftText, originalRequest } from "./ashtray";
 import { imageModel, supportedSpeed } from "./turn-model";
 import { nullable, optional } from "./protocol-fields";
 import type { DeepReadonly } from "#src/shared/readonly";
@@ -22,7 +22,7 @@ type TurnInput = Params<"send">;
 type ApprovalInput = Params<"approveAshtrayDraft">;
 interface Request {
   readonly input: TurnInput;
-  readonly imageInputs?: readonly ImageInput[];
+  readonly attachments?: readonly AttachmentInput[];
   readonly ashtray?: DeepReadonly<AshtrayChat>;
   readonly discussion?: DiscussionSeed;
   readonly discussionContinuation?: DiscussionContinuation;
@@ -118,14 +118,16 @@ class TurnRequests {
     return chatThread(thread, discussion);
   }
 
-  private async modelInputs(images: TurnInput["images"], { model, speed }: MessageSettings): Promise<Pick<Request, "imageInputs"> & { speed?: ModelSpeed }> {
+  private async modelInputs(images: TurnInput["images"], { model, speed }: MessageSettings): Promise<Pick<Request, "attachments"> & { speed?: ModelSpeed }> {
     let selected = optional<DeepReadonly<ModelOption>>();
-    let imageInputs = optional<Request["imageInputs"]>();
+    let attachments = optional<Request["attachments"]>();
     if (images && images.length > 0) {
-      selected = await imageModel(this.options.listModels, model);
-      imageInputs = await this.options.settings.images.inputs(images);
+      attachments = await this.options.settings.images.inputs(images);
+      if (attachments.some((part: Readonly<AttachmentInput>) => part.type !== "video")) {
+        selected = await imageModel(this.options.listModels, model);
+      }
     }
-    return { imageInputs, speed: speed && await supportedSpeed(this.options.listModels, speed, { model, selected }) };
+    return { attachments, speed: speed && await supportedSpeed(this.options.listModels, speed, { model, selected }) };
   }
 
   public async message(input: TurnInput): Promise<Request> {
@@ -147,14 +149,14 @@ class TurnRequests {
     const observation = type === "ashtray-observation";
     const ashtray = type !== "chat";
     this.checkAshtrayAvailable(type, input.threadId, projectId);
-    const { imageInputs, speed } = await this.modelInputs(input.images, settings);
+    const { attachments, speed } = await this.modelInputs(input.images, settings);
     let { permissions } = input;
     if (observation || discussionContinuation) {
       permissions = "read-only";
     }
     return {
+      attachments,
       discussionContinuation,
-      imageInputs,
       input: { ...input, permissions, projectId, speed },
       ...(ashtray && { ashtray: settings.previousDraft ?? { draft: nullable(), ...(observation && { type }) } }),
     };
@@ -175,15 +177,15 @@ class TurnRequests {
 
   private async discussion(input: TurnInput, threadId: string): Promise<Request> {
     const { record, source } = await discussionSource(this.options, threadId);
-    const { imageInputs, model, selected } = await this.discussionImages(input, source);
+    const { attachments, model, selected } = await this.discussionAttachments(input, source);
     const speed = input.speed ?? await this.options.settings.chatSpeeds?.read(threadId);
     let { effort } = input;
     if (!hasText(effort) && model === source.thread.model) {
       effort = optional(source.thread.reasoningEffort);
     }
     return {
+      attachments,
       discussion: discussionSeed(threadId, record, source),
-      imageInputs,
       input: {
         ...input,
         effort,
@@ -195,21 +197,21 @@ class TurnRequests {
     };
   }
 
-  private async discussionImages(
+  private async discussionAttachments(
     input: TurnInput,
-    { originalImages, thread, inheritedImages }: DeepReadonly<DiscussionSource>,
-  ): Promise<{ imageInputs: readonly ImageInput[]; model?: string; selected?: DeepReadonly<ModelOption> }> {
+    { originalAttachments, thread, inheritedImages }: DeepReadonly<DiscussionSource>,
+  ): Promise<{ attachments: readonly AttachmentInput[]; model?: string; selected?: DeepReadonly<ModelOption> }> {
     const images = input.images ?? [];
     const model = input.model ?? optional(thread.model);
     let selected = optional<DeepReadonly<ModelOption>>();
-    if (images.length > 0 || originalImages.length > 0 || inheritedImages === true) {
+    const attachments = [...await this.options.settings.images.inputs(images), ...originalAttachments];
+    if (attachments.some((part: Readonly<AttachmentInput>) => part.type !== "video") || inheritedImages === true) {
       selected = await imageModel(this.options.listModels, model, !hasText(input.model));
     }
-    const imageInputs = [...await this.options.settings.images.inputs(images), ...originalImages];
-    if (originalImages.length > 0) {
-      checkImageLimits(imageInputs, "Reduce the new attachments. The discussion includes attachments from the original request.");
+    if (originalAttachments.length > 0) {
+      checkAttachmentLimits(attachments, "Reduce the new attachments. The discussion includes attachments from the original request.");
     }
-    return { imageInputs, model: selected?.model ?? model, selected };
+    return { attachments, model: selected?.model ?? model, selected };
   }
 
   private async draftSource(threadId: string, clientId: string): Promise<OriginalRequest & { thread: DiscussionSource["thread"] }> {
@@ -217,7 +219,8 @@ class TurnRequests {
       this.options.transport.request("thread/read", { threadId }),
       this.options.history.completedDraftTurn(threadId, clientId),
     ]);
-    return { ...originalRequest(turn, clientId, thread.cwd), thread };
+    const request = await originalRequest({ clientId, cwd: thread.cwd, threadId, turn }, this.options.settings.images.videos);
+    return { ...request, thread };
   }
 
   public async approval({ threadId, draftName, permissions, comments, connectionComments, ciScope }: ApprovalInput): Promise<Request> {
@@ -228,14 +231,14 @@ class TurnRequests {
     const selectedPermissions = implementationPermissions(ashtray, permissions);
     const checkedComments = connectionComments && checkedConnectionComments(ashtray.draft, connectionComments);
     await this.options.requireReview(threadId, ashtray);
-    const { original, imageInputs, thread } = await this.draftSource(threadId, ashtray.clientId);
+    const { original, attachments, thread } = await this.draftSource(threadId, ashtray.clientId);
     if (ciScope && (!hasText(thread.projectId) || !this.options.settings.managedCi)) {
       throw new Error("Select a project folder with a Telete workflow.");
     }
     return {
       ashtray,
+      attachments,
       ciScope,
-      imageInputs,
       input: {
         effort: optional(thread.reasoningEffort),
         model: optional(thread.model),

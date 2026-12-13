@@ -44,6 +44,7 @@ function generation(target: string, source: Generation): Generation {
   };
 }
 type RequestParams = {
+  images?: readonly unknown[];
   threadId?: string;
   projectId?: string;
   draftDiscussion?: { threadId: string };
@@ -314,6 +315,7 @@ export class Network {
     }
     if (method === "getManagedCiOptions") return null;
     if (method === "readMarkdownImage") throw new Error("Open attachments on the host.");
+    if (method === "send" && params?.images?.length) throw new Error("Attach files on the host.");
     if (!this.state.hosts.has(target) || this.state.hosts.get(target)?.stale)
       throw new Error("Host offline. Reconnect in Devices.");
     const fields = { ...params };
