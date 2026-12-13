@@ -94,10 +94,13 @@ deletions has three slides.
 | 2 | Second addition | — | Second deletion |
 | 3 | Third addition | — | — |
 
-Select **Next slide** or scroll down over the slide to move forward.
-Select **Previous slide** or scroll up to go back. Scroll through long
-changes, references, or comments first. At the end of the content, continue
-to scroll in the same direction to change slides.
+Press **Right Arrow** or select **Next slide** to move forward.
+Press **Left Arrow** or select **Previous slide** to go back.
+The arrow keys work as soon as you select **Slides**.
+
+Scroll down over the slide to move forward. Scroll up to go back.
+Scroll through long changes, references, or comments first. At the end
+of the content, continue to scroll in the same direction to change slides.
 
 Slides follow matrix row and column order within each layer. As you move
 between layers, the selected layer tab changes automatically. Navigation
