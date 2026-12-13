@@ -16,6 +16,7 @@ export = {
       legal: "legal",
       "node_modules/@napi-rs/canvas": "node_modules/@napi-rs/canvas",
       "node_modules/@napi-rs/canvas-darwin-arm64": "node_modules/@napi-rs/canvas-darwin-arm64",
+      "node_modules/mermaid/dist/mermaid.min.js": "views/main/mermaid.min.js",
       "src/filesystem/read.ts": "src/filesystem/read.ts",
       "src/profile": "src/profile",
       "src/view/framebook.html": "views/framebook/index.html",

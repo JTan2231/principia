@@ -41,6 +41,9 @@ const server = Bun.serve({
         return new Response(html, { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
       if (url.pathname === "/index.js")
         return new Response(script, { headers: { ...headers, "Content-Type": "text/javascript" } });
+      if (url.pathname === "/mermaid.min.js")
+        return new Response(Bun.file(join(import.meta.dir, "../../node_modules/mermaid/dist/mermaid.min.js")),
+          { headers: { ...headers, "Content-Type": "text/javascript" } });
       if (url.pathname === "/styles.css")
         return new Response(css, { headers: { ...headers, "Content-Type": "text/css" } });
     }

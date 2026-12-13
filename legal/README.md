@@ -8,6 +8,7 @@
 | Rusty V8 152.2.0 and V8 15.2.124.1 | [Rusty V8 license](codex/RUSTY-V8.LICENSE), [V8 license](codex/V8.LICENSE), [Codex release assets](https://github.com/openai/codex/releases/tag/rusty-v8-v152.2.0). |
 | ripgrep 16.0.0 | MIT or Unlicense. [Release](https://github.com/BurntSushi/ripgrep/releases/tag/16.0.0), [copying terms](ripgrep/COPYING), [MIT license](ripgrep/LICENSE-MIT), [Unlicense](ripgrep/UNLICENSE). |
 | Electrobun 2.0.8 | MIT. [Release](https://github.com/blackboardsh/electrobun/releases/tag/v2.0.8), [license](runtime/electrobun.LICENSE). |
+| Mermaid 12.4.1 | MIT. [Source](https://github.com/mermaid-js/mermaid/tree/mermaid%4012.4.1), [license](runtime/mermaid.LICENSE), [upstream notices](runtime/mermaid.THIRD_PARTY_NOTICES), [bundled dependency licenses and elkjs source](runtime/mermaid-dependencies.LICENSE). |
 | @napi-rs/canvas and @napi-rs/canvas-darwin-arm64 1.2.1 | MIT. [Source](https://github.com/Brooooooklyn/canvas), [license and Chromium notice](runtime/canvas.LICENSE). The native package includes its component inventory in `sbom.cdx.json`. |
 | React and React DOM 19.3.1, Scheduler 0.28.0 | MIT. [React license](runtime/react.LICENSE), [React DOM license](runtime/react-dom.LICENSE), [Scheduler license](runtime/scheduler.LICENSE). |
 | Bun 1.4.4 | Bun is MIT. The linked JavaScriptCore and WebKit code has LGPL terms. [Bun license and relinking information](runtime/bun.LICENSE.md), [release](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.4). |

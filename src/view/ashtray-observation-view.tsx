@@ -1,10 +1,16 @@
-import { AshtrayMatrix } from "./ashtray-matrix";
 import type { AshtrayObservation } from "./snapshots";
+import { LayerDiagram } from "./layer-diagram";
 import { Markdown } from "./markdown";
 import { PanelTabs } from "./panel-tabs";
 import React from "react";
 import { labels } from "./labels";
+import { observationDiagram } from "./observation-diagram";
 import { useRecordScroll } from "./use-record-scroll";
+
+const pairLabel = (first: string, second: string): string => {
+  if (first === second) { return `Within ${first}`; }
+  return `${first} — ${second}`;
+};
 
 const AshtrayObservationView = ({ observation, openLink }: {
   readonly observation: AshtrayObservation;
@@ -17,13 +23,14 @@ const AshtrayObservationView = ({ observation, openLink }: {
   const systems = React.useMemo(() => observation.systems.toSorted(), [observation.systems]);
   const layer = options.find(option => option.value === selectedLayer)?.value ??
     options.find(option => observation.connections.some(connection => connection.layer === option.value))?.value ?? options.at(0)?.value ?? "";
-  const entries = React.useMemo(() => observation.connections.filter(connection => connection.layer === layer), [layer, observation.connections]);
-  const renderCell = React.useCallback((connections?: AshtrayObservation["connections"]): React.ReactNode => {
-    if (!connections) { return <span className="visually-hidden">{labels.noConnections}</span>; }
-    return <ul className="ashtray-changes">{connections.map(connection => (
-      <li key={connection.id}><Markdown text={connection.description} openLink={openLink} /></li>
-    ))}</ul>;
-  }, [openLink]);
+  const entries = React.useMemo(() => observation.connections.filter(connection => connection.layer === layer)
+    .toSorted((left, right) => left.id - right.id), [layer, observation.connections]);
+  const source = React.useMemo(() => observationDiagram(systems, entries), [systems, entries]);
+
+  const descriptions = entries.map(({ id, pair: [first, second], description }) => <div key={id}>
+    <dt><span>{`c${id}`}</span>{pairLabel(first, second)}</dt>
+    <dd><Markdown text={description} openLink={openLink} /></dd>
+  </div>);
 
   return <section ref={record} className="ashtray-draft ashtray-observation" aria-labelledby={titleId}>
     <header className="ashtray-draft-heading">
@@ -32,8 +39,12 @@ const AshtrayObservationView = ({ observation, openLink }: {
     </header>
     <PanelTabs label="Layers" variant="layer" options={options}
       value={layer} onSelect={setSelectedLayer} focusPanel>
-      <AshtrayMatrix rowSystems={systems} columnSystems={systems} entries={entries} caption={`${labels.connectionsBySystem}${layer}`}
-        empty={labels.noSystemsInThisObservation} renderCell={renderCell} />
+      {systems.length === 0 && <p className="ashtray-empty">{labels.noSystemsInThisObservation}</p>}
+      {systems.length > 0 && entries.length === 0 && <p className="ashtray-empty">{labels.noConnections}</p>}
+      {systems.length > 0 && <LayerDiagram key={source} source={source} layer={layer} systems={systems} />}
+      {entries.length > 0 && <dl className="observation-connections" aria-label={`${labels.connectionsBySystem}${layer}`}>
+        {descriptions}
+      </dl>}
     </PanelTabs>
   </section>;
 };

@@ -1278,6 +1278,48 @@ p, h1, h2 { margin: 0; }
 
 .ashtray-observation > .ashtray-layer-panel { margin-top: 10px; }
 
+.observation-layout {
+  position: fixed;
+  inset: 0;
+  visibility: hidden;
+  overflow: hidden;
+  pointer-events: none;
+  font: 16px system-ui, sans-serif;
+}
+.observation-diagram {
+  flex: none;
+  width: max-content;
+  min-width: 100%;
+  padding: 16px;
+}
+.observation-diagram img { display: block; margin-inline: auto; }
+.ashtray-observation .ashtray-empty, .observation-connections {
+  position: sticky;
+  left: 0;
+  flex: none;
+  overflow-wrap: anywhere;
+}
+.observation-connections {
+  margin: 0;
+  padding-inline: 20px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.observation-connections > div { padding-block: 14px; }
+.observation-connections > div + div { border-top: 1px solid var(--line); }
+.observation-connections dt { font-weight: 600; }
+.observation-connections dt span {
+  display: inline-block;
+  margin-inline-end: 8px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--primary-light);
+  color: var(--primary-dark);
+  font: 600 12px/1.5 ui-monospace, monospace;
+}
+.observation-connections dd { margin: 6px 0 0; }
+
 .ashtray-operation-panel:focus-visible, .ashtray-observation > .ashtray-layer-panel:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .ashtray-empty { padding: 24px 16px; color: var(--muted); font-size: 13px; }
 

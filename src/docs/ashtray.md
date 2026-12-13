@@ -4,7 +4,7 @@ An Ashtray draft describes proposed changes by system pair, layer, and type
 of change. Approve a saved draft to start implementation in its source chat.
 
 An Ashtray observation records current connections between systems. Open a
-saved observation to read its matrices and discuss them.
+saved observation to see a diagram for each layer and discuss the connections.
 
 Codex generates drafts and observations. Principia saves them directly
 with the built-in [Ashtray app](../../apps/ashtray/README.md). Each project
@@ -307,20 +307,34 @@ Deletion removes their local chat history. Saved proposal files stay in Ashtray.
 Codex uses **Read-only** access to record the connections. It describes each
 connection on one line and groups related connections into named layers.
 
-When the chat shows **Saved to Ashtray**, select a layer to see its matrix.
-Read connections within one system on the diagonal. Read connections
-between two systems in the cell for that pair. The **Chat log** stays
-visible beside or below the matrix. Use the
+When the chat shows **Saved to Ashtray**, select a layer tab to see its
+Mermaid diagram. Principia lists the layers in alphabetical order. It opens
+the first layer that has connections.
+
+Each box shows one system. A line connects two systems. A loop shows a
+connection within one system. A box without a line or loop shows a system
+that has no connections in this layer.
+
+Read the connection IDs on each line or loop. For example, a line with
+`c2, c5` has two connections. Find each ID in the list below the diagram
+to read the system pair and the full description. The list follows ID order.
+
+Mermaid supports up to 500 lines and loops in total and 50,000 characters
+of generated diagram code per layer. If Principia cannot display the diagram,
+you can still read the system names and the full connection list.
+
+Scroll horizontally or vertically to see a large diagram. The **Chat log**
+stays visible beside or below the diagram. Use the
 [sidebar divider](#resize-the-chat-sidebar) to adjust the layout.
 
 When you return to the tab, Principia restores the selected layer and
-the horizontal and vertical scroll positions of the matrix.
+the horizontal and vertical scroll positions of the layer.
 
 ## Discuss an observation
 
 1. Open a saved observation. In the **Chat log** sidebar, select
    **Discuss observation**.
-2. Enter a question and select **Send message**. The matrix stays visible
+2. Enter a question and select **Send message**. The diagram stays visible
    beside **Observation discussion**.
 3. Select **Chat log** to return to the source conversation.
 
