@@ -5,7 +5,6 @@ import { optionalAttribute } from "./optional-attribute";
 
 const commentRows = 3;
 const commentLimit = 65_536;
-const focusComment = (input: Readonly<Pick<HTMLTextAreaElement, "focus">> | null): void => { input?.focus(); };
 
 const actionText = (expanded: boolean, hasComment: boolean): string => {
   if (expanded) {
@@ -28,6 +27,12 @@ const ConnectionComment = ({ connectionId, descriptionId, review, expanded, onTo
   const id = React.useId();
   const actionId = `${id}-action`;
   const button = React.useRef<HTMLButtonElement>(null);
+  const input = React.useRef<HTMLTextAreaElement>(null);
+  const wasExpanded = React.useRef(expanded);
+  React.useLayoutEffect(() => {
+    if (expanded && !wasExpanded.current) { input.current?.focus(); }
+    wasExpanded.current = expanded;
+  }, [expanded]);
   const hasComment = comment.trim() !== "";
   const edit = React.useCallback((event: React.ChangeEvent<HTMLTextAreaElement>) => {
     review.onComment({ connectionId, text: event.currentTarget.value });
@@ -47,7 +52,7 @@ const ConnectionComment = ({ connectionId, descriptionId, review, expanded, onTo
       <span id={actionId} className="visually-hidden">{actionText(expanded, hasComment)}</span>
       <Icon name="message" />
     </button>
-    {expanded && <textarea id={id} ref={focusComment} className="ashtray-connection-comment" rows={commentRows}
+    {expanded && <textarea id={id} ref={input} className="ashtray-connection-comment" rows={commentRows}
       maxLength={commentLimit} aria-label="Comment" aria-describedby={descriptionId}
       disabled={review.disabled} value={comment} onChange={edit} onKeyDown={close} />}
   </>;

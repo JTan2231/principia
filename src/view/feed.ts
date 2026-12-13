@@ -25,7 +25,7 @@ interface FeedQuery<Result> {
   readonly ready: boolean;
   readonly revision: number;
   readonly read: (cursor?: string) => Promise<Result>;
-  readonly pageCursor?: (page: Result) => string | null;
+  readonly pageCursor?: (page: Result, loaded: number, previous: number) => string | null;
 }
 interface ReadRange {
   readonly cursor?: string;
@@ -34,16 +34,17 @@ interface ReadRange {
 }
 
 const readPages = async <Result>({ read, pageCursor }: Pick<FeedQuery<Result>, "read" | "pageCursor">, range: ReadRange): Promise<Result[]> => {
-  const page = await read(range.cursor);
-  const pages = [page];
-  if (hasText(range.cursor) || !pageCursor) { return pages; }
-  let cursor = pageCursor(page);
-  while (hasText(cursor) && pages.length < range.count && range.current()) {
+  const pages: Result[] = [];
+  const seen = new Set<string>();
+  let { cursor } = range;
+  do {
     // oxlint-disable-next-line eslint/no-await-in-loop -- Each response supplies the next cursor.
-    const more = await read(cursor);
-    pages.push(more);
-    cursor = pageCursor(more);
-  }
+    const page = await read(cursor);
+    pages.push(page);
+    seen.add(cursor ?? "");
+    cursor = pageCursor?.(page, pages.length, range.count) ?? "";
+    // A manual request adds one page. Refreshes can span several pages.
+  } while (!hasText(range.cursor) && hasText(cursor) && !seen.has(cursor) && range.current());
   return pages;
 };
 

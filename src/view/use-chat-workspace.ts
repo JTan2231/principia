@@ -21,37 +21,9 @@ interface ChatWorkspaceResult {
   readonly removeDeletedChat: (id: string) => void;
   readonly settings: ReturnType<typeof useChatSettings>;
   readonly stagingKeys: React.RefObject<Set<string>>;
+  readonly visible: boolean;
   readonly viewport: ReturnType<typeof useWorkspaceViewport>;
 }
-
-const useWorkspaceLayout = ({
-  viewport,
-  navigation,
-  feeds,
-  conversation,
-  draft,
-  visible,
-}: Pick<ChatWorkspaceResult, "viewport" | "navigation" | "feeds" | "conversation"> & {
-  readonly draft: string;
-  readonly visible: boolean;
-}): void => {
-  const { sizeComposer, restorePosition } = viewport;
-  const { draftKey, selectedId, lateActivity } = navigation;
-  const { chat, live } = feeds;
-  const { canCompose, activityGrouped, activityLabel, review, sendingDraft } = conversation;
-  const { busy, pages } = chat;
-  const { revision } = review.controls;
-
-  useEffect(() => {
-    if (visible) { sizeComposer(); }
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Remeasure the text area after its text or mount changes.
-  }, [canCompose, draft, draftKey, sizeComposer, visible]);
-
-  useEffect(() => {
-    if (visible) { restorePosition(busy); }
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Restore scrolling after the transcript content changes.
-  }, [activityGrouped, activityLabel, busy, lateActivity, live, pages, restorePosition, revision, selectedId, sendingDraft, visible]);
-};
 
 interface WorkspaceOptions {
   readonly discussionSourceId?: string;
@@ -135,8 +107,9 @@ const useChatWorkspace = (
   { discussionSourceId, visible = true }: WorkspaceOptions = {},
 ): ChatWorkspaceResult => {
   const actions = useWorkspaceActions(bridge);
-  const viewport = useWorkspaceViewport();
-  const navigation = useWorkspaceNavigation(viewport, actions.setActionError, Boolean(discussionSourceId));
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const navigation = useWorkspaceNavigation(composer, actions.setActionError, Boolean(discussionSourceId));
+  const viewport = useWorkspaceViewport(composer, navigation.position.transcript);
   const connection = useWorkspaceConnection(bridge, navigation);
   const feeds = useWorkspaceFeeds(bridge, connection, navigation);
   const { settings, target } = useWorkspaceSettings({ bridge, connection, discussionSourceId, feeds, navigation });
@@ -150,18 +123,10 @@ const useChatWorkspace = (
     navigation,
     settings,
   });
-  useWorkspaceLayout({
-    conversation,
-    draft: delivery.drafts[navigation.draftKey]?.text ?? "",
-    feeds,
-    navigation,
-    viewport,
-    visible: visible && navigation.surface === "chat",
-  });
   return {
     actions, bridge, connection, conversation, delivery, discussionSourceId, feeds, navigation,
     removeDeletedChat: useDeletedChats({ bridge, conversation, delivery, feeds, navigation, settings }),
-    settings, stagingKeys: useStagingKeys(bridge), viewport,
+    settings, stagingKeys: useStagingKeys(bridge), viewport, visible: visible && navigation.surface === "chat",
   };
 };
 

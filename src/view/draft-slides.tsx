@@ -10,15 +10,15 @@ import { useDraftWheel } from "./use-draft-wheel";
 const slideStep = 1;
 
 const useSlideFocus = (): React.RefCallback<HTMLElement> => {
-  const opening = React.useRef(true);
+  const previous = React.useRef<Readonly<Pick<HTMLElement, "focus">> | null>(null);
   return React.useCallback((content: Readonly<Pick<HTMLElement, "focus">> | null) => {
-    if (!content) { return; }
+    if (!content || content === previous.current) { return; }
     // Each slide replaces the scroll region. Keep focus on other controls, especially the layer tabs.
     const { activeElement, body } = globalThis.document;
-    if (opening.current || activeElement === body || (activeElement instanceof HTMLButtonElement && activeElement.disabled)) {
+    if (!previous.current || activeElement === body || (activeElement instanceof HTMLButtonElement && activeElement.disabled)) {
       content.focus({ preventScroll: true });
     }
-    opening.current = false;
+    previous.current = content;
   }, []);
 };
 

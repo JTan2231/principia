@@ -28,7 +28,7 @@ const RevisionActivity = ({ revision, copyMessageText }: {
     }
     return <ActivityRow key={entry.id} message={entry} copyMessageText={copyMessageText} />;
   });
-  return <article className="turn" aria-label="Draft revision">
+  return <article data-turn-id={revision.revisionId} className="turn" aria-label="Draft revision">
     <h3 className="revision-log-heading">{labels.draftRevision}</h3>
     {messages}
     {"error" in revision && hasText(revision.error) && <p className="generation-error" role="alert">{revision.error}</p>}

@@ -1,6 +1,6 @@
 import type { AppState, AshtrayChat, ChatPage, ChatSummary, Generation, ProjectFolder } from "./snapshots";
 import type { DraftApproval, HistoryPage, HistoryType } from "./chat-groups";
-import { useCallback, useState } from "react";
+import { useCallback, useLayoutEffect, useState } from "react";
 import type { AppBridge } from "#src/shared/rpc";
 import { generationFor } from "./conversation";
 import { hasText } from "#src/shared/text";
@@ -10,7 +10,7 @@ import type { useWorkspaceNavigation } from "./use-workspace-navigation";
 import { withPendingChats } from "./chat-groups";
 
 type Connection = Pick<ReturnType<typeof useWorkspaceConnection>, "appState" | "generations" | "ready" | "revision" | "projectRevision" | "chatRevision">;
-type Navigation = Pick<ReturnType<typeof useWorkspaceNavigation>, "selected" | "selectedId" | "composerProjectId" | "submission">;
+type Navigation = Pick<ReturnType<typeof useWorkspaceNavigation>, "position" | "selected" | "selectedId" | "composerProjectId" | "submission">;
 type ChatFeedsResult = ReturnType<typeof usePages> & ReturnType<typeof useGroups> & {
   readonly activeChat?: ChatSummary;
   readonly ashtray?: AshtrayChat;
@@ -22,9 +22,12 @@ type ChatFeedsResult = ReturnType<typeof usePages> & ReturnType<typeof useGroups
   readonly projectId?: string | null;
 };
 const lastPage = -1;
-const historyCursor = (page: HistoryPage): string | null => page.nextCursor;
+const historyCursor = (page: HistoryPage, loaded: number, previous: number): string | null => {
+  if (loaded < previous) { return page.nextCursor; }
+  return "";
+};
 
-const usePages = (bridge: AppBridge, connection: Connection, selectedId?: string): {
+const usePages = (bridge: AppBridge, connection: Connection, { selectedId, position: { transcript } }: Navigation): {
   readonly history: ReturnType<typeof useFeed<HistoryPage>>;
   readonly chat: ReturnType<typeof useFeed<ChatPage>>;
   readonly projects: ReturnType<typeof useFeed<readonly ProjectFolder[]>>;
@@ -38,7 +41,8 @@ const usePages = (bridge: AppBridge, connection: Connection, selectedId?: string
   }, [bridge, selectedId]);
   const history = useFeed<HistoryPage>({ key: "history", pageCursor: historyCursor, read: readHistory, ready, revision });
   const projects = useFeed<readonly ProjectFolder[]>({ key: "projects", read: readProjects, ready, revision: projectRevision });
-  const chat = useFeed<ChatPage>({ key: selectedId, read: readChat, ready, revision: chatRevision });
+  const chat = useFeed<ChatPage>({ key: selectedId, pageCursor: transcript.restoreCursor, read: readChat, ready, revision: chatRevision });
+  useLayoutEffect(() => { transcript.rememberPage(chat.pages.at(lastPage)); }, [chat.pages, transcript]);
   return { chat, history, projects };
 };
 
@@ -83,7 +87,7 @@ const activeSummary = (navigation: Navigation, listed: ReadonlyMap<string, ChatS
   return navigation.selected?.summary;
 };
 const useChatFeeds = (bridge: AppBridge, connection: Connection, navigation: Navigation): ChatFeedsResult => {
-  const pages = usePages(bridge, connection, navigation.selectedId);
+  const pages = usePages(bridge, connection, navigation);
   const groups = useGroups(pages, connection.generations);
   const live = liveGeneration(navigation, connection.generations, connection.appState);
   const page = pages.chat.pages.at(0);

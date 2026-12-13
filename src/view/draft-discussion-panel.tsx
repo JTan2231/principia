@@ -23,7 +23,7 @@ const DraftDiscussionPanel = ({ bridge, chatType, projectId, sourceId, labelId, 
   React.useEffect(() => {
     if (open && canCompose && !focused.current) {
       focused.current = true;
-      composer.current?.focus();
+      composer.current?.focus({ preventScroll: true });
     }
   }, [canCompose, composer, open]);
   const jump = !following && <button type="button" className="text-button" onClick={handleJumpToLatest}>{labels.jumpToLatest}</button>;
@@ -34,7 +34,7 @@ const DraftDiscussionPanel = ({ bridge, chatType, projectId, sourceId, labelId, 
     <div className="draft-discussion-composer">
       {discussion.connection.ready && !discussion.connection.signedIn && <p>{labels.signedOutNotice}</p>}
       {jump}
-      <ComposerForm workspace={discussion} observationDiscussion={observationDiscussion} />
+      <ComposerForm key={discussion.navigation.activeTabId} workspace={discussion} observationDiscussion={observationDiscussion} />
     </div>
   </div>;
 };

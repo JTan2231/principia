@@ -14,7 +14,7 @@ const SidebarLog = ({ workspace, openConfirmation, discussionOpen, labelId }: Tr
   </div>;
   return <div className="ashtray-sidebar-panel" hidden={discussionOpen}>
     {jump}
-    <TranscriptRegion workspace={workspace} openConfirmation={openConfirmation} labelId={labelId} />
+    <TranscriptRegion hidden={discussionOpen} workspace={workspace} openConfirmation={openConfirmation} labelId={labelId} />
     {Boolean(workspace.conversation.ashtrayDraft) && <AshtrayDraftFooter workspace={workspace} />}
   </div>;
 };

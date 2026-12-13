@@ -1,6 +1,10 @@
 import type { ChatSummary, NewChatDefaults } from "./snapshots";
 import type { ChatType } from "#src/shared/rpc";
+import type { ComposerPosition } from "./use-composer-position";
 import type { LateActivity } from "./conversation";
+import type { TranscriptState } from "./transcript-position";
+import { createRef } from "react";
+import { createTranscriptState } from "./transcript-position";
 
 interface SelectedChat {
   readonly lateActivity?: LateActivity;
@@ -37,7 +41,14 @@ type NavigationView =
   | { readonly kind: "chat"; readonly chat: SelectedChat }
   | { readonly kind: "telete" };
 
+// Keep the same refs when a tab receives a new summary or finishes its first send.
+interface TabPosition {
+  readonly composer: React.RefObject<ComposerPosition | null>;
+  readonly transcript: TranscriptState;
+}
+
 interface WorkspaceTab {
+  readonly position: TabPosition;
   readonly id: string;
   readonly view: NavigationView;
 }
@@ -50,7 +61,9 @@ interface WorkspaceTabs {
 const idWords = 4;
 const last = -1;
 const createTab = (view: NavigationView): WorkspaceTab => ({
-  id: `tab-${globalThis.crypto.getRandomValues(new Uint32Array(idWords)).join("-")}`, view,
+  id: `tab-${globalThis.crypto.getRandomValues(new Uint32Array(idWords)).join("-")}`,
+  position: { composer: createRef<ComposerPosition>(), transcript: createTranscriptState() },
+  view,
 });
 
 const initialTabs = (discussion: boolean): WorkspaceTabs => {
@@ -61,7 +74,7 @@ const initialTabs = (discussion: boolean): WorkspaceTabs => {
 };
 
 const replaceView = (workspace: WorkspaceTabs, tab: WorkspaceTab, view: NavigationView): WorkspaceTabs => {
-  const replacement = { id: tab.id, view };
+  const replacement = { ...tab, view };
   const substitute = (item: WorkspaceTab): WorkspaceTab => {
     if (item.id === tab.id) { return replacement; }
     return item;

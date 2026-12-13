@@ -419,7 +419,7 @@ export function RemoteJobs({ open }: { open: (id: string) => void }) {
             </strong>
             {!host.snapshot.turns.length && <small>No active jobs.</small>}
             {host.snapshot.turns.map((turn) => (
-              <div key={JSON.stringify([turn.threadId, turn.turnId])}>
+              <div key={JSON.stringify([turn.threadId, turn.turnId])} data-job-id={JSON.stringify(["remote", target, turn.threadId, turn.turnId])}>
                 <button
                   type="button"
                   disabled={!turn.chatId || host.stale}

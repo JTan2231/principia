@@ -34,7 +34,7 @@ const ChatComposer = ({
           statusText={statusText}
         />
       )}
-      {!showSignIn && <ComposerForm workspace={workspace} />}
+      {!showSignIn && <ComposerForm key={workspace.navigation.activeTabId} workspace={workspace} />}
     </div>
   );
 };

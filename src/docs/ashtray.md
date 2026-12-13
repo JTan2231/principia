@@ -43,12 +43,19 @@ guidelines edits.
 Review permissions before you send a draft request. The [chat permission
 modes](conversations.md#permissions) also apply to drafting.
 
-Each saved draft opens in **Matrix** mode. Select **Slides** or **Matrix**
+Each saved draft first opens in **Matrix** mode. Select **Slides** or **Matrix**
 beside **Show references** to switch views. The selected layer stays active.
 
 Turn on **Show references** to see references below each change. The switch
 starts off when you open a draft. The setting applies to both views, all
 layers, and all change types.
+
+When you return to an [open tab](conversations.md#use-workspace-tabs),
+Principia restores the view, layer, change type for each layer, and
+**Show references** setting. It keeps the same slide or matrix rows and
+columns. It also keeps your scroll position in the slide and each visible
+cell, the open comment, and expanded CI details for available runs.
+A replacement draft opens with the initial settings.
 
 The **Chat log** sidebar is to the right of the draft. In a narrow window,
 the sidebar is below the draft.
@@ -117,6 +124,10 @@ is below the main pane.
 
 The **Chat log** and the discussion panel share the sidebar. Principia keeps
 your selected width and height for the current app session.
+
+Each draft and observation tab keeps the panel and discussion you selected.
+The **Chat log** and each saved discussion keep separate
+[reading positions](conversations.md#use-workspace-tabs).
 
 ## Discuss a draft
 
@@ -300,6 +311,9 @@ Read connections within one system on the diagonal. Read connections
 between two systems in the cell for that pair. The **Chat log** stays
 visible beside or below the matrix. Use the
 [sidebar divider](#resize-the-chat-sidebar) to adjust the layout.
+
+When you return to the tab, Principia restores the selected layer and
+the horizontal and vertical scroll positions of the matrix.
 
 ## Discuss an observation
 

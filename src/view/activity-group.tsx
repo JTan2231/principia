@@ -14,8 +14,8 @@ const ActivityGroup = ({ group, copyMessageText }: {
   const { status, label, runningLabel } = latest.activity;
   let summary = label;
   if (status === "running") { summary = `${runningLabel}…`; }
-  return <details className="activity-group">
-    <summary>{summary}</summary>
+  return <details data-group-id={group.id} className="activity-group">
+    <summary data-message-id={`group:${group.id}`}>{summary}</summary>
     <div className="activity-group-rows">
       {messages.map(message => <ActivityRow key={message.id} message={message} copyMessageText={copyMessageText} />)}
     </div>

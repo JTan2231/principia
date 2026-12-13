@@ -14,7 +14,7 @@ const ActivityRow = ({ message, copyMessageText }: {
     <span className="activity-label">{label}</span>
     <span>{activityStatus[status]}</span>
   </p>;
-  return <div className="message message-activity">
+  return <div data-message-id={message.id} className="message message-activity">
     {activityHeading}
     <MessageImages images={message.images} />
     {message.text && <p className="activity-detail">{message.text}</p>}

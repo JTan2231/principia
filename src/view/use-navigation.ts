@@ -108,7 +108,7 @@ const useSubmissionActions = ({ current, setTabs }: Store): SubmissionActions =>
   return { failFirstSend, observeAppState, resolveFirstSend, startFirstSend };
 };
 
-const navigationSelection = ({ id, view }: WorkspaceTab): Selection => {
+const navigationSelection = ({ id, view }: Pick<WorkspaceTab, "id" | "view">): Selection => {
   if (view.kind === "chat") { return { draftKey: view.chat.id, selected: view.chat }; }
   if (view.kind === "telete" || view.kind === "framebook") { return { draftKey: id }; }
   if (view.kind === "first-send") { return { ...navigationSelection({ id, view: view.composer }), submission: view }; }

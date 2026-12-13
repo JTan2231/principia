@@ -2,6 +2,7 @@ import type { ChatWorkspace } from "./use-chat-workspace";
 import type { MessageDraft } from "./message-draft";
 import React from "react";
 import { composerMessage } from "./composer-message";
+import { useComposerPosition } from "./use-composer-position";
 
 const useComposerInput = (workspace: ChatWorkspace, draft: MessageDraft, canSend: boolean): {
   readonly submit: (event?: React.SubmitEvent<HTMLFormElement>) => void;
@@ -9,6 +10,7 @@ const useComposerInput = (workspace: ChatWorkspace, draft: MessageDraft, canSend
   readonly change: (event: React.ChangeEvent<HTMLTextAreaElement>) => void;
 } => {
   const { delivery, navigation, conversation, actions, viewport } = workspace;
+  useComposerPosition(workspace, draft.text);
   const change = React.useCallback((event: React.ChangeEvent<HTMLTextAreaElement>) => {
     const text = event.currentTarget.value;
     delivery.setDraft(navigation.draftKey, previous => ({ ...previous, text }));

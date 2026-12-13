@@ -6,6 +6,7 @@ import { closeFramebook } from "./framebook-sessions";
 
 interface TabNavigation {
   readonly activeTabId: string;
+  readonly afterTabRender: (action: () => void) => void;
   readonly chooseTabType: (type: TabType) => void;
   readonly closeChat: (threadId: string) => void;
   readonly closeTab: (id: string) => void;
@@ -16,6 +17,7 @@ interface TabNavigation {
   readonly openChat: (chat: SelectedChat) => void;
   readonly openComposer: (projectId?: string | null, recoveredOptions?: NewChatDefaults) => string;
   readonly openTelete: () => void;
+  readonly position: WorkspaceTab["position"];
   readonly rememberChat: (summary: ChatSummary) => void;
   readonly selectTab: (id: string) => void;
   readonly setFramebookTitle: (tabId: string, title: string) => void;
@@ -24,7 +26,7 @@ interface TabNavigation {
   readonly view: NavigationView;
 }
 
-const useTabStore = (resetView: () => void, discussion: boolean): Pick<TabNavigation, "activeTabId" | "current" | "setTabs" | "tabs" | "view"> => {
+const useTabStore = (resetView: () => void, discussion: boolean): Pick<TabNavigation, "activeTabId" | "afterTabRender" | "current" | "position" | "setTabs" | "tabs" | "view"> => {
   const [workspace, setWorkspace] = useState(() => initialTabs(discussion));
   // Bridge notifications and send replies can arrive between React renders.
   const current = useRef(workspace);
@@ -35,7 +37,13 @@ const useTabStore = (resetView: () => void, discussion: boolean): Pick<TabNaviga
     setWorkspace(next);
     if (next.active.id !== previous.active.id) { resetView(); }
   }, [resetView]);
-  return { activeTabId: workspace.active.id, current, setTabs, tabs: workspace.tabs, view: workspace.active.view };
+  const afterTabRender = useCallback((action: () => void) => {
+    const { id } = current.current.active;
+    globalThis.requestAnimationFrame(() => {
+      if (current.current.active.id === id) { action(); }
+    });
+  }, []);
+  return { activeTabId: workspace.active.id, afterTabRender, current, position: workspace.active.position, setTabs, tabs: workspace.tabs, view: workspace.active.view };
 };
 
 const useOpenTabs = ({ current, setTabs }: Pick<TabNavigation, "current" | "setTabs">, discussion: boolean): Pick<TabNavigation, "openChooser" | "openComposer" | "openChat" | "openTelete" | "selectTab"> => {

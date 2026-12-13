@@ -6,6 +6,7 @@ import { DraftSlides } from "./draft-slides";
 import { PanelTabs } from "./panel-tabs";
 import React from "react";
 import { isDefined } from "#src/shared/optional";
+import { useRecordScroll } from "./use-record-scroll";
 
 const operations = [
   { label: "Add", value: "addition" },
@@ -46,9 +47,11 @@ const useDraftPosition = (draft: AshtrayDraft, layers: readonly string[]): {
   readonly selectLayer: (next: string) => void;
   readonly setPosition: (next: DraftPosition) => void;
 } => {
-  const [position, setPosition] = React.useState<DraftPosition>(() => ({
+  const initialPosition = (): DraftPosition => ({
     layer: layers.find(name => draft.changes.some(change => change.layer === name)) ?? layers[0],
-  }));
+  });
+  const [position, setPosition] = React.useState(initialPosition);
+  if (layers.length > 0 && !layers.includes(position.layer)) { setPosition(initialPosition()); }
   const slides = isDefined(position.slide);
   const selectLayer = React.useCallback((next: string) => {
     if (slides) { setPosition({ layer: next, slide: 0 }); }
@@ -63,6 +66,7 @@ const AshtrayDraftView = ({ draft, openLink, review, children }: {
   readonly review?: DraftReview;
   readonly children?: React.ReactNode;
 }): React.ReactNode => {
+  const record = useRecordScroll();
   const { layers, layerTabs } = React.useMemo(() => {
     const sortedLayers = draft.layers.toSorted();
     return {
@@ -83,7 +87,7 @@ const AshtrayDraftView = ({ draft, openLink, review, children }: {
   </PanelTabs>;
   const slideView = slides && <DraftSlides draft={draft} layers={layers} layer={layer} slide={slide} select={setPosition}
     showReferences={showReferences} openLink={openLink} review={review} />;
-  return <section className="ashtray-draft" aria-label={draft.name}>
+  return <section ref={record} className="ashtray-draft" aria-label={draft.name}>
     <PanelTabs label="Layers" variant="layer" options={layerTabs}
       value={layer} onSelect={selectLayer} followSelection={slides} tabsBelowPanel>
       {matrix}

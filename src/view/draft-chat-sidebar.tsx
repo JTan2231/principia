@@ -32,13 +32,9 @@ const useDraftPanel = (
 } => {
   const [panel, setPanel] = React.useState<Panel>("initial");
   const handleSwitchPanel = React.useCallback(() => {
-    if (panel === "discussion") {
-      setPanel("log");
-      globalThis.requestAnimationFrame(() => { source?.workspace.viewport.restorePosition(source.workspace.feeds.chat.busy); });
-    } else {
-      setPanel("discussion");
-    }
-  }, [panel, source]);
+    if (panel === "discussion") { setPanel("log"); }
+    else { setPanel("discussion"); }
+  }, [panel]);
   return { handleSwitchPanel, panel, panelText: panelLabels(panel, source?.workspace.conversation.chatType ?? "ashtray") };
 };
 

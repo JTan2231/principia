@@ -19,16 +19,36 @@ The sidebar lists the open tabs for this window. Enter a type or part of a
 title in the search field. Select a result to switch tabs. **Chat history**
 and **Active jobs** open their pages directly.
 
-Each composer keeps its text, attachments, settings, and project while you
-switch tabs. The first message opens the new thread in the same tab.
+Each open tab keeps your place in this window. Select a tab or open the
+same chat from **Chat history** or a link to return to it. When you close
+the active tab, Principia also restores your place in the tab it selects.
+
+Each composer keeps its text, attachments, settings, project, text selection,
+caret, and scroll position. The first message opens the new thread in the
+same tab.
+
+Scroll up to read earlier messages. Principia keeps the same message in
+view and remembers which activity groups you expanded. It loads earlier
+messages again if necessary. If a message is unavailable, Principia shows
+the nearest available position.
+
+Select **Jump to latest** to follow new messages. If you leave a chat
+while it follows new messages, it shows the latest reply when you return.
+The [Ashtray chat sidebar](ashtray.md#resize-the-chat-sidebar) keeps a
+separate position for each conversation.
+
+**Active jobs** returns to the same job. If the job has finished, Principia
+shows the nearest available position.
 
 A chat tab shows a yellow gear while Principia sends a message or Codex
 works on a response. The gear stays visible when you select a different
 tab. Point to the chat tab to read **Working**. A screen reader includes
 **Working** with the tab name.
 
-Select the close button beside a tab title to close the page. A running
-turn continues. Open the saved chat again from [Chat history](#manage-history).
+Select the close button beside a tab title to close the page. Closing a
+tab or its window clears the tab's position. A running turn continues.
+Open the saved chat again from [Chat history](#manage-history) to see the
+latest messages.
 When you close the active tab, Principia selects the next tab in the list,
 or the preceding tab if you closed the last entry. When you close the last tab,
 Principia shows the four buttons again.

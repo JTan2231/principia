@@ -21,7 +21,7 @@ const TranscriptMessage = ({ message, workspace, openConfirmation, editable, rev
     const turnActions = selected && openConfirmation && (editable || revertible) &&
       <TurnMessageActions editable={editable} revertible={revertible} hasResponse={hasResponse}
         selected={selected} turnId={turnId} text={message.text} images={message.images} openConfirmation={openConfirmation} />;
-    return <div className="message message-user">
+    return <div data-message-id={message.clientId ?? message.id} className="message message-user">
       <div className="user-content">
         <div className="message-role">{labels.you}</div>
         {message.text && <Markdown variant="user" text={message.text} openLink={openChatLink} lineBreaks />}
@@ -30,7 +30,7 @@ const TranscriptMessage = ({ message, workspace, openConfirmation, editable, rev
       </div>
     </div>;
   }
-  return <div className="message message-assistant">
+  return <div data-message-id={message.clientId ?? message.id} className="message message-assistant">
     <span className="assistant-mark"><Icon name="brand" size={17} /></span>
     <div className="assistant-content">
       <div className="message-role">{labels.codex}</div>

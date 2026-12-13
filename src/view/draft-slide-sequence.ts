@@ -50,10 +50,12 @@ const draftSlideSequence = (changes: Changes, layers: readonly string[]): {
   }
   return {
     atLayer(layer, slide): SlideSequence {
-      const index = (starts.get(layer) ?? 0) + slide;
+      const start = starts.get(layer) ?? 0;
+      const index = start + slide;
       if (slides.at(index)?.layer === layer) { return { index, slides }; }
+      if (slides.at(start)?.layer === layer) { return { index: start, slides }; }
       // Only a direct tab selection can land on an empty layer.
-      return { index, slides: slides.toSpliced(index, 0, { entries: [], layer, slide }) };
+      return { index: start, slides: slides.toSpliced(start, 0, { entries: [], layer, slide: 0 }) };
     },
   };
 };

@@ -44,7 +44,7 @@ const jobDetails = (node: DeepReadonly<JobNode>, open: () => void): React.JSX.El
     aria-label={`Open chat for ${title}`}>
     {openLabel} <Icon name="chevron" size={14} />
   </button>;
-  return <div className="telete-job-row">{identity}{state}{link}</div>;
+  return <div className="telete-job-row" data-job-id={node.id}>{identity}{state}{link}</div>;
 };
 
 const TeleteJobRow = ({ node, openSourceChat }: RowProps): React.JSX.Element => {

@@ -24,7 +24,7 @@ const TranscriptTurn = ({ turn, workspace, openConfirmation }: TranscriptProps &
     return <TranscriptMessage key={entry.id} message={entry} workspace={workspace} openConfirmation={openConfirmation}
       editable={editable} revertible={revertible} hasResponse={hasResponse} turnId={turn.id} />;
   });
-  return <article className="turn" aria-label="Conversation turn">
+  return <article data-turn-id={turn.id} className="turn" aria-label="Conversation turn">
     <OriginLabel id={turn.requesterId} />
     {messages}
     {turn.status === "interrupted" && <p className="turn-state">{labels.responseStopped}</p>}

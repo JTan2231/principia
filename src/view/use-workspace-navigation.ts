@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { captureReading, readingTop } from "./transcript-position";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { LateActivity } from "./conversation";
 import type { NewChatDefaults } from "./snapshots";
+import type { TranscriptState } from "./transcript-position";
 import { useNavigation } from "./use-navigation";
 
 interface WorkspaceViewportResult {
@@ -9,11 +11,9 @@ interface WorkspaceViewportResult {
   readonly following: boolean;
   readonly jumpToLatest: () => void;
   readonly rememberPosition: () => boolean;
-  readonly resetViewport: () => void;
-  readonly restorePosition: (busy: boolean) => void;
-  readonly sizeComposer: () => void;
-  readonly transcript: React.RefObject<HTMLDivElement | null>;
-  readonly updateFollowing: () => void;
+  readonly restorePosition: () => void;
+  readonly transcript: React.RefObject<HTMLElement | null>;
+  readonly updateFollowing: (event: React.SyntheticEvent<HTMLElement>) => void;
 }
 
 interface ChatMenuResult {
@@ -38,73 +38,47 @@ type WorkspaceNavigationResult = ReturnType<typeof useNavigation> & {
 
 const emptyActivity: LateActivity = new Map();
 const followThresholdPixels = 72;
-const maximumComposerHeight = 176;
 
-const useComposerSize = (): Pick<WorkspaceViewportResult, "composer" | "sizeComposer"> => {
-  const composer = useRef<HTMLTextAreaElement>(null);
-  const sizeComposer = useCallback(() => {
-    const el = composer.current;
-    if (!el) { return; }
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, maximumComposerHeight)}px`;
-  }, []);
+const useWorkspaceViewport = (
+  composer: WorkspaceViewportResult["composer"],
+  saved: TranscriptState,
+): WorkspaceViewportResult => {
+  const following = useSyncExternalStore(saved.subscribe, saved.following);
+  const transcript = useRef<HTMLElement>(null);
+  const appliedTop = useRef(0);
 
-  return { composer, sizeComposer };
-};
-
-const useFollowScroll = (): Pick<WorkspaceViewportResult, "follow" | "following" | "transcript" | "jumpToLatest" | "updateFollowing"> & { readonly scrollToBottom: React.RefObject<boolean>; } => {
-  const [following, setFollowing] = useState(true);
-  const transcript = useRef<HTMLDivElement>(null);
-  const scrollToBottom = useRef(true);
+  const restorePosition = useCallback(() => {
+    const pane = transcript.current;
+    if (!pane || pane.clientHeight === 0) { return; }
+    pane.scrollTop = readingTop(pane, saved.reading());
+    appliedTop.current = pane.scrollTop;
+  }, [saved]);
 
   const follow = useCallback(() => {
-    scrollToBottom.current = true;
-    setFollowing(true);
-  }, []);
+    saved.remember();
+    restorePosition();
+  }, [restorePosition, saved]);
 
-  const updateFollowing = (): void => {
-    const el = transcript.current;
-    if (!el || el.clientHeight === 0) { return; }
-    scrollToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < followThresholdPixels;
-    setFollowing(scrollToBottom.current);
-  };
-
-  const jumpToLatest = (): void => {
-    scrollToBottom.current = true;
-    setFollowing(true);
-    if (transcript.current) { transcript.current.scrollTop = transcript.current.scrollHeight; }
-  };
-
-  return { follow, following, jumpToLatest, scrollToBottom, transcript, updateFollowing };
-};
-const useWorkspaceViewport = (): WorkspaceViewportResult => {
-  const { transcript, scrollToBottom, follow, following, jumpToLatest, updateFollowing } = useFollowScroll();
-  const earlierPosition = useRef<{ readonly top: number; readonly height: number; } | false>(false);
-  const resetViewport = useCallback(() => {
-    earlierPosition.current = false;
-    follow();
-  }, [follow]);
-
-  const rememberPosition = (): boolean => {
-    const el = transcript.current;
-    if (!el) { return false; }
-    earlierPosition.current = { height: el.scrollHeight, top: el.scrollTop };
+  const rememberPosition = useCallback(() => {
+    const pane = transcript.current;
+    if (!pane || pane.clientHeight === 0) { return false; }
+    saved.remember(captureReading(pane));
+    appliedTop.current = pane.scrollTop;
     return true;
-  };
+  }, [saved]);
 
-  const restorePosition = useCallback((busy: boolean) => {
-    const el = transcript.current;
-    if (!el || el.clientHeight === 0) { return; }
-    const earlier = earlierPosition.current;
-    if (earlier !== false && !busy) {
-      el.scrollTo({ top: earlier.top + el.scrollHeight - earlier.height });
-      earlierPosition.current = false;
-    } else if (earlier === false && scrollToBottom.current) {
-      el.scrollTo({ top: el.scrollHeight });
-    }
-  }, [scrollToBottom, transcript]);
+  const updateFollowing = useCallback((event: React.SyntheticEvent<HTMLElement>) => {
+    const pane = transcript.current;
+    if (!pane || event.currentTarget !== pane || pane.clientHeight === 0) { return; }
+    // Ignore a scroll event generated by our own restore. A user toggle can change the distance to the bottom.
+    if (event.type === "scroll" && appliedTop.current === pane.scrollTop) { return; }
+    if (pane.scrollHeight - pane.scrollTop - pane.clientHeight < followThresholdPixels) {
+      saved.remember();
+      appliedTop.current = pane.scrollTop;
+    } else { rememberPosition(); }
+  }, [rememberPosition, saved]);
 
-  return { ...useComposerSize(), follow, following, jumpToLatest, rememberPosition, resetViewport, restorePosition, transcript, updateFollowing };
+  return { composer, follow, following, jumpToLatest: follow, rememberPosition, restorePosition, transcript, updateFollowing };
 };
 
 const useChatMenu = (): ChatMenuResult => {
@@ -135,21 +109,21 @@ const useChatMenu = (): ChatMenuResult => {
 };
 
 const focusWorkspace = (surface: WorkspaceSurface): void => {
-  globalThis.requestAnimationFrame(() => globalThis.document.querySelector<HTMLElement>(`#${surface}-workspace`)?.focus());
+  globalThis.document.querySelector<HTMLElement>(`#${surface}-workspace`)?.focus({ preventScroll: true });
 };
 
 const useWorkspaceSurface = (navigation: ReturnType<typeof useNavigation>, setSidebarOpen: (open: boolean) => void): Pick<WorkspaceNavigationResult, "openSourceChat" | "openTelete" | "surface"> => {
-  const { openChat, openTelete: showTelete } = navigation;
+  const { afterTabRender, openChat, openTelete: showTelete } = navigation;
   const openSourceChat = useCallback((threadId: string) => {
     openChat({ id: threadId });
-    focusWorkspace("chat");
-  }, [openChat]);
+    afterTabRender(() => { focusWorkspace("chat"); });
+  }, [afterTabRender, openChat]);
 
   const openTelete = useCallback(() => {
     showTelete();
     setSidebarOpen(false);
-    focusWorkspace("telete");
-  }, [setSidebarOpen, showTelete]);
+    afterTabRender(() => { focusWorkspace("telete"); });
+  }, [afterTabRender, setSidebarOpen, showTelete]);
   let surface: WorkspaceSurface = "chat";
   const { kind } = navigation.view;
   if (kind === "telete" || kind === "chooser" || kind === "framebook") { surface = kind; }
@@ -158,7 +132,7 @@ const useWorkspaceSurface = (navigation: ReturnType<typeof useNavigation>, setSi
 };
 
 const useWorkspaceNavigation = (
-  { composer, resetViewport }: ReturnType<typeof useWorkspaceViewport>,
+  composer: WorkspaceViewportResult["composer"],
   setActionError: (error: string) => void,
   discussion = false,
 ): WorkspaceNavigationResult => {
@@ -166,18 +140,17 @@ const useWorkspaceNavigation = (
   const menu = useChatMenu();
   const { hideMenu } = menu;
   const resetView = useCallback(() => {
-    resetViewport();
     hideMenu();
     setSidebarOpen(false);
     setActionError("");
-  }, [hideMenu, resetViewport, setActionError]);
+  }, [hideMenu, setActionError]);
   const navigation = useNavigation(resetView, discussion);
-  const { openComposer } = navigation;
+  const { afterTabRender, openComposer } = navigation;
   const newChat = useCallback((folderId?: string | null, recovery?: NewChatDefaults) => {
     const key = openComposer(folderId, recovery);
-    globalThis.requestAnimationFrame(() => composer.current?.focus());
+    afterTabRender(() => composer.current?.focus({ preventScroll: true }));
     return key;
-  }, [composer, openComposer]);
+  }, [afterTabRender, composer, openComposer]);
 
   return {
     ...navigation, ...useWorkspaceSurface(navigation, setSidebarOpen),
