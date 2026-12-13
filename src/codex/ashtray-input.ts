@@ -1,3 +1,4 @@
+import type { AshtrayConnectionComment, AshtrayDraft } from "#src/shared/ashtray";
 import { maxChatImages, maxImageDataLength } from "#src/shared/image-limits";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
@@ -68,4 +69,32 @@ const originalRequest = (turn: Turn | undefined, clientId: string, cwd: string):
   throw new Error("Could not find the original Ashtray request.");
 };
 
-export { type DraftTurn, type ImageInput, type OriginalRequest, checkImageLimits, originalDraftImages, originalRequest };
+const checkedText = (text: string): string => {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    throw new Error("Enter a comment for each selected connection.");
+  }
+  return trimmed;
+};
+const checkedConnectionComments = (
+  draft: DeepReadonly<AshtrayDraft>,
+  comments: DeepReadonly<readonly AshtrayConnectionComment[]>,
+): AshtrayConnectionComment[] => {
+  if (comments.length === 0) {
+    throw new Error("Enter at least one connection comment.");
+  }
+  const connections = new Set(draft.changes.map(({ id }) => id));
+  const commented = new Set<number>();
+  return comments.map(({ connectionId, text }) => {
+    if (!connections.has(connectionId)) {
+      throw new Error("A comment refers to a connection outside the current draft.");
+    }
+    if (commented.has(connectionId)) {
+      throw new Error("A draft connection has more than one comment.");
+    }
+    commented.add(connectionId);
+    return { connectionId, text: checkedText(text) };
+  });
+};
+
+export { type DraftTurn, type ImageInput, type OriginalRequest, checkImageLimits, checkedConnectionComments, originalDraftImages, originalRequest };

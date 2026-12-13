@@ -141,20 +141,28 @@ Discussions use **Read-only** access. You can ask questions while Codex
 revises or implements the draft. The source chat keeps its own messages and
 activity.
 
-## Revise a draft
+## Comment on a draft
 
 1. Open a draft. Find the change in **Matrix** or **Slides**.
 2. Select a connection or its comment icon to open its comment field.
-3. Enter a comment. Repeat for each connection that you want to revise.
-4. Select **Revise** at the bottom of the **Chat log** sidebar to send the
-   comments to Codex together.
-5. Review the new draft after it saves. Repeat these steps to make more changes.
+3. Enter a comment. Repeat for each change that needs a comment.
 
 Each comment stays with its change when you move between slides or switch
 views. Principia keeps comments in memory while the app is open. Clear a
 field to remove its comment. You can send up to 65,536 characters across all
-comments. Select **Revise** to send the current draft and the comments in a
-fork of the original conversation. The fork uses **Read-only** access.
+connection comments.
+
+[Approve the draft](#approve-a-draft) to use your comments during
+implementation. To review an updated draft first, [revise the draft](#revise-a-draft).
+
+## Revise a draft
+
+1. [Add comments](#comment-on-a-draft) to the changes that you want to revise.
+2. Select **Revise** at the bottom of the **Chat log** sidebar.
+3. Review the new draft after it saves. Repeat these steps to make more changes.
+
+Principia sends the current draft and the comments to Codex in a fork of
+the original conversation. The fork uses **Read-only** access.
 Follow the [revision activity](conversations.md#follow-codex-activity) in the
 source **Chat log**. The current draft keeps its approval and comments until
 the replacement saves.
@@ -182,12 +190,18 @@ the replacement saves.
 4. Select a **Telete workflow** if the project offers managed CI. Review its
    repository, configuration path, and endpoint. Select **Approve with CI**.
    Select **Implementation only** to start Codex in the chat's project
-   folder. Both choices use the chat's
-   [project instructions](conversations.md#set-project-instructions).
+   folder.
 
-Codex uses the original request, the saved draft, and your approval comments
-in a new turn in the source chat. See [Managed CI](managed-ci/README.md) to
-follow the selected workflow from implementation to its CI result.
+Both choices send the original request, the saved draft, your
+[connection comments](#comment-on-a-draft), and your approval comments to
+Codex. The new turn uses the source chat's
+[project instructions](conversations.md#set-project-instructions).
+
+Codex applies each connection comment to its change during implementation.
+The saved draft stays the same.
+
+See [Managed CI](managed-ci/README.md) to follow the selected workflow from
+implementation to its CI result.
 
 Follow the Codex turn in **Chat log**. Select **Stop response** to stop the
 implementation. If Codex disconnects, select **Reconnect** and check the log.

@@ -1,6 +1,6 @@
 import type { AshtrayChat, ChatType, ModelOption, ModelSpeed, PermissionMode } from "#src/shared/rpc";
 import type { DiscussionContinuation, DiscussionRecord, DiscussionSeed, DiscussionSource, ImageInput, OriginalRequest } from "./ashtray";
-import { ashtrayApprovalPrompt, ashtrayRecordLabel, checkImageLimits, discussionSeed, discussionSource, finalDraftText, originalRequest } from "./ashtray";
+import { ashtrayApprovalPrompt, ashtrayRecordLabel, checkImageLimits, checkedConnectionComments, discussionSeed, discussionSource, finalDraftText, originalRequest } from "./ashtray";
 import { imageModel, supportedSpeed } from "./turn-model";
 import { nullable, optional } from "./protocol-fields";
 import type { DeepReadonly } from "#src/shared/readonly";
@@ -220,12 +220,13 @@ class TurnRequests {
     return { ...originalRequest(turn, clientId, thread.cwd), thread };
   }
 
-  public async approval({ threadId, draftName, permissions, comments, ciScope }: ApprovalInput): Promise<Request> {
+  public async approval({ threadId, draftName, permissions, comments, connectionComments, ciScope }: ApprovalInput): Promise<Request> {
     if (this.options.conversation.snapshot.account !== "signedIn") {
       throw new Error("Sign in before approving the draft.");
     }
     const ashtray = approvedDraft(await this.options.settings.ashtray?.read(threadId), draftName);
     const selectedPermissions = implementationPermissions(ashtray, permissions);
+    const checkedComments = connectionComments && checkedConnectionComments(ashtray.draft, connectionComments);
     await this.options.requireReview(threadId, ashtray);
     const { original, imageInputs, thread } = await this.draftSource(threadId, ashtray.clientId);
     if (ciScope && (!hasText(thread.projectId) || !this.options.settings.managedCi)) {
@@ -240,7 +241,7 @@ class TurnRequests {
         model: optional(thread.model),
         permissions: selectedPermissions,
         projectId: optional(thread.projectId),
-        text: ashtrayApprovalPrompt(original, ashtray.draft, { comments, managedCi: Boolean(ciScope) }),
+        text: ashtrayApprovalPrompt(original, ashtray.draft, { comments, connectionComments: checkedComments, managedCi: Boolean(ciScope) }),
         threadId,
       },
     };

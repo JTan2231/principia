@@ -96,6 +96,9 @@ const draftActions = (
     text(params.draftName, "draft name", maxSettingLength);
     validatePermissions(params.permissions);
     validateCiScope(params.ciScope);
+    if (isDefined(params.connectionComments)) {
+      validateConnectionComments(params.connectionComments);
+    }
     if (isDefined(params.comments) && (typeof params.comments !== "string" || params.comments.length > maxMessageLength)) {
       throw new Error("Enter valid approval comments.");
     }

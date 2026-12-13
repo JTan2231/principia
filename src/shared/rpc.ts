@@ -227,6 +227,7 @@ interface AppRequests extends AttachmentRequests, FramebookRequests {
     draftName: string;
     permissions?: PermissionMode;
     comments?: string;
+    connectionComments?: readonly AshtrayConnectionComment[];
     ciScope?: ManagedCiScope;
   }, { threadId: string; }>;
   reviseAshtrayDraft: Request<{

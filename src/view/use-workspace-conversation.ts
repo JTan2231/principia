@@ -109,7 +109,7 @@ const implementationAccess = (
   const canChooseAshtrayAccess = available && canReviewDraft(status.phase) &&
     !review.revising && Boolean(review.draft) && review.draftCanSubmit;
   return {
-    canApproveAshtray: canChooseAshtrayAccess && permissions !== "read-only",
+    canApproveAshtray: canChooseAshtrayAccess && permissions !== "read-only" && !review.controls.commentsTooLong,
     canChooseAshtrayAccess,
     draftApproved: status.approved,
     implementationComplete: status.phase === "completed",

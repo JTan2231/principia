@@ -45,6 +45,7 @@ interface RevisionControls {
   readonly showRevise: boolean;
   readonly canRevise: boolean;
   readonly retrying: boolean;
+  readonly connectionComments: readonly AshtrayConnectionComment[];
   readonly commentsTooLong: boolean;
   readonly revise: () => Promise<void>;
   readonly stop: () => Promise<void>;
@@ -101,7 +102,7 @@ const revisionControls = (input: ReviewInput, session: ReviewSession): RevisionC
   const commentsTooLong = submitted.reduce((length, comment) => length + comment.text.length, 0) > maximumCommentLength;
   const canRevise = canReview && ready && !busy && draftCanSubmit && !revising && (retrying || submitted.length > 0 && !commentsTooLong);
   return {
-    canRevise, canStop: ready && canStopRevision(revision?.phase), commentsTooLong, retrying,
+    canRevise, canStop: ready && canStopRevision(revision?.phase), commentsTooLong, connectionComments: submitted, retrying,
     async revise(): Promise<void> {
       if (!hasText(threadId) || !draft || !canRevise) { return; }
       await requests.send(threadId, async () => {

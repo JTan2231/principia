@@ -2,7 +2,7 @@
 import type { AppRequests, AppState, AshtrayChat, ModelSpeed } from "#src/shared/rpc";
 import type { AshtrayConnectionComment, AshtrayDraft } from "#src/shared/ashtray";
 import type { CodexServiceOptions, ProjectInstructions } from "./service-types";
-import { ashtrayDeveloperInstructions, ashtrayOutputSchema, originalRequest } from "./ashtray";
+import { ashtrayDeveloperInstructions, ashtrayOutputSchema, checkedConnectionComments, originalRequest } from "./ashtray";
 import { instructionMode, projectTurnInstructions } from "./project-instructions";
 import { nullable, optional } from "./protocol-fields";
 import { speedFromTier, tierFromSpeed } from "#src/shared/model-speed";
@@ -42,33 +42,6 @@ interface RevisionOptions {
   readonly publish: (revisions: DeepReadonly<AppState["ashtrayRevisions"]>) => void;
   readonly promote: (threadId: string, ashtray: DeepReadonly<AshtrayChat>) => void;
 }
-const checkedText = (text: string): string => {
-  const trimmed = text.trim();
-  if (!trimmed) {
-    throw new Error("Enter a comment for each selected connection.");
-  }
-  return trimmed;
-};
-const revisionComments = (
-  draft: DeepReadonly<AshtrayDraft>,
-  comments: DeepReadonly<readonly AshtrayConnectionComment[]>,
-): AshtrayConnectionComment[] => {
-  if (comments.length === 0) {
-    throw new Error("Enter at least one connection comment.");
-  }
-  const connections = new Set(draft.changes.map(({ id }) => id));
-  const commented = new Set<number>();
-  return comments.map(({ connectionId, text }) => {
-    if (!connections.has(connectionId)) {
-      throw new Error("A comment refers to a connection outside the current draft.");
-    }
-    if (commented.has(connectionId)) {
-      throw new Error("A draft connection has more than one comment.");
-    }
-    commented.add(connectionId);
-    return { connectionId, text: checkedText(text) };
-  });
-};
 
 interface RevisionSource {
   readonly expected: DeepReadonly<AshtrayChat>;
@@ -95,7 +68,7 @@ class RevisionForks {
     if (ashtray.draft.name !== draftName) {
       throw new Error("The draft changed. Review the current draft before revising.");
     }
-    const checkedComments = revisionComments(ashtray.draft, comments);
+    const checkedComments = checkedConnectionComments(ashtray.draft, comments);
     await this.eligibility(threadId, ashtray);
     return { comments: checkedComments, draft: ashtray.draft, expected: ashtray, sourceClientId: ashtray.clientId, threadId };
   }

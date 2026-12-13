@@ -1,12 +1,12 @@
+import type { AshtrayConnectionComment, AshtrayDraft } from "#src/shared/ashtray";
 import { AshtrayOutputError, JSON_INDENT, draftFields } from "./ashtray-schema";
+import { nullable, optional } from "./protocol-fields";
 import { saveAshtrayDraft, saveAshtrayObservation } from "./ashtray-storage";
 import type { AshtrayChat } from "#src/shared/rpc";
-import type { AshtrayDraft } from "#src/shared/ashtray";
 import type { DeepReadonly } from "#src/shared/readonly";
 import type { ThreadItem } from "./generated/v2/ThreadItem";
 import { hasText } from "#src/shared/text";
 import { isDefined } from "#src/shared/optional";
-import { nullable } from "./protocol-fields";
 
 const LAST_ITEM = -1;
 type AgentMessage = Extract<ThreadItem, { type: "agentMessage" }>;
@@ -88,10 +88,16 @@ const finalDraftText = (items: Readonly<Iterable<ThreadItem>>): string | undefin
   return latest?.text;
 };
 
+interface ApprovalOptions {
+  readonly comments?: string;
+  readonly connectionComments?: readonly AshtrayConnectionComment[];
+  readonly managedCi?: boolean;
+}
+
 const ashtrayApprovalPrompt = (
   original: string,
   draft: DeepReadonly<AshtrayDraft>,
-  { comments, managedCi }: Readonly<{ comments?: string; managedCi?: boolean }> = {},
+  { comments, connectionComments, managedCi }: DeepReadonly<ApprovalOptions> = {},
 ): string => {
   let instructions = "Implement the approved Ashtray draft.";
   if (managedCi === true) {
@@ -104,6 +110,13 @@ const ashtrayApprovalPrompt = (
     approvedDraftHeading,
     JSON.stringify(draft, draftFields, JSON_INDENT),
   ];
+  if (connectionComments && connectionComments.length > 0) {
+    prompt.push(
+      "## Connection comments",
+      "Use the approved draft as the baseline. Apply each comment during implementation to the change whose id matches its connectionId.",
+      JSON.stringify(connectionComments, optional(), JSON_INDENT),
+    );
+  }
   if (hasText(comments?.trim())) {
     prompt.push("## Approval comments", comments);
   }
@@ -201,7 +214,7 @@ const completeAshtrayDraft = async (
   }
 };
 
-export { type ImageInput, type OriginalRequest, checkImageLimits, originalRequest } from "./ashtray-input";
+export { type ImageInput, type OriginalRequest, checkImageLimits, checkedConnectionComments, originalRequest } from "./ashtray-input";
 export { type DiscussionContinuation, type DiscussionRecord, type DiscussionSeed, ashtrayRecordLabel, discussionInstructions, discussionPreview, discussionSeed, forkDiscussion } from "./draft-discussion";
 export { type DiscussionSource, discussionSource } from "./discussion-source";
 export { readDraftTabStatus } from "./draft-tab-status";
